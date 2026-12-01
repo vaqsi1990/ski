@@ -69,7 +69,6 @@ export async function POST(request: Request) {
       phoneNumber,
       email,
       personalId,
-      teacherId,
       locale,
       participants,
     } = body
@@ -78,14 +77,6 @@ export async function POST(request: Request) {
     if (!numberOfPeople || !duration || !level || !lessonType || !date || !startTime || !language || 
         !firstName || !lastName || !phoneNumber || !email || !personalId) {
       return NextResponse.json({ message: 'Missing required fields' }, { status: 400 })
-    }
-
-    // Validate teacherId if provided (optional for backward compatibility)
-    if (teacherId) {
-      const teacher = await prisma.teacher.findUnique({ where: { id: teacherId } })
-      if (!teacher) {
-        return NextResponse.json({ message: 'Invalid teacher' }, { status: 400 })
-      }
     }
 
     // Validate lessonType
@@ -168,9 +159,7 @@ export async function POST(request: Request) {
           email,
           phoneNumber,
         }) as Prisma.InputJsonValue,
-        teacher: teacherId ? { connect: { id: teacherId } } : undefined,
       },
-      include: { teacher: true },
     })
 
     return NextResponse.json({
@@ -179,7 +168,6 @@ export async function POST(request: Request) {
       lesson: {
         id: lesson.id,
         customer: `${lesson.firstName} ${lesson.lastName}`,
-        teacherId: lesson.teacherId,
         numberOfPeople: lesson.numberOfPeople,
         duration: lesson.duration,
         level: lesson.level,

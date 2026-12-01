@@ -433,6 +433,7 @@
       "table": {
         "customer": "Клиент",
         "type": "Тип",
+        "instructor": "Инструктор",
         "date": "Дата",
         "time": "Время",
         "details": "Детали",

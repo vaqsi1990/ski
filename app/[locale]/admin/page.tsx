@@ -2259,6 +2259,9 @@ const AdminPage = () => {
                     <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase tracking-wider hidden lg:table-cell">
                       {t('lessons.table.type')}
                     </th>
+                    <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase tracking-wider">
+                      {t('lessons.table.instructor')}
+                    </th>
                     <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase tracking-wider hidden md:table-cell">
                       {t('lessons.table.date')}
                     </th>
@@ -2282,14 +2285,14 @@ const AdminPage = () => {
                 <tbody>
                   {lessonsLoading && (
                     <tr className="border-b border-gray-100">
-                      <td className="py-3 px-4 text-[16px] text-black" colSpan={9}>
+                      <td className="py-3 px-4 text-[16px] text-black" colSpan={10}>
                         {t('lessons.loading')}
                       </td>
                     </tr>
                   )}
                   {!lessonsLoading && sortedLessons.length === 0 && (
                     <tr className="border-b border-gray-100">
-                      <td className="py-3 px-4 text-[16px] text-black" colSpan={9}>
+                      <td className="py-3 px-4 text-[16px] text-black" colSpan={10}>
                         {t('lessons.empty')}
                       </td>
                     </tr>
@@ -2336,27 +2339,27 @@ const AdminPage = () => {
                             <div className="font-medium">
                               {lesson.lessonType === 'SKI' ? t('lessons.type.ski') : t('lessons.type.snowboard')}
                             </div>
-                            <div className="text-gray-600 text-xs mt-1">
-                              <select
-                                value={lesson.teacherId ?? ''}
-                                onChange={(e) => handleLessonTeacherChange(lesson.id, e.target.value || null)}
-                                className="w-full max-w-[160px] border border-gray-300 rounded px-2 py-1 text-xs text-black bg-white"
-                                title={t('lessons.assignInstructor')}
-                              >
-                                <option value="">— {t('lessons.noInstructor')}</option>
-                                {teachers.map((t) => (
-                                  <option key={t.id} value={t.id}>
-                                    {t.firstname} {t.lastname}
-                                  </option>
-                                ))}
-                              </select>
-                            </div>
                             <div className="text-gray-500 text-xs mt-1">
                               {t(`lessons.level.${lesson.level.toLowerCase()}`)}
                             </div>
                             <div className="text-gray-500 text-xs mt-1">
                               {t(`lessons.language.${lesson.language.toLowerCase()}`)}
                             </div>
+                          </td>
+                          <td className="px-3 py-3 text-xs md:text-sm text-black">
+                            <select
+                              value={lesson.teacherId ?? ''}
+                              onChange={(e) => handleLessonTeacherChange(lesson.id, e.target.value || null)}
+                              className="w-full max-w-[180px] border border-gray-300 rounded px-2 py-1 text-xs text-black bg-white"
+                              title={t('lessons.assignInstructor')}
+                            >
+                              <option value="">— {t('lessons.noInstructor')}</option>
+                              {teachers.map((teacher) => (
+                                <option key={teacher.id} value={teacher.id}>
+                                  {teacher.firstname} {teacher.lastname}
+                                </option>
+                              ))}
+                            </select>
                           </td>
                           <td className="px-3 py-3 text-xs md:text-sm text-black hidden md:table-cell whitespace-nowrap">
                             {formatDate(lesson.date)}

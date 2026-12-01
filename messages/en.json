@@ -432,6 +432,7 @@
       "table": {
         "customer": "Customer",
         "type": "Type",
+        "instructor": "Instructor",
         "date": "Date",
         "time": "Time",
         "details": "Details",
