@@ -17,12 +17,12 @@ export async function GET(request: Request) {
     )
 
     // Pagination is opt-in. The admin page shows bookings and lessons as one merged
-    // list, so by default we return everything (previously only the first 20 of each
-    // were returned, which hid newer bookings from the admin table).
+    // list sorted by startDate/date, so we fetch up to `safePage * limit` from each
+    // table, merge+sort deterministically, and slice to the exact page.
     const limitParam = searchParams.get('limit')
-    const limit = limitParam ? Math.max(1, parseInt(limitParam, 10) || 0) : undefined
+    const parsedLimit = limitParam ? parseInt(limitParam, 10) : NaN
+    const limit = Number.isFinite(parsedLimit) && parsedLimit > 0 ? parsedLimit : undefined
     const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10) || 1)
-    const skip = limit ? (page - 1) * limit : undefined
 
     const where: Prisma.BookingWhereInput = {}
     if (status && Object.values(BookingStatus).includes(status as BookingStatus)) {
@@ -50,13 +50,35 @@ export async function GET(request: Request) {
       }
     }
 
-    const [bookings, totalBookings, lessons, totalLessons] = await Promise.all([
+    const [totalBookings, totalLessons] = await Promise.all([
+      prisma.booking.count({ where }),
+      prisma.lesson.count({ where: lessonWhere }),
+    ])
+
+    const total = totalBookings + totalLessons
+    const totalPages = limit ? Math.max(1, Math.ceil(total / limit)) : 1
+    const safePage = limit ? Math.min(page, totalPages) : 1
+    const skip = limit ? (safePage - 1) * limit : 0
+    const takeCount = limit ? safePage * limit : undefined
+
+    if (total === 0) {
+      return NextResponse.json({
+        bookings: [],
+        pagination: {
+          total: 0,
+          page: 1,
+          limit: limit ?? 0,
+          totalPages: 1,
+        },
+      })
+    }
+
+    const [bookings, lessons] = await Promise.all([
       prisma.booking.findMany({
         where,
-        skip,
-        take: limit,
-        // Order by booking start date (latest first)
-        orderBy: { startDate: 'desc' },
+        take: takeCount,
+        // Order by booking start date (latest first) with deterministic tie-breakers
+        orderBy: [{ startDate: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
         include: {
           products: {
             include: {
@@ -65,15 +87,12 @@ export async function GET(request: Request) {
           },
         },
       }),
-      prisma.booking.count({ where }),
       prisma.lesson.findMany({
         where: lessonWhere,
-        skip,
-        take: limit,
-        orderBy: { date: 'desc' },
+        take: takeCount,
+        orderBy: [{ date: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
         include: { teacher: true },
       }),
-      prisma.lesson.count({ where: lessonWhere }),
     ])
 
     const formattedBookings = bookings.map((booking) => {
@@ -127,20 +146,26 @@ export async function GET(request: Request) {
       }
     })
 
-    // Combine and sort by booking/lesson date (latest first)
+    // Combine and sort by booking/lesson date (latest first) with deterministic tie-breakers
     const allBookings = [...formattedBookings, ...formattedLessons].sort((a, b) => {
       const dateA = new Date(a.startDate).getTime()
       const dateB = new Date(b.startDate).getTime()
-      return dateB - dateA
+      if (dateB !== dateA) return dateB - dateA
+      const createdA = new Date(a.createdAt).getTime()
+      const createdB = new Date(b.createdAt).getTime()
+      if (createdB !== createdA) return createdB - createdA
+      return b.id.localeCompare(a.id)
     })
 
+    const paginatedBookings = limit ? allBookings.slice(skip, skip + limit) : allBookings
+
     return NextResponse.json({
-      bookings: allBookings,
+      bookings: paginatedBookings,
       pagination: {
-        total: totalBookings + totalLessons,
-        page: limit ? page : 1,
-        limit: limit ?? totalBookings + totalLessons,
-        totalPages: limit ? Math.ceil((totalBookings + totalLessons) / limit) : 1,
+        total,
+        page: safePage,
+        limit: limit ?? total,
+        totalPages,
       },
     })
   } catch (error) {

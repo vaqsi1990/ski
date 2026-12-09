@@ -207,6 +207,12 @@
       "clearDates": "Сбросить даты",
       "exportExcel": "Экспорт в Excel",
       "exportError": "Не удалось экспортировать бронирования",
+      "pagination": {
+        "showing": "Показано {from}–{to} из {total}",
+        "previous": "Назад",
+        "next": "Вперёд",
+        "pageOf": "Страница {page} из {totalPages}"
+      },
       "table": {
         "customer": "Клиент",
         "equipment": "Оборудование",

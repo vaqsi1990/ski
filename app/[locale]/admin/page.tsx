@@ -201,6 +201,22 @@ const equipmentSchema = z.object({
   path: ['size'],
 })
 
+const BOOKINGS_PAGE_SIZE = 20
+
+function getVisiblePageNumbers(currentPage: number, totalPages: number): Array<number | 'ellipsis'> {
+  if (totalPages <= 7) {
+    return Array.from({ length: totalPages }, (_, i) => i + 1)
+  }
+  const pages: Array<number | 'ellipsis'> = [1]
+  const start = Math.max(2, currentPage - 1)
+  const end = Math.min(totalPages - 1, currentPage + 1)
+  if (start > 2) pages.push('ellipsis')
+  for (let p = start; p <= end; p++) pages.push(p)
+  if (end < totalPages - 1) pages.push('ellipsis')
+  pages.push(totalPages)
+  return pages
+}
+
 const AdminPage = () => {
   const t = useTranslations('admin')
   const locale = useLocale()
@@ -219,6 +235,13 @@ const AdminPage = () => {
   const [bookingsFilter, setBookingsFilter] = useState<string>('all')
   const [bookingsDateFrom, setBookingsDateFrom] = useState<string>('')
   const [bookingsDateTo, setBookingsDateTo] = useState<string>('')
+  const [bookingsPage, setBookingsPage] = useState(1)
+  const [bookingsPagination, setBookingsPagination] = useState({
+    total: 0,
+    page: 1,
+    limit: BOOKINGS_PAGE_SIZE,
+    totalPages: 1,
+  })
   const [showBookingForm, setShowBookingForm] = useState(false)
   const [editingBooking, setEditingBooking] = useState<Booking | null>(null)
   const [submittingBooking, setSubmittingBooking] = useState(false)
@@ -428,6 +451,8 @@ const AdminPage = () => {
       if (bookingsFilter !== 'all') params.set('status', bookingsFilter)
       if (bookingsDateFrom) params.set('dateFrom', bookingsDateFrom)
       if (bookingsDateTo) params.set('dateTo', bookingsDateTo)
+      params.set('page', String(bookingsPage))
+      params.set('limit', String(BOOKINGS_PAGE_SIZE))
       const qs = params.toString()
       const url = `/api/admin/bookings${qs ? `?${qs}` : ''}`
       const response = await fetch(url, { cache: 'no-store' })
@@ -435,6 +460,12 @@ const AdminPage = () => {
       const json = await response.json()
       if (requestId !== bookingsRequestIdRef.current) return
       setBookings(json.bookings || [])
+      if (json.pagination) {
+        setBookingsPagination(json.pagination)
+        if (typeof json.pagination.page === 'number' && json.pagination.page !== bookingsPage) {
+          setBookingsPage(json.pagination.page)
+        }
+      }
     } catch (err) {
       if (requestId !== bookingsRequestIdRef.current) return
       console.error(err)
@@ -444,7 +475,7 @@ const AdminPage = () => {
         setBookingsLoading(false)
       }
     }
-  }, [bookingsFilter, bookingsDateFrom, bookingsDateTo, showError])
+  }, [bookingsFilter, bookingsDateFrom, bookingsDateTo, bookingsPage, showError])
 
   useEffect(() => {
     if (activeTab === 'bookings') {
@@ -534,9 +565,15 @@ const AdminPage = () => {
     }
   }, [activeTab, lessonsFilter, lessonsDateFrom, lessonsDateTo, fetchLessons])
 
-  // Bookings sorted by start date descending (newest first)
+  // Bookings sorted by start date descending (newest first) with deterministic tie-breakers
   const sortedBookings = useMemo(() => {
-    return [...bookings].sort((a, b) => new Date(b.startDate).getTime() - new Date(a.startDate).getTime())
+    return [...bookings].sort((a, b) => {
+      const dateDiff = new Date(b.startDate).getTime() - new Date(a.startDate).getTime()
+      if (dateDiff !== 0) return dateDiff
+      const createdDiff = new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+      if (createdDiff !== 0) return createdDiff
+      return b.id.localeCompare(a.id)
+    })
   }, [bookings])
 
   // Lessons sorted by date descending then startTime ascending for same day
@@ -1609,7 +1646,10 @@ const AdminPage = () => {
             <label className="text-sm md:text-base font-medium text-black whitespace-nowrap">{t('bookings.filter')}:</label>
             <select
               value={bookingsFilter}
-              onChange={(e) => setBookingsFilter(e.target.value)}
+              onChange={(e) => {
+                setBookingsFilter(e.target.value)
+                setBookingsPage(1)
+              }}
               className="w-full sm:w-auto border border-gray-300 rounded-lg px-3 md:px-4 py-2 text-sm md:text-base text-black"
             >
               <option value="all">{t('bookings.all')}</option>
@@ -1622,19 +1662,28 @@ const AdminPage = () => {
             <input
               type="date"
               value={bookingsDateFrom}
-              onChange={(e) => setBookingsDateFrom(e.target.value)}
+              onChange={(e) => {
+                setBookingsDateFrom(e.target.value)
+                setBookingsPage(1)
+              }}
               className="border border-gray-300 rounded-lg px-3 py-2 text-sm text-black w-full sm:w-auto"
             />
             <span className="text-sm font-medium text-black hidden sm:inline">{t('bookings.dateTo')}</span>
             <input
               type="date"
               value={bookingsDateTo}
-              onChange={(e) => setBookingsDateTo(e.target.value)}
+              onChange={(e) => {
+                setBookingsDateTo(e.target.value)
+                setBookingsPage(1)
+              }}
               className="border border-gray-300 rounded-lg px-3 py-2 text-sm text-black w-full sm:w-auto"
             />
             <button
               type="button"
-              onClick={() => fetchBookings()}
+              onClick={() => {
+                if (bookingsPage !== 1) setBookingsPage(1)
+                else fetchBookings()
+              }}
               disabled={bookingsLoading}
               className="text-sm px-3 py-2 rounded-lg bg-orange-600 text-white hover:bg-orange-700 disabled:opacity-50 font-medium"
             >
@@ -1646,6 +1695,7 @@ const AdminPage = () => {
                 onClick={() => {
                   setBookingsDateFrom('')
                   setBookingsDateTo('')
+                  setBookingsPage(1)
                 }}
                 className="text-sm text-orange-600 hover:text-orange-700 font-medium"
               >
@@ -1680,11 +1730,13 @@ const AdminPage = () => {
                         type="checkbox"
                         checked={sortedBookings.length > 0 && sortedBookings.every((b) => selectedBookingIds.has(b.id))}
                         onChange={(e) => {
+                          const next = new Set(selectedBookingIds)
                           if (e.target.checked) {
-                            setSelectedBookingIds(new Set(sortedBookings.map((b) => b.id)))
+                            sortedBookings.forEach((b) => next.add(b.id))
                           } else {
-                            setSelectedBookingIds(new Set())
+                            sortedBookings.forEach((b) => next.delete(b.id))
                           }
+                          setSelectedBookingIds(next)
                         }}
                         className="rounded border-gray-300 text-orange-600 focus:ring-orange-500"
                         title={t('selectAll')}
@@ -1801,6 +1853,57 @@ const AdminPage = () => {
             </table>
           </div>
         </div>
+        {!bookingsLoading && bookingsPagination.total > 0 && (
+          <div className="mt-4 pt-4 border-t border-gray-200 flex flex-col sm:flex-row items-center justify-between gap-3">
+            <div className="text-sm text-gray-600">
+              {t('bookings.pagination.showing', {
+                from: (bookingsPagination.page - 1) * bookingsPagination.limit + 1,
+                to: Math.min(bookingsPagination.page * bookingsPagination.limit, bookingsPagination.total),
+                total: bookingsPagination.total,
+              })}
+            </div>
+            {bookingsPagination.totalPages > 1 && (
+              <div className="flex items-center gap-1 flex-wrap justify-center">
+                <button
+                  type="button"
+                  onClick={() => setBookingsPage((p) => Math.max(1, p - 1))}
+                  disabled={bookingsPagination.page <= 1}
+                  className="px-3 py-1.5 text-sm rounded-lg border border-gray-300 bg-white text-black hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {t('bookings.pagination.previous')}
+                </button>
+                {getVisiblePageNumbers(bookingsPagination.page, bookingsPagination.totalPages).map((item, idx) =>
+                  item === 'ellipsis' ? (
+                    <span key={`ellipsis-${idx}`} className="px-2 py-1.5 text-sm text-gray-500">
+                      …
+                    </span>
+                  ) : (
+                    <button
+                      key={item}
+                      type="button"
+                      onClick={() => setBookingsPage(item)}
+                      className={`px-3 py-1.5 text-sm rounded-lg border font-medium ${
+                        item === bookingsPagination.page
+                          ? 'bg-orange-600 text-white border-orange-600'
+                          : 'bg-white text-black border-gray-300 hover:bg-gray-50'
+                      }`}
+                    >
+                      {item}
+                    </button>
+                  ),
+                )}
+                <button
+                  type="button"
+                  onClick={() => setBookingsPage((p) => Math.min(bookingsPagination.totalPages, p + 1))}
+                  disabled={bookingsPagination.page >= bookingsPagination.totalPages}
+                  className="px-3 py-1.5 text-sm rounded-lg border border-gray-300 bg-white text-black hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {t('bookings.pagination.next')}
+                </button>
+              </div>
+            )}
+          </div>
+        )}
         </div>
       </>
     )

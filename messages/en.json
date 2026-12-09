@@ -206,6 +206,12 @@
       "clearDates": "Clear dates",
       "exportExcel": "Export to Excel",
       "exportError": "Failed to export bookings",
+      "pagination": {
+        "showing": "Showing {from}–{to} of {total}",
+        "previous": "Previous",
+        "next": "Next",
+        "pageOf": "Page {page} of {totalPages}"
+      },
       "table": {
         "customer": "Customer",
         "equipment": "Equipment",

@@ -206,6 +206,12 @@
       "clearDates": "თარიღების გასუფთავება",
       "exportExcel": "Excel-ში გადმოწერა",
       "exportError": "გადმოწერა ვერ მოხერხდა",
+      "pagination": {
+        "showing": "ნაჩვენებია {from}–{to} სულ {total}-დან",
+        "previous": "წინა",
+        "next": "შემდეგი",
+        "pageOf": "გვერდი {page} / {totalPages}"
+      },
       "table": {
         "customer": "მომხმარებელი",
         "equipment": "აღჭურვილობა",
