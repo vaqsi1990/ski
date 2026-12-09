@@ -202,6 +202,7 @@ const equipmentSchema = z.object({
 })
 
 const BOOKINGS_PAGE_SIZE = 20
+const LESSONS_PAGE_SIZE = 20
 
 function getVisiblePageNumbers(currentPage: number, totalPages: number): Array<number | 'ellipsis'> {
   if (totalPages <= 7) {
@@ -351,6 +352,13 @@ const AdminPage = () => {
   const [lessonsFilter, setLessonsFilter] = useState<string>('all')
   const [lessonsDateFrom, setLessonsDateFrom] = useState<string>('')
   const [lessonsDateTo, setLessonsDateTo] = useState<string>('')
+  const [lessonsPage, setLessonsPage] = useState(1)
+  const [lessonsPagination, setLessonsPagination] = useState({
+    total: 0,
+    page: 1,
+    limit: LESSONS_PAGE_SIZE,
+    totalPages: 1,
+  })
 
   // Teachers state
   const [teachers, setTeachers] = useState<Teacher[]>([])
@@ -535,13 +543,18 @@ const AdminPage = () => {
   }, [activeTab])
 
   // Fetch lessons
+  const lessonsRequestIdRef = useRef(0)
+
   const fetchLessons = useCallback(async () => {
+    const requestId = ++lessonsRequestIdRef.current
     setLessonsLoading(true)
     try {
       const params = new URLSearchParams()
       if (lessonsFilter !== 'all') params.set('status', lessonsFilter)
       if (lessonsDateFrom) params.set('dateFrom', lessonsDateFrom)
       if (lessonsDateTo) params.set('dateTo', lessonsDateTo)
+      params.set('page', String(lessonsPage))
+      params.set('limit', String(LESSONS_PAGE_SIZE))
       const qs = params.toString()
       const url = `/api/admin/lessons${qs ? `?${qs}` : ''}`
       const response = await fetch(url, { cache: 'no-store' })
@@ -550,20 +563,30 @@ const AdminPage = () => {
         throw new Error(errorData.message || 'Failed to load lessons')
       }
       const json = await response.json()
+      if (requestId !== lessonsRequestIdRef.current) return
       setLessons(json.lessons || [])
+      if (json.pagination) {
+        setLessonsPagination(json.pagination)
+        if (typeof json.pagination.page === 'number' && json.pagination.page !== lessonsPage) {
+          setLessonsPage(json.pagination.page)
+        }
+      }
     } catch (err) {
+      if (requestId !== lessonsRequestIdRef.current) return
       console.error('Error fetching lessons:', err)
       showError(err instanceof Error ? err.message : 'Failed to load lessons')
     } finally {
-      setLessonsLoading(false)
+      if (requestId === lessonsRequestIdRef.current) {
+        setLessonsLoading(false)
+      }
     }
-  }, [lessonsFilter, lessonsDateFrom, lessonsDateTo, showError])
+  }, [lessonsFilter, lessonsDateFrom, lessonsDateTo, lessonsPage, showError])
 
   useEffect(() => {
     if (activeTab === 'lessons') {
       fetchLessons()
     }
-  }, [activeTab, lessonsFilter, lessonsDateFrom, lessonsDateTo, fetchLessons])
+  }, [activeTab, fetchLessons])
 
   // Bookings sorted by start date descending (newest first) with deterministic tie-breakers
   const sortedBookings = useMemo(() => {
@@ -576,13 +599,17 @@ const AdminPage = () => {
     })
   }, [bookings])
 
-  // Lessons sorted by date descending then startTime ascending for same day
+  // Lessons sorted by date descending then startTime ascending for same day with deterministic tie-breakers
   const sortedLessons = useMemo(() => {
     return [...lessons].sort((a, b) => {
       const dateA = a.date ? new Date(a.date).getTime() : 0
       const dateB = b.date ? new Date(b.date).getTime() : 0
       if (dateB !== dateA) return dateB - dateA
-      return (a.startTime || '').localeCompare(b.startTime || '')
+      const timeDiff = (a.startTime || '').localeCompare(b.startTime || '')
+      if (timeDiff !== 0) return timeDiff
+      const createdDiff = new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+      if (createdDiff !== 0) return createdDiff
+      return b.id.localeCompare(a.id)
     })
   }, [lessons])
 
@@ -2284,7 +2311,10 @@ const AdminPage = () => {
             <label className="text-sm md:text-base font-medium text-black whitespace-nowrap">{t('lessons.filter')}:</label>
             <select
               value={lessonsFilter}
-              onChange={(e) => setLessonsFilter(e.target.value)}
+              onChange={(e) => {
+                setLessonsFilter(e.target.value)
+                setLessonsPage(1)
+              }}
               className="w-full sm:w-auto border border-gray-300 rounded-lg px-3 md:px-4 py-2 text-sm md:text-base text-black"
             >
               <option value="all">{t('lessons.all')}</option>
@@ -2297,19 +2327,28 @@ const AdminPage = () => {
             <input
               type="date"
               value={lessonsDateFrom}
-              onChange={(e) => setLessonsDateFrom(e.target.value)}
+              onChange={(e) => {
+                setLessonsDateFrom(e.target.value)
+                setLessonsPage(1)
+              }}
               className="border border-gray-300 rounded-lg px-3 py-2 text-sm text-black w-full sm:w-auto"
             />
             <span className="text-sm font-medium text-black hidden sm:inline">{t('lessons.dateTo')}</span>
             <input
               type="date"
               value={lessonsDateTo}
-              onChange={(e) => setLessonsDateTo(e.target.value)}
+              onChange={(e) => {
+                setLessonsDateTo(e.target.value)
+                setLessonsPage(1)
+              }}
               className="border border-gray-300 rounded-lg px-3 py-2 text-sm text-black w-full sm:w-auto"
             />
             <button
               type="button"
-              onClick={() => fetchLessons()}
+              onClick={() => {
+                if (lessonsPage !== 1) setLessonsPage(1)
+                else fetchLessons()
+              }}
               disabled={lessonsLoading}
               className="text-sm px-3 py-2 rounded-lg bg-orange-600 text-white hover:bg-orange-700 disabled:opacity-50 font-medium"
             >
@@ -2321,6 +2360,7 @@ const AdminPage = () => {
                 onClick={() => {
                   setLessonsDateFrom('')
                   setLessonsDateTo('')
+                  setLessonsPage(1)
                 }}
                 className="text-sm text-orange-600 hover:text-orange-700 font-medium"
               >
@@ -2355,11 +2395,13 @@ const AdminPage = () => {
                         type="checkbox"
                         checked={sortedLessons.length > 0 && sortedLessons.every((l) => selectedLessonIds.has(l.id))}
                         onChange={(e) => {
+                          const next = new Set(selectedLessonIds)
                           if (e.target.checked) {
-                            setSelectedLessonIds(new Set(sortedLessons.map((l) => l.id)))
+                            sortedLessons.forEach((l) => next.add(l.id))
                           } else {
-                            setSelectedLessonIds(new Set())
+                            sortedLessons.forEach((l) => next.delete(l.id))
                           }
+                          setSelectedLessonIds(next)
                         }}
                         className="rounded border-gray-300 text-orange-600 focus:ring-orange-500"
                         title={t('selectAll')}
@@ -2517,6 +2559,57 @@ const AdminPage = () => {
               </table>
             </div>
           </div>
+          {!lessonsLoading && lessonsPagination.total > 0 && (
+            <div className="mt-4 pt-4 border-t border-gray-200 flex flex-col sm:flex-row items-center justify-between gap-3">
+              <div className="text-sm text-gray-600">
+                {t('bookings.pagination.showing', {
+                  from: (lessonsPagination.page - 1) * lessonsPagination.limit + 1,
+                  to: Math.min(lessonsPagination.page * lessonsPagination.limit, lessonsPagination.total),
+                  total: lessonsPagination.total,
+                })}
+              </div>
+              {lessonsPagination.totalPages > 1 && (
+                <div className="flex items-center gap-1 flex-wrap justify-center">
+                  <button
+                    type="button"
+                    onClick={() => setLessonsPage((p) => Math.max(1, p - 1))}
+                    disabled={lessonsPagination.page <= 1}
+                    className="px-3 py-1.5 text-sm rounded-lg border border-gray-300 bg-white text-black hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    {t('bookings.pagination.previous')}
+                  </button>
+                  {getVisiblePageNumbers(lessonsPagination.page, lessonsPagination.totalPages).map((item, idx) =>
+                    item === 'ellipsis' ? (
+                      <span key={`ellipsis-${idx}`} className="px-2 py-1.5 text-sm text-gray-500">
+                        …
+                      </span>
+                    ) : (
+                      <button
+                        key={item}
+                        type="button"
+                        onClick={() => setLessonsPage(item)}
+                        className={`px-3 py-1.5 text-sm rounded-lg border font-medium ${
+                          item === lessonsPagination.page
+                            ? 'bg-orange-600 text-white border-orange-600'
+                            : 'bg-white text-black border-gray-300 hover:bg-gray-50'
+                        }`}
+                      >
+                        {item}
+                      </button>
+                    ),
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setLessonsPage((p) => Math.min(lessonsPagination.totalPages, p + 1))}
+                    disabled={lessonsPagination.page >= lessonsPagination.totalPages}
+                    className="px-3 py-1.5 text-sm rounded-lg border border-gray-300 bg-white text-black hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    {t('bookings.pagination.next')}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </>
     )

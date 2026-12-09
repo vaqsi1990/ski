@@ -1,5 +1,8 @@
 import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
+import { LessonStatus } from '@/app/generated/prisma/enums'
+import type { Prisma } from '@/app/generated/prisma/client'
+import { normalizeYmdRange, utcDayEnd, utcDayStart } from '@/lib/date-range'
 
 export const dynamic = 'force-dynamic'
 
@@ -7,30 +10,49 @@ export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url)
     const status = searchParams.get('status')
-    const dateFrom = searchParams.get('dateFrom') // YYYY-MM-DD
-    const dateTo = searchParams.get('dateTo') // YYYY-MM-DD
+    const { from: dateFrom, to: dateTo } = normalizeYmdRange(
+      searchParams.get('dateFrom'), // YYYY-MM-DD
+      searchParams.get('dateTo'), // YYYY-MM-DD
+    )
 
-    const dateFilter: { gte?: Date; lte?: Date } = {}
-    if (dateFrom && /^\d{4}-\d{2}-\d{2}$/.test(dateFrom)) {
-      dateFilter.gte = new Date(dateFrom + 'T00:00:00.000Z')
+    const limitParam = searchParams.get('limit')
+    const parsedLimit = limitParam ? parseInt(limitParam, 10) : NaN
+    const limit = Number.isFinite(parsedLimit) && parsedLimit > 0 ? parsedLimit : undefined
+    const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10) || 1)
+
+    const where: Prisma.LessonWhereInput = {}
+    if (status && Object.values(LessonStatus).includes(status as LessonStatus)) {
+      where.status = status as LessonStatus
     }
-    if (dateTo && /^\d{4}-\d{2}-\d{2}$/.test(dateTo)) {
-      dateFilter.lte = new Date(dateTo + 'T23:59:59.999Z')
+    if (dateFrom || dateTo) {
+      where.date = {
+        ...(dateFrom ? { gte: utcDayStart(dateFrom)! } : {}),
+        ...(dateTo ? { lte: utcDayEnd(dateTo)! } : {}),
+      }
     }
 
-    const where: any = {}
-    if (status && status !== 'all') {
-      where.status = status
-    }
-    if (Object.keys(dateFilter).length > 0) {
-      where.date = dateFilter
+    const total = await prisma.lesson.count({ where })
+    const totalPages = limit ? Math.max(1, Math.ceil(total / limit)) : 1
+    const safePage = limit ? Math.min(page, totalPages) : 1
+    const skip = limit ? (safePage - 1) * limit : undefined
+
+    if (total === 0) {
+      return NextResponse.json({
+        lessons: [],
+        pagination: {
+          total: 0,
+          page: 1,
+          limit: limit ?? 0,
+          totalPages: 1,
+        },
+      })
     }
 
     const lessons = await prisma.lesson.findMany({
       where,
-      orderBy: {
-        createdAt: 'desc',
-      },
+      skip,
+      take: limit,
+      orderBy: [{ date: 'desc' }, { startTime: 'asc' }, { createdAt: 'desc' }, { id: 'desc' }],
       include: { teacher: true },
     })
 
@@ -68,6 +90,12 @@ export async function GET(request: Request) {
           updatedAt: lesson.updatedAt.toISOString(),
         }
       }),
+      pagination: {
+        total,
+        page: safePage,
+        limit: limit ?? total,
+        totalPages,
+      },
     })
   } catch (error) {
     console.error('Failed to fetch lessons', error)
