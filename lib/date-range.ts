@@ -92,3 +92,35 @@ export function parseAdminSort(value: string | null | undefined): AdminSortOptio
   }
   return 'upcoming'
 }
+
+/** Adds `deltaDays` to a "YYYY-MM-DD" calendar date and returns "YYYY-MM-DD". */
+export function addDaysYmd(ymd: string, deltaDays: number): string {
+  const parts = parseYmd(ymd)
+  if (!parts) return ymd
+  const [y, m, d] = parts
+  const dt = new Date(Date.UTC(y, m - 1, d + deltaDays))
+  return formatUtcYmd(dt)
+}
+
+/** Formats a Date as "YYYY-MM-DD" using UTC components (for @db.Date columns). */
+export function formatUtcYmd(date: Date): string {
+  const y = date.getUTCFullYear()
+  const m = String(date.getUTCMonth() + 1).padStart(2, '0')
+  const d = String(date.getUTCDate()).padStart(2, '0')
+  return `${y}-${m}-${d}`
+}
+
+/** Formats a Date as "YYYY-MM-DD" in the business timezone (Asia/Tbilisi, UTC+4). */
+export function formatTbilisiYmd(date: Date): string {
+  return getTodayTbilisiYmd(date)
+}
+
+/** Splits a search query on whitespace into up to 5 non-empty tokens. */
+export function tokenizeSearch(raw: string | null | undefined): string[] {
+  if (!raw) return []
+  return raw
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 5)
+}

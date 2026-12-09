@@ -1,7 +1,7 @@
 'use client'
 
 import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react'
-import { Link } from '@/i18n/navigation'
+import { Link, useRouter } from '@/i18n/navigation'
 import { useLocale, useTranslations } from 'next-intl'
 import { BookingStatus, ProductSize, LessonStatus, LessonLevel, LessonLanguage, LessonType } from '@/app/generated/prisma/enums'
 import { ProductType } from '@/app/generated/prisma/enums'
@@ -44,6 +44,9 @@ type Booking = {
   equipment: string
   productId?: string
   productIds?: string[]
+  numberOfPeople?: string | null
+  startTime?: string | null
+  duration?: number | null
   startDate: string
   endDate: string
   status: string
@@ -132,6 +135,9 @@ type BookingFormData = {
   phoneNumber: string
   personalId: string
   productId: string
+  numberOfPeople: string
+  startTime: string
+  duration: string
   startDate: string
   endDate: string
   totalPrice: string
@@ -155,6 +161,9 @@ const INITIAL_BOOKING_FORM: BookingFormData = {
   phoneNumber: '',
   personalId: '',
   productId: '',
+  numberOfPeople: '',
+  startTime: '',
+  duration: '',
   startDate: '',
   endDate: '',
   totalPrice: '',
@@ -177,7 +186,10 @@ const bookingSchema = z.object({
   email: z.string().email('Invalid email address'),
   phoneNumber: z.string().min(1, 'Phone number is required'),
   personalId: z.string().min(1, 'Personal ID is required'),
-  productId: z.string().min(1, 'Equipment is required'),
+  productId: z.string().optional(),
+  numberOfPeople: z.string().optional(),
+  startTime: z.string().optional(),
+  duration: z.string().optional(),
   startDate: z.string().min(1, 'Start date is required'),
   endDate: z.string().min(1, 'End date is required'),
   totalPrice: z.string().min(1, 'Price is required').refine((val) => !isNaN(parseFloat(val)) && parseFloat(val) > 0, 'Price must be a positive number'),
@@ -233,9 +245,23 @@ function getTbilisiDateYmd(dayOffset = 0): string {
   }).format(d)
 }
 
+function formatIsoToTbilisiYmd(value: string): string {
+  if (isValidFilterYmd(value)) return value
+  const d = new Date(value)
+  if (Number.isNaN(d.getTime())) return ''
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Tbilisi',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(d)
+}
+
 const AdminPage = () => {
   const t = useTranslations('admin')
   const locale = useLocale()
+  const router = useRouter()
+  const [loggingOut, setLoggingOut] = useState(false)
   const [activeTab, setActiveTab] = useState('dashboard')
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -252,6 +278,8 @@ const AdminPage = () => {
   const [bookingsDateFrom, setBookingsDateFrom] = useState<string>('')
   const [bookingsDateTo, setBookingsDateTo] = useState<string>('')
   const [bookingsSort, setBookingsSort] = useState<AdminSortOption>('upcoming')
+  const [bookingsSearchInput, setBookingsSearchInput] = useState('')
+  const [bookingsSearch, setBookingsSearch] = useState('')
   const [bookingsPage, setBookingsPage] = useState(1)
   const [bookingsPagination, setBookingsPagination] = useState({
     total: 0,
@@ -261,6 +289,7 @@ const AdminPage = () => {
   })
   const [showBookingForm, setShowBookingForm] = useState(false)
   const [editingBooking, setEditingBooking] = useState<Booking | null>(null)
+  const [viewingBooking, setViewingBooking] = useState<Booking | null>(null)
   const [submittingBooking, setSubmittingBooking] = useState(false)
 
   // Equipment state
@@ -274,6 +303,8 @@ const AdminPage = () => {
   // Customers state
   const [customers, setCustomers] = useState<Customer[]>([])
   const [customersLoading, setCustomersLoading] = useState(false)
+  const [customersSearchInput, setCustomersSearchInput] = useState('')
+  const [customersSearch, setCustomersSearch] = useState('')
 
   // Form state
   const [bookingFormData, setBookingFormData] = useState<BookingFormData>(INITIAL_BOOKING_FORM)
@@ -369,6 +400,8 @@ const AdminPage = () => {
   const [lessonsDateFrom, setLessonsDateFrom] = useState<string>('')
   const [lessonsDateTo, setLessonsDateTo] = useState<string>('')
   const [lessonsSort, setLessonsSort] = useState<AdminSortOption>('upcoming')
+  const [lessonsSearchInput, setLessonsSearchInput] = useState('')
+  const [lessonsSearch, setLessonsSearch] = useState('')
   const [lessonsPage, setLessonsPage] = useState(1)
   const [lessonsPagination, setLessonsPagination] = useState({
     total: 0,
@@ -408,21 +441,50 @@ const AdminPage = () => {
     setEditingEquipment(null)
   }, [])
 
-  // Auto-calculate price when product and dates change
+  // Debounce search inputs (300ms)
   useEffect(() => {
+    const timer = setTimeout(() => {
+      setBookingsSearch((prev) => {
+        if (prev !== bookingsSearchInput) setBookingsPage(1)
+        return bookingsSearchInput
+      })
+    }, 300)
+    return () => clearTimeout(timer)
+  }, [bookingsSearchInput])
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setLessonsSearch((prev) => {
+        if (prev !== lessonsSearchInput) setLessonsPage(1)
+        return lessonsSearchInput
+      })
+    }, 300)
+    return () => clearTimeout(timer)
+  }, [lessonsSearchInput])
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setCustomersSearch(customersSearchInput)
+    }, 300)
+    return () => clearTimeout(timer)
+  }, [customersSearchInput])
+
+  // Auto-calculate price when product and dates change (create mode only)
+  useEffect(() => {
+    if (editingBooking) return
     if (bookingFormData.productId && bookingFormData.startDate && bookingFormData.endDate) {
       const product = availableProducts.find((p) => p.id === bookingFormData.productId)
       if (product) {
         const start = new Date(bookingFormData.startDate)
         const end = new Date(bookingFormData.endDate)
-        if (end > start) {
-          const days = Math.ceil((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24))
+        if (end >= start) {
+          const days = Math.floor((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)) + 1
           const calculatedPrice = (product.price * days).toFixed(2)
           setBookingFormData((prev) => ({ ...prev, totalPrice: calculatedPrice }))
         }
       }
     }
-  }, [bookingFormData.productId, bookingFormData.startDate, bookingFormData.endDate, availableProducts])
+  }, [editingBooking, bookingFormData.productId, bookingFormData.startDate, bookingFormData.endDate, availableProducts])
 
   // Fetch dashboard data
   useEffect(() => {
@@ -479,6 +541,7 @@ const AdminPage = () => {
       if (bookingsFilter !== 'all') params.set('status', bookingsFilter)
       if (bookingsDateFrom && isValidFilterYmd(bookingsDateFrom)) params.set('dateFrom', bookingsDateFrom)
       if (bookingsDateTo && isValidFilterYmd(bookingsDateTo)) params.set('dateTo', bookingsDateTo)
+      if (bookingsSearch.trim()) params.set('search', bookingsSearch.trim())
       params.set('sort', bookingsSort)
       params.set('page', String(bookingsPage))
       params.set('limit', String(BOOKINGS_PAGE_SIZE))
@@ -504,7 +567,7 @@ const AdminPage = () => {
         setBookingsLoading(false)
       }
     }
-  }, [bookingsFilter, bookingsDateFrom, bookingsDateTo, bookingsSort, bookingsPage, showError])
+  }, [bookingsFilter, bookingsDateFrom, bookingsDateTo, bookingsSearch, bookingsSort, bookingsPage, showError])
 
   useEffect(() => {
     if (activeTab === 'bookings') {
@@ -536,25 +599,35 @@ const AdminPage = () => {
   }, [equipmentFilter, showError])
 
   // Fetch customers
+  const customersRequestIdRef = useRef(0)
+
+  const fetchCustomers = useCallback(async () => {
+    const requestId = ++customersRequestIdRef.current
+    setCustomersLoading(true)
+    try {
+      const params = new URLSearchParams()
+      if (customersSearch.trim()) params.set('search', customersSearch.trim())
+      const qs = params.toString()
+      const response = await fetch(`/api/admin/customers${qs ? `?${qs}` : ''}`, { cache: 'no-store' })
+      if (!response.ok) throw new Error('Failed to load customers')
+      const json = await response.json()
+      if (requestId !== customersRequestIdRef.current) return
+      setCustomers(json.customers || [])
+    } catch (err) {
+      if (requestId !== customersRequestIdRef.current) return
+      console.error(err)
+    } finally {
+      if (requestId === customersRequestIdRef.current) {
+        setCustomersLoading(false)
+      }
+    }
+  }, [customersSearch])
+
   useEffect(() => {
     if (activeTab === 'customers') {
       fetchCustomers()
     }
-  }, [activeTab])
-
-  const fetchCustomers = async () => {
-    setCustomersLoading(true)
-    try {
-      const response = await fetch('/api/admin/customers', { cache: 'no-store' })
-      if (!response.ok) throw new Error('Failed to load customers')
-      const json = await response.json()
-      setCustomers(json.customers || [])
-    } catch (err) {
-      console.error(err)
-    } finally {
-      setCustomersLoading(false)
-    }
-  }
+  }, [activeTab, fetchCustomers])
 
   // Fetch reports
   useEffect(() => {
@@ -577,6 +650,7 @@ const AdminPage = () => {
       if (lessonsFilter !== 'all') params.set('status', lessonsFilter)
       if (lessonsDateFrom && isValidFilterYmd(lessonsDateFrom)) params.set('dateFrom', lessonsDateFrom)
       if (lessonsDateTo && isValidFilterYmd(lessonsDateTo)) params.set('dateTo', lessonsDateTo)
+      if (lessonsSearch.trim()) params.set('search', lessonsSearch.trim())
       params.set('sort', lessonsSort)
       params.set('page', String(lessonsPage))
       params.set('limit', String(LESSONS_PAGE_SIZE))
@@ -605,7 +679,7 @@ const AdminPage = () => {
         setLessonsLoading(false)
       }
     }
-  }, [lessonsFilter, lessonsDateFrom, lessonsDateTo, lessonsSort, lessonsPage, showError])
+  }, [lessonsFilter, lessonsDateFrom, lessonsDateTo, lessonsSearch, lessonsSort, lessonsPage, showError])
 
   useEffect(() => {
     if (activeTab === 'lessons') {
@@ -867,6 +941,43 @@ const AdminPage = () => {
     }
   }
 
+  const handleLogout = async () => {
+    setLoggingOut(true)
+    try {
+      await fetch('/api/admin/logout', { method: 'POST' })
+      router.replace('/admin/login')
+      router.refresh()
+    } catch (err) {
+      console.error('Failed to logout', err)
+      showError(err instanceof Error ? err.message : 'Failed to logout')
+    } finally {
+      setLoggingOut(false)
+    }
+  }
+
+  const handleEditBooking = (booking: Booking) => {
+    setEditingBooking(booking)
+    setBookingFormErrors({})
+    setBookingFormData({
+      firstName: booking.firstName || '',
+      lastName: booking.lastName || '',
+      email: booking.email || '',
+      phoneNumber: booking.phoneNumber || '',
+      personalId: booking.personalId || '',
+      productId: booking.productIds?.[0] || booking.productId || '',
+      numberOfPeople: booking.numberOfPeople || '',
+      startTime: booking.startTime || '',
+      duration: booking.duration != null ? String(booking.duration) : '',
+      startDate: formatIsoToTbilisiYmd(booking.startDate),
+      endDate: formatIsoToTbilisiYmd(booking.endDate),
+      totalPrice: String(booking.totalPrice ?? ''),
+      status: (Object.values(BookingStatus).includes(booking.status as BookingStatus)
+        ? booking.status
+        : BookingStatus.PENDING) as BookingStatus,
+    })
+    setShowBookingForm(true)
+  }
+
   // Form handlers
   const handleBookingSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -874,34 +985,76 @@ const AdminPage = () => {
 
     try {
       const validated = bookingSchema.parse(bookingFormData)
-      const response = await fetch('/api/admin/bookings', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ...validated,
-          totalPrice: parseFloat(validated.totalPrice),
-          locale,
-        }),
-      })
+      if (!editingBooking && !validated.productId) {
+        setBookingFormErrors({ productId: 'Equipment is required' })
+        return
+      }
+      setSubmittingBooking(true)
 
-      if (!response.ok) {
-        const error = await response.json()
-        throw new Error(error.message || 'Failed to create booking')
+      if (editingBooking) {
+        const existingFirstProductId = editingBooking.productIds?.[0] || editingBooking.productId || ''
+        const payload: Record<string, unknown> = {
+          firstName: validated.firstName,
+          lastName: validated.lastName,
+          email: validated.email,
+          phoneNumber: validated.phoneNumber,
+          personalId: validated.personalId,
+          startDate: validated.startDate,
+          endDate: validated.endDate,
+          totalPrice: parseFloat(validated.totalPrice),
+          status: validated.status,
+          numberOfPeople: validated.numberOfPeople || null,
+          startTime: validated.startTime || null,
+          duration: validated.duration ? parseInt(validated.duration, 10) || null : null,
+        }
+        if (
+          validated.productId &&
+          (editingBooking.productIds?.length ?? 0) <= 1 &&
+          validated.productId !== existingFirstProductId
+        ) {
+          payload.productIds = [validated.productId]
+        }
+
+        const response = await fetch(`/api/admin/bookings/${editingBooking.id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        })
+        if (!response.ok) {
+          const error = await response.json().catch(() => ({}))
+          throw new Error(error.message || 'Failed to update booking')
+        }
+        showSuccess(t('bookings.updateSuccess'))
+      } else {
+        const response = await fetch('/api/admin/bookings', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            firstName: validated.firstName,
+            lastName: validated.lastName,
+            email: validated.email,
+            phoneNumber: validated.phoneNumber,
+            personalId: validated.personalId,
+            productIds: [validated.productId],
+            startDate: validated.startDate,
+            endDate: validated.endDate,
+            totalPrice: parseFloat(validated.totalPrice),
+            status: validated.status,
+            numberOfPeople: validated.numberOfPeople || null,
+            startTime: validated.startTime || null,
+            duration: validated.duration ? parseInt(validated.duration, 10) || null : null,
+            locale,
+          }),
+        })
+        if (!response.ok) {
+          const error = await response.json().catch(() => ({}))
+          throw new Error(error.message || 'Failed to create booking')
+        }
+        showSuccess(t('bookings.createSuccess'))
       }
 
       setShowBookingForm(false)
-      setBookingFormData({
-        firstName: '',
-        lastName: '',
-        email: '',
-        phoneNumber: '',
-        personalId: '',
-        productId: '',
-        startDate: '',
-        endDate: '',
-        totalPrice: '',
-        status: BookingStatus.PENDING,
-      })
+      resetBookingForm()
       fetchBookings()
       if (activeTab === 'dashboard') {
         const overviewResponse = await fetch('/api/admin/overview', { cache: 'no-store' })
@@ -920,8 +1073,10 @@ const AdminPage = () => {
         })
         setBookingFormErrors(errors)
       } else {
-        alert(err instanceof Error ? err.message : 'Failed to create booking')
+        showError(err instanceof Error ? err.message : 'Failed to save booking')
       }
+    } finally {
+      setSubmittingBooking(false)
     }
   }
 
@@ -1236,9 +1391,7 @@ const AdminPage = () => {
       { labelKey: 'stats.equipment', value: dashboardData?.stats.totalProducts ?? 0 },
     ]
 
-    const recentBookings = [...(dashboardData?.bookings ?? [])].sort(
-      (a, b) => new Date(b.startDate).getTime() - new Date(a.startDate).getTime()
-    )
+    const recentBookings = dashboardData?.bookings ?? []
 
     return (
       <>
@@ -1387,29 +1540,130 @@ const AdminPage = () => {
   const renderBookings = () => {
     return (
       <>
+        {/* View Booking Details Modal */}
+        {viewingBooking && (
+          <div
+            className="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center p-2 sm:p-4"
+            onClick={() => setViewingBooking(null)}
+          >
+            <div
+              className="bg-white rounded-xl shadow-xl max-w-xl w-full max-h-[95vh] overflow-y-auto"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="p-4 sm:p-6">
+                <div className="flex items-center justify-between mb-4 pb-3 border-b border-gray-200">
+                  <h2 className="text-lg md:text-xl font-bold text-black">{t('bookings.detailsTitle')}</h2>
+                  <button
+                    type="button"
+                    onClick={() => setViewingBooking(null)}
+                    className="text-gray-500 hover:text-black"
+                    aria-label={t('bookings.form.close')}
+                  >
+                    <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                    </svg>
+                  </button>
+                </div>
+                <dl className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+                  <div>
+                    <dt className="text-gray-500">{t('bookings.table.customer')}</dt>
+                    <dd className="font-medium text-black mt-0.5">{viewingBooking.customer}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-gray-500">{t('bookings.table.status')}</dt>
+                    <dd className="mt-0.5">
+                      <span className={`inline-block px-2.5 py-0.5 rounded-full text-xs font-medium ${statusBadgeClass(viewingBooking.status)}`}>
+                        {t(`bookings.status.${viewingBooking.status.toLowerCase()}`)}
+                      </span>
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-gray-500">{t('bookings.form.email')}</dt>
+                    <dd className="text-black mt-0.5 break-all">{viewingBooking.email || '—'}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-gray-500">{t('bookings.form.phone')}</dt>
+                    <dd className="text-black mt-0.5">{viewingBooking.phoneNumber || '—'}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-gray-500">{t('bookings.form.personalId')}</dt>
+                    <dd className="text-black mt-0.5">{viewingBooking.personalId || '—'}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-gray-500">{t('bookings.table.price')}</dt>
+                    <dd className="font-semibold text-black mt-0.5">{formatCurrency(viewingBooking.totalPrice)}</dd>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <dt className="text-gray-500">{t('bookings.table.equipment')}</dt>
+                    <dd className="text-black mt-0.5">{viewingBooking.equipment || '—'}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-gray-500">{t('bookings.form.dates')}</dt>
+                    <dd className="text-black mt-0.5">
+                      {formatDate(viewingBooking.startDate)} - {formatDate(viewingBooking.endDate)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-gray-500">{t('bookings.createdAt')}</dt>
+                    <dd className="text-black mt-0.5">{formatDate(viewingBooking.createdAt)}</dd>
+                  </div>
+                  {viewingBooking.numberOfPeople && (
+                    <div>
+                      <dt className="text-gray-500">{t('bookings.form.numberOfPeople')}</dt>
+                      <dd className="text-black mt-0.5">{viewingBooking.numberOfPeople}</dd>
+                    </div>
+                  )}
+                  {(viewingBooking.startTime || viewingBooking.duration != null) && (
+                    <div>
+                      <dt className="text-gray-500">{t('bookings.form.startTime')}</dt>
+                      <dd className="text-black mt-0.5">
+                        {viewingBooking.startTime || '—'}
+                        {viewingBooking.duration != null ? ` (${viewingBooking.duration} ${t('bookings.form.hours')})` : ''}
+                      </dd>
+                    </div>
+                  )}
+                </dl>
+                <div className="flex justify-end gap-2 mt-6 pt-4 border-t border-gray-200">
+                  {viewingBooking.type !== 'lesson' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const target = viewingBooking
+                        setViewingBooking(null)
+                        handleEditBooking(target)
+                      }}
+                      className="px-4 py-2 rounded-lg bg-orange-600 text-white hover:bg-orange-700 text-sm font-medium"
+                    >
+                      {t('bookings.edit')}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setViewingBooking(null)}
+                    className="px-4 py-2 rounded-lg bg-gray-200 text-black hover:bg-gray-300 text-sm font-medium"
+                  >
+                    {t('bookings.form.close')}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Booking Form Modal */}
         {showBookingForm && (
           <div className="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center p-2 sm:p-4">
             <div className="bg-white rounded-xl shadow-xl max-w-2xl w-full max-h-[95vh] sm:max-h-[90vh] overflow-y-auto">
               <div className="p-4 sm:p-6">
                 <div className="flex items-center justify-between mb-4 md:mb-6">
-                  <h2 className="text-lg md:text-xl lg:text-2xl font-bold text-black">{t('bookings.add')}</h2>
+                  <h2 className="text-lg md:text-xl lg:text-2xl font-bold text-black">
+                    {editingBooking ? t('bookings.edit') : t('bookings.add')}
+                  </h2>
                   <button
+                    type="button"
                     onClick={() => {
                       setShowBookingForm(false)
-                      setBookingFormErrors({})
-                      setBookingFormData({
-                        firstName: '',
-                        lastName: '',
-                        email: '',
-                        phoneNumber: '',
-                        personalId: '',
-                        productId: '',
-                        startDate: '',
-                        endDate: '',
-                        totalPrice: '',
-                        status: BookingStatus.PENDING,
-                      })
+                      resetBookingForm()
                     }}
                     className="text-gray-500 hover:text-black"
                   >
@@ -1602,30 +1856,58 @@ const AdminPage = () => {
                     </div>
                   </div>
 
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div>
+                      <label className="block text-[16px] font-medium text-black mb-1">
+                        {t('bookings.form.numberOfPeople')}
+                      </label>
+                      <input
+                        type="text"
+                        value={bookingFormData.numberOfPeople}
+                        onChange={(e) => setBookingFormData({ ...bookingFormData, numberOfPeople: e.target.value })}
+                        placeholder={t('bookings.form.numberOfPeoplePlaceholder')}
+                        className="w-full border border-gray-300 rounded-lg px-4 py-2 text-black"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[16px] font-medium text-black mb-1">
+                        {t('bookings.form.startTime')}
+                      </label>
+                      <input
+                        type="text"
+                        value={bookingFormData.startTime}
+                        onChange={(e) => setBookingFormData({ ...bookingFormData, startTime: e.target.value })}
+                        placeholder="10:00"
+                        className="w-full border border-gray-300 rounded-lg px-4 py-2 text-black"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[16px] font-medium text-black mb-1">
+                        {t('bookings.form.duration')}
+                      </label>
+                      <input
+                        type="number"
+                        min="1"
+                        value={bookingFormData.duration}
+                        onChange={(e) => setBookingFormData({ ...bookingFormData, duration: e.target.value })}
+                        className="w-full border border-gray-300 rounded-lg px-4 py-2 text-black"
+                      />
+                    </div>
+                  </div>
+
                   <div className="flex flex-col sm:flex-row gap-3 pt-4">
                     <button
                       type="submit"
-                      className="w-full sm:w-auto bg-red-600 text-white px-6 py-2 rounded-lg hover:bg-red-700 transition-colors text-sm md:text-base"
+                      disabled={submittingBooking}
+                      className="w-full sm:w-auto bg-red-600 text-white px-6 py-2 rounded-lg hover:bg-red-700 disabled:opacity-50 transition-colors text-sm md:text-base"
                     >
-                      {t('bookings.form.save')}
+                      {submittingBooking ? t('bookings.form.submitting') : t('bookings.form.save')}
                     </button>
                     <button
                       type="button"
                       onClick={() => {
                         setShowBookingForm(false)
-                        setBookingFormErrors({})
-                        setBookingFormData({
-                          firstName: '',
-                          lastName: '',
-                          email: '',
-                          phoneNumber: '',
-                          personalId: '',
-                          productId: '',
-                          startDate: '',
-                          endDate: '',
-                          totalPrice: '',
-                          status: BookingStatus.PENDING,
-                        })
+                        resetBookingForm()
                       }}
                       className="w-full sm:w-auto bg-gray-200 text-black px-6 py-2 rounded-lg hover:bg-gray-300 transition-colors text-sm md:text-base"
                     >
@@ -1644,40 +1926,76 @@ const AdminPage = () => {
               <h1 className="text-lg md:text-xl font-bold text-black mb-1 md:mb-2">{t('bookings.title')}</h1>
               <p className="text-sm md:text-base text-black">{t('bookings.subtitle')}</p>
             </div>
-            <button
-              onClick={async () => {
-                try {
-                  const response = await fetch('/api/admin/bookings/export')
-                  if (!response.ok) throw new Error('Failed to export bookings')
-                  const blob = await response.blob()
-                  const url = window.URL.createObjectURL(blob)
-                  const a = document.createElement('a')
-                  a.href = url
-                  const contentDisposition = response.headers.get('content-disposition')
-                  const filename = contentDisposition
-                    ? contentDisposition.split('filename=')[1]?.replace(/"/g, '') || 'bookings.xlsx'
-                    : 'bookings.xlsx'
-                  a.download = filename
-                  document.body.appendChild(a)
-                  a.click()
-                  window.URL.revokeObjectURL(url)
-                  document.body.removeChild(a)
-                } catch (error) {
-                  console.error('Failed to export bookings', error)
-                  alert(t('bookings.exportError') || 'Failed to export bookings')
-                }
-              }}
-              className="w-full sm:w-auto bg-green-600 hover:bg-green-700 text-white px-4 md:px-6 py-2 rounded-lg transition-colors text-sm md:text-base font-medium flex items-center gap-2 justify-center"
-            >
-              <svg className="w-4 h-4 md:w-5 md:h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-              </svg>
-              {t('bookings.exportExcel')}
-            </button>
+            <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
+              <button
+                type="button"
+                onClick={() => {
+                  resetBookingForm()
+                  setShowBookingForm(true)
+                }}
+                className="w-full sm:w-auto bg-red-600 hover:bg-red-700 text-white px-4 md:px-5 py-2 rounded-lg transition-colors text-sm md:text-base font-medium"
+              >
+                {t('bookings.add')}
+              </button>
+              <button
+                onClick={async () => {
+                  try {
+                    const response = await fetch('/api/admin/bookings/export')
+                    if (!response.ok) throw new Error('Failed to export bookings')
+                    const blob = await response.blob()
+                    const url = window.URL.createObjectURL(blob)
+                    const a = document.createElement('a')
+                    a.href = url
+                    const contentDisposition = response.headers.get('content-disposition')
+                    const filename = contentDisposition
+                      ? contentDisposition.split('filename=')[1]?.replace(/"/g, '') || 'bookings.xlsx'
+                      : 'bookings.xlsx'
+                    a.download = filename
+                    document.body.appendChild(a)
+                    a.click()
+                    window.URL.revokeObjectURL(url)
+                    document.body.removeChild(a)
+                  } catch (error) {
+                    console.error('Failed to export bookings', error)
+                    alert(t('bookings.exportError') || 'Failed to export bookings')
+                  }
+                }}
+                className="w-full sm:w-auto bg-green-600 hover:bg-green-700 text-white px-4 md:px-6 py-2 rounded-lg transition-colors text-sm md:text-base font-medium flex items-center gap-2 justify-center"
+              >
+                <svg className="w-4 h-4 md:w-5 md:h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                </svg>
+                {t('bookings.exportExcel')}
+              </button>
+            </div>
           </div>
         </div>
 
         <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 mb-4 flex flex-col gap-3">
+          <div className="relative">
+            <input
+              type="search"
+              value={bookingsSearchInput}
+              onChange={(e) => setBookingsSearchInput(e.target.value)}
+              placeholder={t('bookings.searchPlaceholder')}
+              aria-label={t('bookings.searchPlaceholder')}
+              className="w-full border border-gray-300 rounded-lg pl-3 pr-9 py-2 text-sm text-black bg-white"
+            />
+            {bookingsSearchInput && (
+              <button
+                type="button"
+                onClick={() => {
+                  setBookingsSearchInput('')
+                  setBookingsSearch('')
+                  setBookingsPage(1)
+                }}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-black text-base leading-none"
+                aria-label={t('bookings.form.close')}
+              >
+                ×
+              </button>
+            )}
+          </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
             <div className="flex flex-col gap-1">
               <label htmlFor="bookings-status-filter" className="text-xs md:text-sm font-medium text-black">
@@ -1759,7 +2077,7 @@ const AdminPage = () => {
               </select>
             </div>
             <div className="flex items-center gap-2 flex-wrap">
-              {(bookingsFilter !== 'all' || bookingsDateFrom || bookingsDateTo || bookingsSort !== 'upcoming') && (
+              {(bookingsFilter !== 'all' || bookingsDateFrom || bookingsDateTo || bookingsSort !== 'upcoming' || bookingsSearchInput) && (
                 <button
                   type="button"
                   onClick={() => {
@@ -1767,6 +2085,8 @@ const AdminPage = () => {
                     setBookingsDateFrom('')
                     setBookingsDateTo('')
                     setBookingsSort('upcoming')
+                    setBookingsSearchInput('')
+                    setBookingsSearch('')
                     setBookingsPage(1)
                   }}
                   className="text-sm px-3 py-2 rounded-lg border border-orange-300 text-orange-600 hover:bg-orange-50 font-medium whitespace-nowrap"
@@ -1939,12 +2259,31 @@ const AdminPage = () => {
                           </select>
                         </td>
                         <td className="px-3 py-3">
-                          <button
-                            onClick={() => handleDeleteBooking(booking.id, bookingType)}
-                            className="text-red-600 hover:text-red-700 text-xs md:text-sm whitespace-nowrap"
-                          >
-                            {t('bookings.delete')}
-                          </button>
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <button
+                              type="button"
+                              onClick={() => setViewingBooking(booking)}
+                              className="text-gray-700 hover:text-black text-xs md:text-sm whitespace-nowrap font-medium"
+                            >
+                              {t('bookings.view')}
+                            </button>
+                            {bookingType !== 'lesson' && (
+                              <button
+                                type="button"
+                                onClick={() => handleEditBooking(booking)}
+                                className="text-orange-600 hover:text-orange-700 text-xs md:text-sm whitespace-nowrap font-medium"
+                              >
+                                {t('equipment.edit')}
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteBooking(booking.id, bookingType)}
+                              className="text-red-600 hover:text-red-700 text-xs md:text-sm whitespace-nowrap"
+                            >
+                              {t('bookings.delete')}
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     )
@@ -2380,6 +2719,30 @@ const AdminPage = () => {
         </div>
 
         <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 mb-4 flex flex-col gap-3">
+          <div className="relative">
+            <input
+              type="search"
+              value={lessonsSearchInput}
+              onChange={(e) => setLessonsSearchInput(e.target.value)}
+              placeholder={t('lessons.searchPlaceholder')}
+              aria-label={t('lessons.searchPlaceholder')}
+              className="w-full border border-gray-300 rounded-lg pl-3 pr-9 py-2 text-sm text-black bg-white"
+            />
+            {lessonsSearchInput && (
+              <button
+                type="button"
+                onClick={() => {
+                  setLessonsSearchInput('')
+                  setLessonsSearch('')
+                  setLessonsPage(1)
+                }}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-black text-base leading-none"
+                aria-label={t('bookings.form.close')}
+              >
+                ×
+              </button>
+            )}
+          </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
             <div className="flex flex-col gap-1">
               <label htmlFor="lessons-status-filter" className="text-xs md:text-sm font-medium text-black">
@@ -2461,7 +2824,7 @@ const AdminPage = () => {
               </select>
             </div>
             <div className="flex items-center gap-2 flex-wrap">
-              {(lessonsFilter !== 'all' || lessonsDateFrom || lessonsDateTo || lessonsSort !== 'upcoming') && (
+              {(lessonsFilter !== 'all' || lessonsDateFrom || lessonsDateTo || lessonsSort !== 'upcoming' || lessonsSearchInput) && (
                 <button
                   type="button"
                   onClick={() => {
@@ -2469,6 +2832,8 @@ const AdminPage = () => {
                     setLessonsDateFrom('')
                     setLessonsDateTo('')
                     setLessonsSort('upcoming')
+                    setLessonsSearchInput('')
+                    setLessonsSearch('')
                     setLessonsPage(1)
                   }}
                   className="text-sm px-3 py-2 rounded-lg border border-orange-300 text-orange-600 hover:bg-orange-50 font-medium whitespace-nowrap"
@@ -2758,6 +3123,32 @@ const AdminPage = () => {
         <div className="mb-6 md:mb-8">
           <h1 className="text-lg md:text-xl font-bold text-black mb-1 md:mb-2">{t('customers.title')}</h1>
           <p className="text-sm md:text-base text-black">{t('customers.subtitle')}</p>
+        </div>
+
+        <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 mb-4">
+          <div className="relative">
+            <input
+              type="search"
+              value={customersSearchInput}
+              onChange={(e) => setCustomersSearchInput(e.target.value)}
+              placeholder={t('customers.searchPlaceholder')}
+              aria-label={t('customers.searchPlaceholder')}
+              className="w-full border border-gray-300 rounded-lg pl-3 pr-9 py-2 text-sm text-black bg-white"
+            />
+            {customersSearchInput && (
+              <button
+                type="button"
+                onClick={() => {
+                  setCustomersSearchInput('')
+                  setCustomersSearch('')
+                }}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-black text-base leading-none"
+                aria-label={t('bookings.form.close')}
+              >
+                ×
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 md:p-6">
@@ -3784,11 +4175,11 @@ const AdminPage = () => {
 
       {/* Sidebar */}
       <aside
-        className={`fixed left-0 top-0 h-full w-56 sm:w-64 bg-white shadow-lg z-40 transition-transform duration-300 ${
+        className={`fixed left-0 top-0 h-full w-56 sm:w-64 bg-white shadow-lg z-40 transition-transform duration-300 flex flex-col ${
           sidebarOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
         }`}
       >
-        <div className="p-4 sm:p-6">
+        <div className="p-4 sm:p-6 flex-1 overflow-y-auto">
           <Link href="/" className="flex items-center space-x-2 mb-6 md:mb-8">
             <span className="text-xl sm:text-2xl font-bold text-red-600">SkiRental</span>
             <span className="text-sm sm:text-base text-black hidden sm:inline">{t('adminLabel')}</span>
@@ -3814,15 +4205,22 @@ const AdminPage = () => {
           </nav>
         </div>
 
-        <div className="absolute bottom-0 left-0 right-0 p-6 border-t border-gray-200">
+        <div className="p-4 sm:p-6 border-t border-gray-200 space-y-3">
           <Link
             href="/"
-              
             className="flex items-center space-x-2 text-[16px] text-black hover:text-red-600 transition-colors"
           >
             <span>←</span>
             <span>{t('backToSite')}</span>
           </Link>
+          <button
+            type="button"
+            onClick={handleLogout}
+            disabled={loggingOut}
+            className="w-full text-left px-3 py-2 rounded-lg text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-50 transition-colors"
+          >
+            {loggingOut ? t('loggingOut') : t('logout')}
+          </button>
         </div>
       </aside>
 

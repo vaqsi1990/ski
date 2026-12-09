@@ -7,6 +7,7 @@ import {
   getTodayTbilisiYmd,
   normalizeYmdRange,
   parseAdminSort,
+  tokenizeSearch,
   utcDayEnd,
   utcDayStart,
 } from '@/lib/date-range'
@@ -18,6 +19,7 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url)
     const status = searchParams.get('status')
     const sort: AdminSortOption = parseAdminSort(searchParams.get('sort'))
+    const searchTokens = tokenizeSearch(searchParams.get('search'))
     const { from: dateFrom, to: dateTo } = normalizeYmdRange(
       searchParams.get('dateFrom'), // YYYY-MM-DD
       searchParams.get('dateTo'), // YYYY-MM-DD
@@ -37,6 +39,27 @@ export async function GET(request: Request) {
         ...(dateFrom ? { gte: utcDayStart(dateFrom)! } : {}),
         ...(dateTo ? { lte: utcDayEnd(dateTo)! } : {}),
       }
+    }
+    if (searchTokens.length > 0) {
+      where.AND = searchTokens.map((token) => ({
+        OR: [
+          { firstName: { contains: token, mode: 'insensitive' } },
+          { lastName: { contains: token, mode: 'insensitive' } },
+          { email: { contains: token, mode: 'insensitive' } },
+          { phoneNumber: { contains: token, mode: 'insensitive' } },
+          { personalId: { contains: token, mode: 'insensitive' } },
+          {
+            teacher: {
+              is: {
+                OR: [
+                  { firstname: { contains: token, mode: 'insensitive' } },
+                  { lastname: { contains: token, mode: 'insensitive' } },
+                ],
+              },
+            },
+          },
+        ],
+      }))
     }
 
     let total = 0

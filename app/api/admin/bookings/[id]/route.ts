@@ -1,7 +1,9 @@
 import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { BookingStatus } from '@/app/generated/prisma/enums'
+import type { Prisma } from '@/app/generated/prisma/client'
 import { sendRentalBookingEmail } from '@/lib/booking-email'
+import { businessDayStart, isYmd } from '@/lib/date-range'
 
 export const dynamic = 'force-dynamic'
 
@@ -24,7 +26,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     }
 
     const equipmentList = booking.products
-      .map((bp) => `${bp.product.type}${bp.product.size ? ` (${bp.product.size})` : ''}`)
+      .map((bp) => `${bp.product.type.replace(/_/g, ' ')}${bp.product.size ? ` (${bp.product.size})` : ''}`)
       .join(', ')
 
     return NextResponse.json({
@@ -35,6 +37,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       email: booking.email,
       phoneNumber: booking.phoneNumber,
       personalId: booking.personalId,
+      numberOfPeople: booking.numberOfPeople,
+      startTime: booking.startTime,
+      duration: booking.duration,
       equipment: equipmentList || '—',
       productIds: booking.products.map((bp) => bp.productId),
       startDate: booking.startDate,
@@ -55,16 +60,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     const { id } = await params
     const body = await request.json()
 
-    const updateData: {
-      status?: BookingStatus
-      firstName?: string
-      lastName?: string
-      email?: string
-      phoneNumber?: string
-      startDate?: Date
-      endDate?: Date
-      totalPrice?: number
-    } = {}
+    const updateData: Prisma.BookingUpdateInput = {}
 
     if (body.status && Object.values(BookingStatus).includes(body.status)) {
       updateData.status = body.status as BookingStatus
@@ -73,9 +69,36 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     if (body.lastName) updateData.lastName = body.lastName
     if (body.email) updateData.email = body.email
     if (body.phoneNumber) updateData.phoneNumber = body.phoneNumber
-    if (body.startDate) updateData.startDate = new Date(body.startDate)
-    if (body.endDate) updateData.endDate = new Date(body.endDate)
+    if (body.personalId !== undefined) updateData.personalId = body.personalId
+    if (body.numberOfPeople !== undefined) {
+      updateData.numberOfPeople = body.numberOfPeople ? String(body.numberOfPeople) : null
+    }
+    if (body.startTime !== undefined) {
+      updateData.startTime = body.startTime ? String(body.startTime) : null
+    }
+    if (body.duration !== undefined) {
+      updateData.duration =
+        body.duration !== null && body.duration !== '' ? parseInt(String(body.duration), 10) || null : null
+    }
+    if (body.startDate) {
+      updateData.startDate =
+        typeof body.startDate === 'string' && isYmd(body.startDate)
+          ? businessDayStart(body.startDate)!
+          : new Date(body.startDate)
+    }
+    if (body.endDate) {
+      updateData.endDate =
+        typeof body.endDate === 'string' && isYmd(body.endDate)
+          ? businessDayStart(body.endDate)!
+          : new Date(body.endDate)
+    }
     if (body.totalPrice !== undefined) updateData.totalPrice = parseFloat(body.totalPrice)
+    if (Array.isArray(body.productIds) && body.productIds.length > 0) {
+      updateData.products = {
+        deleteMany: {},
+        create: body.productIds.map((productId: string) => ({ productId })),
+      }
+    }
 
     const existing = await prisma.booking.findUnique({
       where: { id },
@@ -99,7 +122,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     })
 
     const equipmentList = booking.products
-      .map((bp) => `${bp.product.type}${bp.product.size ? ` (${bp.product.size})` : ''}`)
+      .map((bp) => `${bp.product.type.replace(/_/g, ' ')}${bp.product.size ? ` (${bp.product.size})` : ''}`)
       .join(', ')
 
     if (existing.status !== BookingStatus.CONFIRMED && booking.status === BookingStatus.CONFIRMED) {
@@ -129,6 +152,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       email: booking.email,
       phoneNumber: booking.phoneNumber,
       personalId: booking.personalId,
+      numberOfPeople: booking.numberOfPeople,
+      startTime: booking.startTime,
+      duration: booking.duration,
       equipment: equipmentList || '—',
       productIds: booking.products.map((bp) => bp.productId),
       startDate: booking.startDate,

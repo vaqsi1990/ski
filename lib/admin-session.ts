@@ -14,3 +14,15 @@ export async function expectedAdminSessionToken() {
   if (!user || !password) return null
   return adminSessionToken(user, password)
 }
+
+/** Constant-time string comparison safe for Edge and Node runtimes. */
+export async function isValidAdminSession(session: string | undefined): Promise<boolean> {
+  if (!session) return false
+  const expected = await expectedAdminSessionToken()
+  if (!expected || session.length !== expected.length) return false
+  let diff = 0
+  for (let i = 0; i < expected.length; i++) {
+    diff |= session.charCodeAt(i) ^ expected.charCodeAt(i)
+  }
+  return diff === 0
+}

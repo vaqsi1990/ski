@@ -1,16 +1,19 @@
 import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { BookingStatus } from '@/app/generated/prisma/enums'
+import {
+  addDaysYmd,
+  businessDayEnd,
+  businessDayStart,
+  formatUtcYmd,
+  isYmd,
+  utcDayEnd,
+  utcDayStart,
+} from '@/lib/date-range'
 
 export const dynamic = 'force-dynamic'
 
 const MAX_DAYS_RANGE = 93
-
-function getDayBounds(year: number, month: number, day: number) {
-  const start = new Date(Date.UTC(year, month - 1, day, 0, 0, 0, 0))
-  const end = new Date(Date.UTC(year, month - 1, day, 23, 59, 59, 999))
-  return { start, end }
-}
 
 function daysInMonth(year: number, month: number) {
   return new Date(year, month, 0).getDate()
@@ -22,77 +25,92 @@ export async function GET(request: Request) {
     const dateFrom = searchParams.get('dateFrom')
     const dateTo = searchParams.get('dateTo')
 
-    if (dateFrom && dateTo && /^\d{4}-\d{2}-\d{2}$/.test(dateFrom) && /^\d{4}-\d{2}-\d{2}$/.test(dateTo)) {
-      const from = new Date(dateFrom + 'T00:00:00.000Z')
-      const to = new Date(dateTo + 'T23:59:59.999Z')
-      if (from.getTime() > to.getTime()) {
+    let startYmd: string
+    let endYmd: string
+    let year: number | undefined
+    let month: number | undefined
+    const isRange = Boolean(dateFrom || dateTo)
+
+    if (dateFrom && dateTo) {
+      if (!isYmd(dateFrom) || !isYmd(dateTo)) {
+        return NextResponse.json({ message: 'Invalid dateFrom or dateTo (expected YYYY-MM-DD)' }, { status: 400 })
+      }
+      if (dateFrom > dateTo) {
         return NextResponse.json({ message: 'dateFrom must be before dateTo' }, { status: 400 })
       }
-      const daysDiff = Math.ceil((to.getTime() - from.getTime()) / (24 * 60 * 60 * 1000)) + 1
-      if (daysDiff > MAX_DAYS_RANGE) {
+      startYmd = dateFrom
+      endYmd = dateTo
+    } else {
+      year = parseInt(searchParams.get('year') || String(new Date().getFullYear()), 10)
+      month = parseInt(searchParams.get('month') || String(new Date().getMonth() + 1), 10)
+      if (month < 1 || month > 12 || !Number.isFinite(year)) {
+        return NextResponse.json({ message: 'Invalid year or month' }, { status: 400 })
+      }
+      const days = daysInMonth(year, month)
+      const mm = String(month).padStart(2, '0')
+      startYmd = `${year}-${mm}-01`
+      endYmd = `${year}-${mm}-${String(days).padStart(2, '0')}`
+    }
+
+    const dateKeys: string[] = []
+    let cur = startYmd
+    while (cur <= endYmd) {
+      dateKeys.push(cur)
+      if (dateKeys.length > MAX_DAYS_RANGE) {
         return NextResponse.json({ message: `Date range must not exceed ${MAX_DAYS_RANGE} days` }, { status: 400 })
       }
-      const dates: Record<string, number> = {}
-      const current = new Date(from)
-      while (current <= to) {
-        const y = current.getUTCFullYear()
-        const m = current.getUTCMonth() + 1
-        const d = current.getUTCDate()
-        const dateKey = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`
-        const { start, end } = getDayBounds(y, m, d)
-        const [bookingCount, lessonSum] = await Promise.all([
-          prisma.booking.count({
-            where: {
-              status: { not: BookingStatus.CANCELLED },
-              startDate: { lte: end },
-              endDate: { gte: start },
-            },
-          }),
-          prisma.lesson.aggregate({
-            _sum: { numberOfPeople: true },
-            where: {
-              status: { not: 'CANCELLED' },
-              date: { gte: start, lte: end },
-            },
-          }),
-        ])
-        dates[dateKey] = bookingCount + (lessonSum._sum.numberOfPeople ?? 0)
-        current.setUTCDate(current.getUTCDate() + 1)
+      cur = addDaysYmd(cur, 1)
+    }
+
+    const dayBounds = dateKeys.map((key) => ({
+      key,
+      startMs: businessDayStart(key)!.getTime(),
+      endMs: businessDayEnd(key)!.getTime(),
+    }))
+    const dates: Record<string, number> = {}
+    for (const key of dateKeys) {
+      dates[key] = 0
+    }
+
+    // Fetch all overlapping bookings and lessons for the entire range in 2 queries
+    const [bookings, lessons] = await Promise.all([
+      prisma.booking.findMany({
+        where: {
+          status: { not: BookingStatus.CANCELLED },
+          startDate: { lte: businessDayEnd(endYmd)! },
+          endDate: { gte: businessDayStart(startYmd)! },
+        },
+        select: { startDate: true, endDate: true },
+      }),
+      prisma.lesson.findMany({
+        where: {
+          status: { not: 'CANCELLED' },
+          date: { gte: utcDayStart(startYmd)!, lte: utcDayEnd(endYmd)! },
+        },
+        select: { date: true, numberOfPeople: true },
+      }),
+    ])
+
+    for (const booking of bookings) {
+      const bStart = booking.startDate.getTime()
+      const bEnd = booking.endDate.getTime()
+      for (const day of dayBounds) {
+        if (bStart <= day.endMs && bEnd >= day.startMs) {
+          dates[day.key] += 1
+        }
       }
+    }
+
+    for (const lesson of lessons) {
+      const key = formatUtcYmd(lesson.date)
+      if (key in dates) {
+        dates[key] += lesson.numberOfPeople
+      }
+    }
+
+    if (isRange && dateFrom && dateTo) {
       return NextResponse.json({ dateFrom, dateTo, dates })
     }
-
-    const year = parseInt(searchParams.get('year') || String(new Date().getFullYear()), 10)
-    const month = parseInt(searchParams.get('month') || String(new Date().getMonth() + 1), 10)
-    if (month < 1 || month > 12 || !Number.isFinite(year)) {
-      return NextResponse.json({ message: 'Invalid year or month' }, { status: 400 })
-    }
-
-    const days = daysInMonth(year, month)
-    const dates: Record<string, number> = {}
-
-    for (let day = 1; day <= days; day++) {
-      const { start, end } = getDayBounds(year, month, day)
-      const [bookingCount, lessonSum] = await Promise.all([
-        prisma.booking.count({
-          where: {
-            status: { not: BookingStatus.CANCELLED },
-            startDate: { lte: end },
-            endDate: { gte: start },
-          },
-        }),
-        prisma.lesson.aggregate({
-          _sum: { numberOfPeople: true },
-          where: {
-            status: { not: 'CANCELLED' },
-            date: { gte: start, lte: end },
-          },
-        }),
-      ])
-      const dateKey = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
-      dates[dateKey] = bookingCount + (lessonSum._sum.numberOfPeople ?? 0)
-    }
-
     return NextResponse.json({ year, month, dates })
   } catch (error) {
     console.error('Failed to load guests calendar', error)

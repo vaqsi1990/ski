@@ -1,12 +1,23 @@
 import { NextRequest, NextResponse } from "next/server";
 import createMiddleware from "next-intl/middleware";
 import { routing } from "@/i18n/routing";
-import { ADMIN_SESSION_COOKIE, expectedAdminSessionToken } from "@/lib/admin-session";
+import { ADMIN_SESSION_COOKIE, isValidAdminSession } from "@/lib/admin-session";
 
 const intlMiddleware = createMiddleware(routing);
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
+
+  if (pathname.startsWith('/api/admin')) {
+    if (pathname === '/api/admin/login' || pathname === '/api/admin/logout') {
+      return NextResponse.next();
+    }
+    const session = request.cookies.get(ADMIN_SESSION_COOKIE)?.value;
+    if (!(await isValidAdminSession(session))) {
+      return NextResponse.json({ message: 'Unauthorized' }, { status: 401 });
+    }
+    return NextResponse.next();
+  }
 
   const isAdminPath = /^\/(ka|en|ru)\/admin(\/.*)?$|^\/admin(\/.*)?$/.test(pathname);
   const isLoginPath = /^\/(ka|en|ru)\/admin\/login\/?$/.test(pathname);
@@ -18,10 +29,9 @@ export async function middleware(request: NextRequest) {
   }
 
   if (isAdminPath && !isLoginPath) {
-    const expected = await expectedAdminSessionToken();
     const session = request.cookies.get(ADMIN_SESSION_COOKIE)?.value;
 
-    if (!expected || session !== expected) {
+    if (!(await isValidAdminSession(session))) {
       const url = request.nextUrl.clone();
       const locale = pathname.match(/^\/(ka|en|ru)(?=\/)/)?.[1] ?? 'en';
       url.pathname = `/${locale}/admin/login`;
@@ -35,5 +45,5 @@ export async function middleware(request: NextRequest) {
 
 
 export const config = {
-  matcher: ['/((?!api|trpc|_next|_vercel|.*\\..*).*)'],
+  matcher: ['/((?!api|trpc|_next|_vercel|.*\\..*).*)', '/api/admin/:path*'],
 };

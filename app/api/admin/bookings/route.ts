@@ -8,8 +8,10 @@ import {
   businessDayEnd,
   businessDayStart,
   getTodayTbilisiYmd,
+  isYmd,
   normalizeYmdRange,
   parseAdminSort,
+  tokenizeSearch,
   utcDayEnd,
   utcDayStart,
 } from '@/lib/date-range'
@@ -45,6 +47,9 @@ function formatBooking(booking: BookingWithProducts) {
     personalId: booking.personalId,
     equipment: equipmentList || '—',
     productIds: booking.products.map((bp) => bp.productId),
+    numberOfPeople: booking.numberOfPeople,
+    startTime: booking.startTime,
+    duration: booking.duration,
     startDate: booking.startDate,
     endDate: booking.endDate,
     status: booking.status,
@@ -109,6 +114,7 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url)
     const status = searchParams.get('status')
     const sort: AdminSortOption = parseAdminSort(searchParams.get('sort'))
+    const searchTokens = tokenizeSearch(searchParams.get('search'))
     const { from: dateFrom, to: dateTo } = normalizeYmdRange(
       searchParams.get('dateFrom'), // YYYY-MM-DD
       searchParams.get('dateTo'), // YYYY-MM-DD
@@ -134,6 +140,17 @@ export async function GET(request: Request) {
     if (dateTo) {
       where.startDate = { lte: businessDayEnd(dateTo)! }
     }
+    if (searchTokens.length > 0) {
+      where.AND = searchTokens.map((token) => ({
+        OR: [
+          { firstName: { contains: token, mode: 'insensitive' } },
+          { lastName: { contains: token, mode: 'insensitive' } },
+          { email: { contains: token, mode: 'insensitive' } },
+          { phoneNumber: { contains: token, mode: 'insensitive' } },
+          { personalId: { contains: token, mode: 'insensitive' } },
+        ],
+      }))
+    }
 
     // Lesson.date is a pure calendar date (@db.Date stored at UTC midnight).
     const lessonWhere: Prisma.LessonWhereInput = {}
@@ -145,6 +162,17 @@ export async function GET(request: Request) {
         ...(dateFrom ? { gte: utcDayStart(dateFrom)! } : {}),
         ...(dateTo ? { lte: utcDayEnd(dateTo)! } : {}),
       }
+    }
+    if (searchTokens.length > 0) {
+      lessonWhere.AND = searchTokens.map((token) => ({
+        OR: [
+          { firstName: { contains: token, mode: 'insensitive' } },
+          { lastName: { contains: token, mode: 'insensitive' } },
+          { email: { contains: token, mode: 'insensitive' } },
+          { phoneNumber: { contains: token, mode: 'insensitive' } },
+          { personalId: { contains: token, mode: 'insensitive' } },
+        ],
+      }))
     }
 
     if (sort === 'upcoming') {
@@ -339,8 +367,11 @@ export async function POST(request: Request) {
       phoneNumber,
       email,
       personalId,
+      numberOfPeople,
       startDate,
       endDate,
+      startTime,
+      duration,
       totalPrice,
       status = BookingStatus.PENDING,
       locale,
@@ -349,9 +380,14 @@ export async function POST(request: Request) {
     // Support both old format (single productId) and new format (productIds array)
     const productIdArray = productIds || (body.productId ? [body.productId] : [])
 
-    if (!productIdArray || productIdArray.length === 0 || !firstName || !lastName || !phoneNumber || !email || !personalId || !startDate || !endDate || !totalPrice) {
+    if (!productIdArray || productIdArray.length === 0 || !firstName || !lastName || !phoneNumber || !email || !personalId || !startDate || !endDate || totalPrice === undefined || totalPrice === '') {
       return NextResponse.json({ message: 'Missing required fields' }, { status: 400 })
     }
+
+    const parsedStartDate = typeof startDate === 'string' && isYmd(startDate) ? businessDayStart(startDate)! : new Date(startDate)
+    const parsedEndDate = typeof endDate === 'string' && isYmd(endDate) ? businessDayStart(endDate)! : new Date(endDate)
+    const parsedDuration =
+      duration !== undefined && duration !== null && duration !== '' ? parseInt(String(duration), 10) || null : null
 
     const booking = await prisma.booking.create({
       data: {
@@ -360,8 +396,11 @@ export async function POST(request: Request) {
         phoneNumber,
         email,
         personalId,
-        startDate: new Date(startDate),
-        endDate: new Date(endDate),
+        numberOfPeople: numberOfPeople ? String(numberOfPeople) : null,
+        startDate: parsedStartDate,
+        endDate: parsedEndDate,
+        startTime: startTime ? String(startTime) : null,
+        duration: parsedDuration,
         totalPrice: parseFloat(totalPrice),
         status: status as BookingStatus,
         locale: normalizeLocale(locale),
@@ -414,6 +453,9 @@ export async function POST(request: Request) {
       personalId: booking.personalId,
       equipment: equipmentList || '—',
       productIds: booking.products.map((bp) => bp.productId),
+      numberOfPeople: booking.numberOfPeople,
+      startTime: booking.startTime,
+      duration: booking.duration,
       startDate: booking.startDate,
       endDate: booking.endDate,
       status: booking.status,

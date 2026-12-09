@@ -1,24 +1,32 @@
 import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { BookingStatus } from '@/app/generated/prisma/enums'
-import type { Prisma } from '@/app/generated/prisma/client'
+import {
+  addDaysYmd,
+  businessDayEnd,
+  businessDayStart,
+  formatUtcYmd,
+  getTodayTbilisiYmd,
+  utcDayEnd,
+  utcDayStart,
+} from '@/lib/date-range'
 
 export const dynamic = 'force-dynamic'
 
-function getDayBounds(dayOffset: number) {
-  const d = new Date()
-  d.setUTCDate(d.getUTCDate() + dayOffset)
-  d.setUTCHours(0, 0, 0, 0)
-  const start = new Date(d)
-  const end = new Date(d)
-  end.setUTCHours(23, 59, 59, 999)
-  return { start, end }
-}
-
 export async function GET() {
   try {
-    const { start: todayStart, end: todayEnd } = getDayBounds(0)
-    const { start: tomorrowStart, end: tomorrowEnd } = getDayBounds(1)
+    const todayYmd = getTodayTbilisiYmd()
+    const tomorrowYmd = addDaysYmd(todayYmd, 1)
+
+    const todayStart = businessDayStart(todayYmd)!
+    const todayEnd = businessDayEnd(todayYmd)!
+    const tomorrowStart = businessDayStart(tomorrowYmd)!
+    const tomorrowEnd = businessDayEnd(tomorrowYmd)!
+
+    const todayLessonStart = utcDayStart(todayYmd)!
+    const todayLessonEnd = utcDayEnd(todayYmd)!
+    const tomorrowLessonStart = utcDayStart(tomorrowYmd)!
+    const tomorrowLessonEnd = utcDayEnd(tomorrowYmd)!
 
     const [totalBookings, activeRentals, revenue, totalProducts, recentBookings, totalLessons, activeLessons, lessonsRevenue, recentLessons, todayBookingGuests, tomorrowBookingGuests, todayLessonGuests, tomorrowLessonGuests] = await Promise.all([
       prisma.booking.count(),
@@ -39,8 +47,8 @@ export async function GET() {
       }),
       prisma.product.count(),
       prisma.booking.findMany({
-        orderBy: { startDate: 'desc' },
-        take: 5,
+        orderBy: { createdAt: 'desc' },
+        take: 8,
         include: {
           products: {
             include: {
@@ -66,8 +74,8 @@ export async function GET() {
         },
       }),
       prisma.lesson.findMany({
-        orderBy: { date: 'desc' },
-        take: 5,
+        orderBy: { createdAt: 'desc' },
+        take: 8,
         include: { teacher: true },
       }),
       // Guests on today: bookings spanning today (1 per booking), exclude cancelled
@@ -91,7 +99,7 @@ export async function GET() {
         _sum: { numberOfPeople: true },
         where: {
           status: { not: 'CANCELLED' },
-          date: { gte: todayStart, lte: todayEnd },
+          date: { gte: todayLessonStart, lte: todayLessonEnd },
         },
       }),
       // Lesson guests tomorrow
@@ -99,7 +107,7 @@ export async function GET() {
         _sum: { numberOfPeople: true },
         where: {
           status: { not: 'CANCELLED' },
-          date: { gte: tomorrowStart, lte: tomorrowEnd },
+          date: { gte: tomorrowLessonStart, lte: tomorrowLessonEnd },
         },
       }),
     ])
@@ -127,6 +135,7 @@ export async function GET() {
       const lessonTypeLabel = lesson.lessonType === 'SKI' ? 'Ski' : 'Snowboard'
       const levelLabel = lesson.level === 'BEGINNER' ? 'Beginner' : lesson.level === 'INTERMEDIATE' ? 'Intermediate' : 'Expert'
       const teacherName = lesson.teacher ? `${lesson.teacher.firstname} ${lesson.teacher.lastname}` : null
+      const lessonYmd = formatUtcYmd(lesson.date)
       return {
         id: lesson.id,
         type: 'lesson',
@@ -136,20 +145,18 @@ export async function GET() {
         email: lesson.email,
         phoneNumber: lesson.phoneNumber,
         equipment: `${lessonTypeLabel} Lesson (${levelLabel}, ${lesson.numberOfPeople} ${lesson.numberOfPeople === 1 ? 'person' : 'people'})`,
-        startDate: lesson.date,
-        endDate: lesson.date,
+        startDate: lessonYmd,
+        endDate: lessonYmd,
         status: lesson.status,
         totalPrice: lesson.totalPrice,
         createdAt: lesson.createdAt,
       }
     })
 
-    // Combine and sort by booking/lesson date (latest first)
-    const allBookings = [...bookings, ...lessons].sort((a, b) => {
-      const dateA = new Date(a.startDate).getTime()
-      const dateB = new Date(b.startDate).getTime()
-      return dateB - dateA
-    }).slice(0, 8)
+    // Combine and sort by submission time (most recently created first)
+    const allBookings = [...bookings, ...lessons]
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+      .slice(0, 8)
 
     const todayGuests = todayBookingGuests + (todayLessonGuests._sum.numberOfPeople ?? 0)
     const tomorrowGuests = tomorrowBookingGuests + (tomorrowLessonGuests._sum.numberOfPeople ?? 0)

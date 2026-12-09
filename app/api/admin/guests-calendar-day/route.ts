@@ -1,34 +1,23 @@
 import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { BookingStatus } from '@/app/generated/prisma/enums'
+import { businessDayEnd, businessDayStart, formatUtcYmd, isYmd, utcDayEnd, utcDayStart } from '@/lib/date-range'
 
 export const dynamic = 'force-dynamic'
-
-function getDayBounds(year: number, month: number, day: number) {
-  const start = new Date(Date.UTC(year, month - 1, day, 0, 0, 0, 0))
-  const end = new Date(Date.UTC(year, month - 1, day, 23, 59, 59, 999))
-  return { start, end }
-}
 
 export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url)
     const date = searchParams.get('date') // YYYY-MM-DD
 
-    if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    if (!isYmd(date)) {
       return NextResponse.json({ message: 'Invalid or missing date (expected YYYY-MM-DD)' }, { status: 400 })
     }
 
-    const [yearStr, monthStr, dayStr] = date.split('-')
-    const year = parseInt(yearStr, 10)
-    const month = parseInt(monthStr, 10)
-    const day = parseInt(dayStr, 10)
-
-    if (!Number.isFinite(year) || !Number.isFinite(month) || !Number.isFinite(day)) {
-      return NextResponse.json({ message: 'Invalid date' }, { status: 400 })
-    }
-
-    const { start, end } = getDayBounds(year, month, day)
+    const start = businessDayStart(date)!
+    const end = businessDayEnd(date)!
+    const lessonStart = utcDayStart(date)!
+    const lessonEnd = utcDayEnd(date)!
 
     const [bookings, lessons] = await Promise.all([
       prisma.booking.findMany({
@@ -49,7 +38,7 @@ export async function GET(request: Request) {
       prisma.lesson.findMany({
         where: {
           status: { not: 'CANCELLED' },
-          date: { gte: start, lte: end },
+          date: { gte: lessonStart, lte: lessonEnd },
         },
         orderBy: { startTime: 'asc' },
         include: { teacher: true },
@@ -106,7 +95,7 @@ export async function GET(request: Request) {
         description: `${lessonTypeLabel} (${levelLabel}, ${lesson.numberOfPeople} ${
           lesson.numberOfPeople === 1 ? 'person' : 'people'
         }, ${lesson.duration}h)`,
-        date: lesson.date,
+        date: formatUtcYmd(lesson.date),
         startTime: lesson.startTime,
         status: lesson.status,
         totalPrice: lesson.totalPrice,

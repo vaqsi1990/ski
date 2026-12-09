@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
+import type { Prisma } from '@/app/generated/prisma/client'
+import { tokenizeSearch } from '@/lib/date-range'
 
 export const dynamic = 'force-dynamic'
 
@@ -9,9 +11,24 @@ export async function GET(request: Request) {
     const page = parseInt(searchParams.get('page') || '1')
     const limit = parseInt(searchParams.get('limit') || '20')
     const skip = (page - 1) * limit
+    const searchTokens = tokenizeSearch(searchParams.get('search'))
+
+    const where: Prisma.BookingWhereInput = {}
+    if (searchTokens.length > 0) {
+      where.AND = searchTokens.map((token) => ({
+        OR: [
+          { firstName: { contains: token, mode: 'insensitive' } },
+          { lastName: { contains: token, mode: 'insensitive' } },
+          { email: { contains: token, mode: 'insensitive' } },
+          { phoneNumber: { contains: token, mode: 'insensitive' } },
+          { personalId: { contains: token, mode: 'insensitive' } },
+        ],
+      }))
+    }
 
     // Get unique customers from bookings
     const bookings = await prisma.booking.findMany({
+      where,
       select: {
         firstName: true,
         lastName: true,
@@ -27,6 +44,7 @@ export async function GET(request: Request) {
 
     // Get total count of unique customers
     const allBookings = await prisma.booking.findMany({
+      where,
       select: { email: true },
       distinct: ['email'],
     })
@@ -37,6 +55,7 @@ export async function GET(request: Request) {
       bookings.map(async (booking) => {
         const customerBookings = await prisma.booking.findMany({
           where: { email: booking.email },
+          orderBy: { createdAt: 'desc' },
           select: {
             id: true,
             status: true,
