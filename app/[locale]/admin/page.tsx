@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useEffect, useState, useMemo, useCallback } from 'react'
+import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react'
 import { Link } from '@/i18n/navigation'
 import { useLocale, useTranslations } from 'next-intl'
 import { BookingStatus, ProductSize, LessonStatus, LessonLevel, LessonLanguage, LessonType } from '@/app/generated/prisma/enums'
@@ -416,13 +416,12 @@ const AdminPage = () => {
   }, [showBookingForm])
 
   // Fetch bookings
-  useEffect(() => {
-    if (activeTab === 'bookings') {
-      fetchBookings()
-    }
-  }, [activeTab, bookingsFilter, bookingsDateFrom, bookingsDateTo])
+  // Each request gets an id so that a slow, outdated response (e.g. from before the
+  // date filter was changed) can never overwrite the results of a newer request.
+  const bookingsRequestIdRef = useRef(0)
 
   const fetchBookings = useCallback(async () => {
+    const requestId = ++bookingsRequestIdRef.current
     setBookingsLoading(true)
     try {
       const params = new URLSearchParams()
@@ -434,14 +433,24 @@ const AdminPage = () => {
       const response = await fetch(url, { cache: 'no-store' })
       if (!response.ok) throw new Error('Failed to load bookings')
       const json = await response.json()
+      if (requestId !== bookingsRequestIdRef.current) return
       setBookings(json.bookings || [])
     } catch (err) {
+      if (requestId !== bookingsRequestIdRef.current) return
       console.error(err)
       showError(err instanceof Error ? err.message : 'Failed to load bookings')
     } finally {
-      setBookingsLoading(false)
+      if (requestId === bookingsRequestIdRef.current) {
+        setBookingsLoading(false)
+      }
     }
   }, [bookingsFilter, bookingsDateFrom, bookingsDateTo, showError])
+
+  useEffect(() => {
+    if (activeTab === 'bookings') {
+      fetchBookings()
+    }
+  }, [activeTab, fetchBookings])
 
   // Fetch equipment
   useEffect(() => {

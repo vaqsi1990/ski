@@ -1,8 +1,9 @@
 import { NextResponse } from 'next/server'
 import { normalizeLocale, sendRentalBookingEmail } from '@/lib/booking-email'
 import prisma from '@/lib/prisma'
-import { BookingStatus } from '@/app/generated/prisma/enums'
+import { BookingStatus, LessonStatus } from '@/app/generated/prisma/enums'
 import type { Prisma } from '@/app/generated/prisma/client'
+import { businessDayEnd, businessDayStart, normalizeYmdRange, utcDayEnd, utcDayStart } from '@/lib/date-range'
 
 export const dynamic = 'force-dynamic'
 
@@ -10,42 +11,43 @@ export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url)
     const status = searchParams.get('status')
-    const dateFrom = searchParams.get('dateFrom') // YYYY-MM-DD
-    const dateTo = searchParams.get('dateTo') // YYYY-MM-DD
-    const page = parseInt(searchParams.get('page') || '1')
-    const limit = parseInt(searchParams.get('limit') || '20')
-    const skip = (page - 1) * limit
+    const { from: dateFrom, to: dateTo } = normalizeYmdRange(
+      searchParams.get('dateFrom'), // YYYY-MM-DD
+      searchParams.get('dateTo'), // YYYY-MM-DD
+    )
 
-    const bookingDateFilter: { gte?: Date; lte?: Date } = {}
-    if (dateFrom && /^\d{4}-\d{2}-\d{2}$/.test(dateFrom)) {
-      bookingDateFilter.gte = new Date(dateFrom + 'T00:00:00.000Z')
-    }
-    if (dateTo && /^\d{4}-\d{2}-\d{2}$/.test(dateTo)) {
-      bookingDateFilter.lte = new Date(dateTo + 'T23:59:59.999Z')
-    }
+    // Pagination is opt-in. The admin page shows bookings and lessons as one merged
+    // list, so by default we return everything (previously only the first 20 of each
+    // were returned, which hid newer bookings from the admin table).
+    const limitParam = searchParams.get('limit')
+    const limit = limitParam ? Math.max(1, parseInt(limitParam, 10) || 0) : undefined
+    const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10) || 1)
+    const skip = limit ? (page - 1) * limit : undefined
 
     const where: Prisma.BookingWhereInput = {}
     if (status && Object.values(BookingStatus).includes(status as BookingStatus)) {
       where.status = status as BookingStatus
     }
-    if (Object.keys(bookingDateFilter).length > 0) {
-      where.startDate = bookingDateFilter
+    // A rental is shown for a date range when its rental period overlaps that range
+    // (e.g. picking 10 Dec shows a 9–12 Dec rental). Days are interpreted in the
+    // business timezone because booking dates are stored from the customer's local time.
+    if (dateFrom) {
+      where.endDate = { gte: businessDayStart(dateFrom)! }
+    }
+    if (dateTo) {
+      where.startDate = { lte: businessDayEnd(dateTo)! }
     }
 
-    const lessonDateFilter: { gte?: Date; lte?: Date } = {}
-    if (dateFrom && /^\d{4}-\d{2}-\d{2}$/.test(dateFrom)) {
-      lessonDateFilter.gte = new Date(dateFrom + 'T00:00:00.000Z')
+    // Lesson.date is a pure calendar date (@db.Date stored at UTC midnight).
+    const lessonWhere: Prisma.LessonWhereInput = {}
+    if (status && Object.values(LessonStatus).includes(status as LessonStatus)) {
+      lessonWhere.status = status as LessonStatus
     }
-    if (dateTo && /^\d{4}-\d{2}-\d{2}$/.test(dateTo)) {
-      lessonDateFilter.lte = new Date(dateTo + 'T23:59:59.999Z')
-    }
-
-    const lessonWhere: any = {}
-    if (status) {
-      lessonWhere.status = status
-    }
-    if (Object.keys(lessonDateFilter).length > 0) {
-      lessonWhere.date = lessonDateFilter
+    if (dateFrom || dateTo) {
+      lessonWhere.date = {
+        ...(dateFrom ? { gte: utcDayStart(dateFrom)! } : {}),
+        ...(dateTo ? { lte: utcDayEnd(dateTo)! } : {}),
+      }
     }
 
     const [bookings, totalBookings, lessons, totalLessons] = await Promise.all([
@@ -136,9 +138,9 @@ export async function GET(request: Request) {
       bookings: allBookings,
       pagination: {
         total: totalBookings + totalLessons,
-        page,
-        limit,
-        totalPages: Math.ceil((totalBookings + totalLessons) / limit),
+        page: limit ? page : 1,
+        limit: limit ?? totalBookings + totalLessons,
+        totalPages: limit ? Math.ceil((totalBookings + totalLessons) / limit) : 1,
       },
     })
   } catch (error) {
