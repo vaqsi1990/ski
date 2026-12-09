@@ -6,6 +6,7 @@ import { useLocale, useTranslations } from 'next-intl'
 import { BookingStatus, ProductSize, LessonStatus, LessonLevel, LessonLanguage, LessonType } from '@/app/generated/prisma/enums'
 import { ProductType } from '@/app/generated/prisma/enums'
 import { z } from 'zod'
+import type { AdminSortOption } from '@/lib/date-range'
 
 // Types
 type AdminStats = {
@@ -218,6 +219,20 @@ function getVisiblePageNumbers(currentPage: number, totalPages: number): Array<n
   return pages
 }
 
+function isValidFilterYmd(value: string): boolean {
+  return /^(19|20|21)\d{2}-\d{2}-\d{2}$/.test(value)
+}
+
+function getTbilisiDateYmd(dayOffset = 0): string {
+  const d = new Date(Date.now() + dayOffset * 24 * 60 * 60 * 1000)
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Tbilisi',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(d)
+}
+
 const AdminPage = () => {
   const t = useTranslations('admin')
   const locale = useLocale()
@@ -236,6 +251,7 @@ const AdminPage = () => {
   const [bookingsFilter, setBookingsFilter] = useState<string>('all')
   const [bookingsDateFrom, setBookingsDateFrom] = useState<string>('')
   const [bookingsDateTo, setBookingsDateTo] = useState<string>('')
+  const [bookingsSort, setBookingsSort] = useState<AdminSortOption>('upcoming')
   const [bookingsPage, setBookingsPage] = useState(1)
   const [bookingsPagination, setBookingsPagination] = useState({
     total: 0,
@@ -352,6 +368,7 @@ const AdminPage = () => {
   const [lessonsFilter, setLessonsFilter] = useState<string>('all')
   const [lessonsDateFrom, setLessonsDateFrom] = useState<string>('')
   const [lessonsDateTo, setLessonsDateTo] = useState<string>('')
+  const [lessonsSort, setLessonsSort] = useState<AdminSortOption>('upcoming')
   const [lessonsPage, setLessonsPage] = useState(1)
   const [lessonsPagination, setLessonsPagination] = useState({
     total: 0,
@@ -452,13 +469,17 @@ const AdminPage = () => {
   const bookingsRequestIdRef = useRef(0)
 
   const fetchBookings = useCallback(async () => {
+    if ((bookingsDateFrom && !isValidFilterYmd(bookingsDateFrom)) || (bookingsDateTo && !isValidFilterYmd(bookingsDateTo))) {
+      return
+    }
     const requestId = ++bookingsRequestIdRef.current
     setBookingsLoading(true)
     try {
       const params = new URLSearchParams()
       if (bookingsFilter !== 'all') params.set('status', bookingsFilter)
-      if (bookingsDateFrom) params.set('dateFrom', bookingsDateFrom)
-      if (bookingsDateTo) params.set('dateTo', bookingsDateTo)
+      if (bookingsDateFrom && isValidFilterYmd(bookingsDateFrom)) params.set('dateFrom', bookingsDateFrom)
+      if (bookingsDateTo && isValidFilterYmd(bookingsDateTo)) params.set('dateTo', bookingsDateTo)
+      params.set('sort', bookingsSort)
       params.set('page', String(bookingsPage))
       params.set('limit', String(BOOKINGS_PAGE_SIZE))
       const qs = params.toString()
@@ -483,7 +504,7 @@ const AdminPage = () => {
         setBookingsLoading(false)
       }
     }
-  }, [bookingsFilter, bookingsDateFrom, bookingsDateTo, bookingsPage, showError])
+  }, [bookingsFilter, bookingsDateFrom, bookingsDateTo, bookingsSort, bookingsPage, showError])
 
   useEffect(() => {
     if (activeTab === 'bookings') {
@@ -546,13 +567,17 @@ const AdminPage = () => {
   const lessonsRequestIdRef = useRef(0)
 
   const fetchLessons = useCallback(async () => {
+    if ((lessonsDateFrom && !isValidFilterYmd(lessonsDateFrom)) || (lessonsDateTo && !isValidFilterYmd(lessonsDateTo))) {
+      return
+    }
     const requestId = ++lessonsRequestIdRef.current
     setLessonsLoading(true)
     try {
       const params = new URLSearchParams()
       if (lessonsFilter !== 'all') params.set('status', lessonsFilter)
-      if (lessonsDateFrom) params.set('dateFrom', lessonsDateFrom)
-      if (lessonsDateTo) params.set('dateTo', lessonsDateTo)
+      if (lessonsDateFrom && isValidFilterYmd(lessonsDateFrom)) params.set('dateFrom', lessonsDateFrom)
+      if (lessonsDateTo && isValidFilterYmd(lessonsDateTo)) params.set('dateTo', lessonsDateTo)
+      params.set('sort', lessonsSort)
       params.set('page', String(lessonsPage))
       params.set('limit', String(LESSONS_PAGE_SIZE))
       const qs = params.toString()
@@ -580,7 +605,7 @@ const AdminPage = () => {
         setLessonsLoading(false)
       }
     }
-  }, [lessonsFilter, lessonsDateFrom, lessonsDateTo, lessonsPage, showError])
+  }, [lessonsFilter, lessonsDateFrom, lessonsDateTo, lessonsSort, lessonsPage, showError])
 
   useEffect(() => {
     if (activeTab === 'lessons') {
@@ -588,30 +613,9 @@ const AdminPage = () => {
     }
   }, [activeTab, fetchLessons])
 
-  // Bookings sorted by start date descending (newest first) with deterministic tie-breakers
-  const sortedBookings = useMemo(() => {
-    return [...bookings].sort((a, b) => {
-      const dateDiff = new Date(b.startDate).getTime() - new Date(a.startDate).getTime()
-      if (dateDiff !== 0) return dateDiff
-      const createdDiff = new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-      if (createdDiff !== 0) return createdDiff
-      return b.id.localeCompare(a.id)
-    })
-  }, [bookings])
-
-  // Lessons sorted by date descending then startTime ascending for same day with deterministic tie-breakers
-  const sortedLessons = useMemo(() => {
-    return [...lessons].sort((a, b) => {
-      const dateA = a.date ? new Date(a.date).getTime() : 0
-      const dateB = b.date ? new Date(b.date).getTime() : 0
-      if (dateB !== dateA) return dateB - dateA
-      const timeDiff = (a.startTime || '').localeCompare(b.startTime || '')
-      if (timeDiff !== 0) return timeDiff
-      const createdDiff = new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-      if (createdDiff !== 0) return createdDiff
-      return b.id.localeCompare(a.id)
-    })
-  }, [lessons])
+  // Preserve the exact paginated sort order returned by the API
+  const sortedBookings = bookings
+  const sortedLessons = lessons
 
   const fetchTeachers = useCallback(async () => {
     setTeachersLoading(true)
@@ -1181,17 +1185,22 @@ const AdminPage = () => {
       // Create Date using UTC components to avoid timezone conversion
       const date = new Date(Date.UTC(year, month - 1, day))
       // Format with UTC timezone to preserve the date exactly
-      return new Intl.DateTimeFormat(undefined, { 
-        year: 'numeric', 
-        month: 'short', 
+      return new Intl.DateTimeFormat(locale || undefined, {
+        year: 'numeric',
+        month: 'short',
         day: 'numeric',
-        timeZone: 'UTC'
+        timeZone: 'UTC',
       }).format(date)
     }
 
-    // For other date formats, use standard parsing
+    // For rental timestamps, format in Asia/Tbilisi so displayed dates match the server filter
     const date = new Date(value)
-    return new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'short', day: 'numeric' }).format(date)
+    return new Intl.DateTimeFormat(locale || undefined, {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+      timeZone: 'Asia/Tbilisi',
+    }).format(date)
   }
 
   const statusBadgeClass = (status: string) => {
@@ -1668,67 +1677,131 @@ const AdminPage = () => {
           </div>
         </div>
 
-        <div className="mb-4 flex flex-col gap-3">
-          <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 sm:gap-4 flex-wrap">
-            <label className="text-sm md:text-base font-medium text-black whitespace-nowrap">{t('bookings.filter')}:</label>
-            <select
-              value={bookingsFilter}
-              onChange={(e) => {
-                setBookingsFilter(e.target.value)
-                setBookingsPage(1)
-              }}
-              className="w-full sm:w-auto border border-gray-300 rounded-lg px-3 md:px-4 py-2 text-sm md:text-base text-black"
-            >
-              <option value="all">{t('bookings.all')}</option>
-              <option value="PENDING">{t('bookings.status.pending')}</option>
-              <option value="CONFIRMED">{t('bookings.status.confirmed')}</option>
-              <option value="CANCELLED">{t('bookings.status.cancelled')}</option>
-              <option value="COMPLETED">{t('bookings.status.completed')}</option>
-            </select>
-            <span className="text-sm font-medium text-black hidden sm:inline">{t('bookings.dateFrom')}</span>
-            <input
-              type="date"
-              value={bookingsDateFrom}
-              onChange={(e) => {
-                setBookingsDateFrom(e.target.value)
-                setBookingsPage(1)
-              }}
-              className="border border-gray-300 rounded-lg px-3 py-2 text-sm text-black w-full sm:w-auto"
-            />
-            <span className="text-sm font-medium text-black hidden sm:inline">{t('bookings.dateTo')}</span>
-            <input
-              type="date"
-              value={bookingsDateTo}
-              onChange={(e) => {
-                setBookingsDateTo(e.target.value)
-                setBookingsPage(1)
-              }}
-              className="border border-gray-300 rounded-lg px-3 py-2 text-sm text-black w-full sm:w-auto"
-            />
-            <button
-              type="button"
-              onClick={() => {
-                if (bookingsPage !== 1) setBookingsPage(1)
-                else fetchBookings()
-              }}
-              disabled={bookingsLoading}
-              className="text-sm px-3 py-2 rounded-lg bg-orange-600 text-white hover:bg-orange-700 disabled:opacity-50 font-medium"
-            >
-              {t('bookings.applyFilter')}
-            </button>
-            {(bookingsDateFrom || bookingsDateTo) && (
-              <button
-                type="button"
-                onClick={() => {
-                  setBookingsDateFrom('')
-                  setBookingsDateTo('')
+        <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 mb-4 flex flex-col gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+            <div className="flex flex-col gap-1">
+              <label htmlFor="bookings-status-filter" className="text-xs md:text-sm font-medium text-black">
+                {t('bookings.filter')}
+              </label>
+              <select
+                id="bookings-status-filter"
+                value={bookingsFilter}
+                onChange={(e) => {
+                  setBookingsFilter(e.target.value)
                   setBookingsPage(1)
                 }}
-                className="text-sm text-orange-600 hover:text-orange-700 font-medium"
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm text-black bg-white"
               >
-                {t('bookings.clearDates')}
-              </button>
-            )}
+                <option value="all">{t('bookings.all')}</option>
+                <option value="PENDING">{t('bookings.status.pending')}</option>
+                <option value="CONFIRMED">{t('bookings.status.confirmed')}</option>
+                <option value="CANCELLED">{t('bookings.status.cancelled')}</option>
+                <option value="COMPLETED">{t('bookings.status.completed')}</option>
+              </select>
+            </div>
+            <div className="flex flex-col gap-1">
+              <label htmlFor="bookings-date-from" className="text-xs md:text-sm font-medium text-black">
+                {t('bookings.dateFrom')}
+              </label>
+              <input
+                id="bookings-date-from"
+                type="date"
+                value={bookingsDateFrom}
+                max={bookingsDateTo || undefined}
+                onChange={(e) => {
+                  const val = e.target.value
+                  setBookingsDateFrom(val)
+                  if (isValidFilterYmd(val) && isValidFilterYmd(bookingsDateTo) && val > bookingsDateTo) {
+                    setBookingsDateTo(val)
+                  }
+                  setBookingsPage(1)
+                }}
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm text-black bg-white"
+              />
+            </div>
+            <div className="flex flex-col gap-1">
+              <label htmlFor="bookings-date-to" className="text-xs md:text-sm font-medium text-black">
+                {t('bookings.dateTo')}
+              </label>
+              <input
+                id="bookings-date-to"
+                type="date"
+                value={bookingsDateTo}
+                min={bookingsDateFrom || undefined}
+                onChange={(e) => {
+                  const val = e.target.value
+                  setBookingsDateTo(val)
+                  if (isValidFilterYmd(val) && isValidFilterYmd(bookingsDateFrom) && val < bookingsDateFrom) {
+                    setBookingsDateFrom(val)
+                  }
+                  setBookingsPage(1)
+                }}
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm text-black bg-white"
+              />
+            </div>
+            <div className="flex flex-col gap-1">
+              <label htmlFor="bookings-sort" className="text-xs md:text-sm font-medium text-black">
+                {t('bookings.sortBy')}
+              </label>
+              <select
+                id="bookings-sort"
+                value={bookingsSort}
+                onChange={(e) => {
+                  setBookingsSort(e.target.value as AdminSortOption)
+                  setBookingsPage(1)
+                }}
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm text-black bg-white"
+              >
+                <option value="upcoming">{t('bookings.sort.upcoming')}</option>
+                <option value="created_desc">{t('bookings.sort.createdDesc')}</option>
+                <option value="date_asc">{t('bookings.sort.dateAsc')}</option>
+                <option value="date_desc">{t('bookings.sort.dateDesc')}</option>
+              </select>
+            </div>
+            <div className="flex items-center gap-2 flex-wrap">
+              {(bookingsFilter !== 'all' || bookingsDateFrom || bookingsDateTo || bookingsSort !== 'upcoming') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBookingsFilter('all')
+                    setBookingsDateFrom('')
+                    setBookingsDateTo('')
+                    setBookingsSort('upcoming')
+                    setBookingsPage(1)
+                  }}
+                  className="text-sm px-3 py-2 rounded-lg border border-orange-300 text-orange-600 hover:bg-orange-50 font-medium whitespace-nowrap"
+                >
+                  {t('bookings.resetFilters')}
+                </button>
+              )}
+            </div>
+          </div>
+          <div className="flex items-center gap-2 flex-wrap">
+            {[
+              { key: 'today', label: t('bookings.today'), start: getTbilisiDateYmd(0), end: getTbilisiDateYmd(0) },
+              { key: 'tomorrow', label: t('bookings.tomorrow'), start: getTbilisiDateYmd(1), end: getTbilisiDateYmd(1) },
+              { key: 'next7Days', label: t('bookings.next7Days'), start: getTbilisiDateYmd(0), end: getTbilisiDateYmd(6) },
+            ].map((preset) => {
+              const isActive = bookingsDateFrom === preset.start && bookingsDateTo === preset.end
+              return (
+                <button
+                  key={preset.key}
+                  type="button"
+                  onClick={() => {
+                    setBookingsDateFrom(preset.start)
+                    setBookingsDateTo(preset.end)
+                    setBookingsPage(1)
+                  }}
+                  className={`text-xs md:text-sm px-3 py-1 rounded-full border font-medium transition-colors ${
+                    isActive
+                      ? 'bg-orange-600 text-white border-orange-600'
+                      : 'bg-gray-50 text-black border-gray-200 hover:bg-gray-100'
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              )
+            })}
           </div>
         </div>
 
@@ -2306,67 +2379,131 @@ const AdminPage = () => {
           </div>
         </div>
 
-        <div className="mb-4 flex flex-col gap-3">
-          <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 sm:gap-4 flex-wrap">
-            <label className="text-sm md:text-base font-medium text-black whitespace-nowrap">{t('lessons.filter')}:</label>
-            <select
-              value={lessonsFilter}
-              onChange={(e) => {
-                setLessonsFilter(e.target.value)
-                setLessonsPage(1)
-              }}
-              className="w-full sm:w-auto border border-gray-300 rounded-lg px-3 md:px-4 py-2 text-sm md:text-base text-black"
-            >
-              <option value="all">{t('lessons.all')}</option>
-              <option value="PENDING">{t('lessons.status.pending')}</option>
-              <option value="CONFIRMED">{t('lessons.status.confirmed')}</option>
-              <option value="CANCELLED">{t('lessons.status.cancelled')}</option>
-              <option value="COMPLETED">{t('lessons.status.completed')}</option>
-            </select>
-            <span className="text-sm font-medium text-black hidden sm:inline">{t('lessons.dateFrom')}</span>
-            <input
-              type="date"
-              value={lessonsDateFrom}
-              onChange={(e) => {
-                setLessonsDateFrom(e.target.value)
-                setLessonsPage(1)
-              }}
-              className="border border-gray-300 rounded-lg px-3 py-2 text-sm text-black w-full sm:w-auto"
-            />
-            <span className="text-sm font-medium text-black hidden sm:inline">{t('lessons.dateTo')}</span>
-            <input
-              type="date"
-              value={lessonsDateTo}
-              onChange={(e) => {
-                setLessonsDateTo(e.target.value)
-                setLessonsPage(1)
-              }}
-              className="border border-gray-300 rounded-lg px-3 py-2 text-sm text-black w-full sm:w-auto"
-            />
-            <button
-              type="button"
-              onClick={() => {
-                if (lessonsPage !== 1) setLessonsPage(1)
-                else fetchLessons()
-              }}
-              disabled={lessonsLoading}
-              className="text-sm px-3 py-2 rounded-lg bg-orange-600 text-white hover:bg-orange-700 disabled:opacity-50 font-medium"
-            >
-              {t('lessons.applyFilter')}
-            </button>
-            {(lessonsDateFrom || lessonsDateTo) && (
-              <button
-                type="button"
-                onClick={() => {
-                  setLessonsDateFrom('')
-                  setLessonsDateTo('')
+        <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 mb-4 flex flex-col gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+            <div className="flex flex-col gap-1">
+              <label htmlFor="lessons-status-filter" className="text-xs md:text-sm font-medium text-black">
+                {t('lessons.filter')}
+              </label>
+              <select
+                id="lessons-status-filter"
+                value={lessonsFilter}
+                onChange={(e) => {
+                  setLessonsFilter(e.target.value)
                   setLessonsPage(1)
                 }}
-                className="text-sm text-orange-600 hover:text-orange-700 font-medium"
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm text-black bg-white"
               >
-                {t('lessons.clearDates')}
-              </button>
-            )}
+                <option value="all">{t('lessons.all')}</option>
+                <option value="PENDING">{t('lessons.status.pending')}</option>
+                <option value="CONFIRMED">{t('lessons.status.confirmed')}</option>
+                <option value="CANCELLED">{t('lessons.status.cancelled')}</option>
+                <option value="COMPLETED">{t('lessons.status.completed')}</option>
+              </select>
+            </div>
+            <div className="flex flex-col gap-1">
+              <label htmlFor="lessons-date-from" className="text-xs md:text-sm font-medium text-black">
+                {t('lessons.dateFrom')}
+              </label>
+              <input
+                id="lessons-date-from"
+                type="date"
+                value={lessonsDateFrom}
+                max={lessonsDateTo || undefined}
+                onChange={(e) => {
+                  const val = e.target.value
+                  setLessonsDateFrom(val)
+                  if (isValidFilterYmd(val) && isValidFilterYmd(lessonsDateTo) && val > lessonsDateTo) {
+                    setLessonsDateTo(val)
+                  }
+                  setLessonsPage(1)
+                }}
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm text-black bg-white"
+              />
+            </div>
+            <div className="flex flex-col gap-1">
+              <label htmlFor="lessons-date-to" className="text-xs md:text-sm font-medium text-black">
+                {t('lessons.dateTo')}
+              </label>
+              <input
+                id="lessons-date-to"
+                type="date"
+                value={lessonsDateTo}
+                min={lessonsDateFrom || undefined}
+                onChange={(e) => {
+                  const val = e.target.value
+                  setLessonsDateTo(val)
+                  if (isValidFilterYmd(val) && isValidFilterYmd(lessonsDateFrom) && val < lessonsDateFrom) {
+                    setLessonsDateFrom(val)
+                  }
+                  setLessonsPage(1)
+                }}
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm text-black bg-white"
+              />
+            </div>
+            <div className="flex flex-col gap-1">
+              <label htmlFor="lessons-sort" className="text-xs md:text-sm font-medium text-black">
+                {t('lessons.sortBy')}
+              </label>
+              <select
+                id="lessons-sort"
+                value={lessonsSort}
+                onChange={(e) => {
+                  setLessonsSort(e.target.value as AdminSortOption)
+                  setLessonsPage(1)
+                }}
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm text-black bg-white"
+              >
+                <option value="upcoming">{t('lessons.sort.upcoming')}</option>
+                <option value="created_desc">{t('lessons.sort.createdDesc')}</option>
+                <option value="date_asc">{t('lessons.sort.dateAsc')}</option>
+                <option value="date_desc">{t('lessons.sort.dateDesc')}</option>
+              </select>
+            </div>
+            <div className="flex items-center gap-2 flex-wrap">
+              {(lessonsFilter !== 'all' || lessonsDateFrom || lessonsDateTo || lessonsSort !== 'upcoming') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLessonsFilter('all')
+                    setLessonsDateFrom('')
+                    setLessonsDateTo('')
+                    setLessonsSort('upcoming')
+                    setLessonsPage(1)
+                  }}
+                  className="text-sm px-3 py-2 rounded-lg border border-orange-300 text-orange-600 hover:bg-orange-50 font-medium whitespace-nowrap"
+                >
+                  {t('lessons.resetFilters')}
+                </button>
+              )}
+            </div>
+          </div>
+          <div className="flex items-center gap-2 flex-wrap">
+            {[
+              { key: 'today', label: t('lessons.today'), start: getTbilisiDateYmd(0), end: getTbilisiDateYmd(0) },
+              { key: 'tomorrow', label: t('lessons.tomorrow'), start: getTbilisiDateYmd(1), end: getTbilisiDateYmd(1) },
+              { key: 'next7Days', label: t('lessons.next7Days'), start: getTbilisiDateYmd(0), end: getTbilisiDateYmd(6) },
+            ].map((preset) => {
+              const isActive = lessonsDateFrom === preset.start && lessonsDateTo === preset.end
+              return (
+                <button
+                  key={preset.key}
+                  type="button"
+                  onClick={() => {
+                    setLessonsDateFrom(preset.start)
+                    setLessonsDateTo(preset.end)
+                    setLessonsPage(1)
+                  }}
+                  className={`text-xs md:text-sm px-3 py-1 rounded-full border font-medium transition-colors ${
+                    isActive
+                      ? 'bg-orange-600 text-white border-orange-600'
+                      : 'bg-gray-50 text-black border-gray-200 hover:bg-gray-100'
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              )
+            })}
           </div>
         </div>
 

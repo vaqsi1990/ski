@@ -14,8 +14,16 @@ function parseYmd(value: string | null | undefined): [number, number, number] | 
   if (!value) return null
   const match = YMD_RE.exec(value)
   if (!match) return null
-  const [, y, m, d] = match
-  return [Number(y), Number(m), Number(d)]
+  const [, yStr, mStr, dStr] = match
+  const y = Number(yStr)
+  const m = Number(mStr)
+  const d = Number(dStr)
+  if (y < 1970 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return null
+  const check = new Date(Date.UTC(y, m - 1, d))
+  if (check.getUTCFullYear() !== y || check.getUTCMonth() !== m - 1 || check.getUTCDate() !== d) {
+    return null
+  }
+  return [y, m, d]
 }
 
 export function isYmd(value: string | null | undefined): value is string {
@@ -65,4 +73,22 @@ export function normalizeYmdRange(
     ;[from, to] = [to, from]
   }
   return { from, to }
+}
+
+/** Current calendar date ("YYYY-MM-DD") in the business timezone (Asia/Tbilisi, UTC+4). */
+export function getTodayTbilisiYmd(now: Date = new Date()): string {
+  const shifted = new Date(now.getTime() + BUSINESS_UTC_OFFSET_MS)
+  const y = shifted.getUTCFullYear()
+  const m = String(shifted.getUTCMonth() + 1).padStart(2, '0')
+  const d = String(shifted.getUTCDate()).padStart(2, '0')
+  return `${y}-${m}-${d}`
+}
+
+export type AdminSortOption = 'upcoming' | 'created_desc' | 'date_asc' | 'date_desc'
+
+export function parseAdminSort(value: string | null | undefined): AdminSortOption {
+  if (value === 'created_desc' || value === 'date_asc' || value === 'date_desc' || value === 'upcoming') {
+    return value
+  }
+  return 'upcoming'
 }

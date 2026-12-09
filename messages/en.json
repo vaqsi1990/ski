@@ -204,6 +204,17 @@
       "dateTo": "To date",
       "applyFilter": "Apply filter",
       "clearDates": "Clear dates",
+      "today": "Today",
+      "tomorrow": "Tomorrow",
+      "next7Days": "Next 7 days",
+      "resetFilters": "Reset filters",
+      "sortBy": "Sort by",
+      "sort": {
+        "upcoming": "Upcoming first",
+        "createdDesc": "Recently booked",
+        "dateAsc": "Date: earliest first",
+        "dateDesc": "Date: latest first"
+      },
       "exportExcel": "Export to Excel",
       "exportError": "Failed to export bookings",
       "pagination": {
@@ -429,6 +440,17 @@
       "dateTo": "To date",
       "applyFilter": "Apply filter",
       "clearDates": "Clear dates",
+      "today": "Today",
+      "tomorrow": "Tomorrow",
+      "next7Days": "Next 7 days",
+      "resetFilters": "Reset filters",
+      "sortBy": "Sort by",
+      "sort": {
+        "upcoming": "Upcoming first",
+        "createdDesc": "Recently booked",
+        "dateAsc": "Date: earliest first",
+        "dateDesc": "Date: latest first"
+      },
       "delete": "Delete",
       "deleteConfirm": "Are you sure you want to delete this lesson?",
       "deleteSuccess": "Lesson deleted successfully",

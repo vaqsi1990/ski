@@ -2,7 +2,14 @@ import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { LessonStatus } from '@/app/generated/prisma/enums'
 import type { Prisma } from '@/app/generated/prisma/client'
-import { normalizeYmdRange, utcDayEnd, utcDayStart } from '@/lib/date-range'
+import {
+  type AdminSortOption,
+  getTodayTbilisiYmd,
+  normalizeYmdRange,
+  parseAdminSort,
+  utcDayEnd,
+  utcDayStart,
+} from '@/lib/date-range'
 
 export const dynamic = 'force-dynamic'
 
@@ -10,6 +17,7 @@ export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url)
     const status = searchParams.get('status')
+    const sort: AdminSortOption = parseAdminSort(searchParams.get('sort'))
     const { from: dateFrom, to: dateTo } = normalizeYmdRange(
       searchParams.get('dateFrom'), // YYYY-MM-DD
       searchParams.get('dateTo'), // YYYY-MM-DD
@@ -31,30 +39,98 @@ export async function GET(request: Request) {
       }
     }
 
-    const total = await prisma.lesson.count({ where })
-    const totalPages = limit ? Math.max(1, Math.ceil(total / limit)) : 1
-    const safePage = limit ? Math.min(page, totalPages) : 1
-    const skip = limit ? (safePage - 1) * limit : undefined
+    let total = 0
+    let safePage = 1
+    let totalPages = 1
+    let lessons: Prisma.LessonGetPayload<{ include: { teacher: true } }>[] = []
 
-    if (total === 0) {
-      return NextResponse.json({
-        lessons: [],
-        pagination: {
-          total: 0,
-          page: 1,
-          limit: limit ?? 0,
-          totalPages: 1,
-        },
+    if (sort === 'upcoming') {
+      const todayCutoff = utcDayStart(getTodayTbilisiYmd())!
+      const upcomingWhere: Prisma.LessonWhereInput = { AND: [where, { date: { gte: todayCutoff } }] }
+      const pastWhere: Prisma.LessonWhereInput = { AND: [where, { date: { lt: todayCutoff } }] }
+
+      const [upcomingTotal, pastTotal] = await Promise.all([
+        prisma.lesson.count({ where: upcomingWhere }),
+        prisma.lesson.count({ where: pastWhere }),
+      ])
+
+      total = upcomingTotal + pastTotal
+      totalPages = limit ? Math.max(1, Math.ceil(total / limit)) : 1
+      safePage = limit ? Math.min(page, totalPages) : 1
+      const skip = limit ? (safePage - 1) * limit : 0
+      const endIndex = limit ? skip + limit : total
+
+      if (total === 0) {
+        return NextResponse.json({
+          lessons: [],
+          pagination: {
+            total: 0,
+            page: 1,
+            limit: limit ?? 0,
+            totalPages: 1,
+          },
+        })
+      }
+
+      const fetchUpcoming = skip < upcomingTotal
+      const fetchPast = endIndex > upcomingTotal
+      const upcomingTake = Math.min(endIndex, upcomingTotal) - skip
+      const pastSkip = Math.max(0, skip - upcomingTotal)
+      const pastTake = endIndex - Math.max(skip, upcomingTotal)
+
+      const [upcomingLessons, pastLessons] = await Promise.all([
+        fetchUpcoming
+          ? prisma.lesson.findMany({
+              where: upcomingWhere,
+              skip,
+              take: upcomingTake,
+              orderBy: [{ date: 'asc' }, { startTime: 'asc' }, { createdAt: 'desc' }, { id: 'desc' }],
+              include: { teacher: true },
+            })
+          : Promise.resolve([]),
+        fetchPast
+          ? prisma.lesson.findMany({
+              where: pastWhere,
+              skip: pastSkip,
+              take: pastTake,
+              orderBy: [{ date: 'desc' }, { startTime: 'asc' }, { createdAt: 'desc' }, { id: 'desc' }],
+              include: { teacher: true },
+            })
+          : Promise.resolve([]),
+      ])
+
+      lessons = [...upcomingLessons, ...pastLessons]
+    } else {
+      total = await prisma.lesson.count({ where })
+      totalPages = limit ? Math.max(1, Math.ceil(total / limit)) : 1
+      safePage = limit ? Math.min(page, totalPages) : 1
+      const skip = limit ? (safePage - 1) * limit : undefined
+
+      if (total === 0) {
+        return NextResponse.json({
+          lessons: [],
+          pagination: {
+            total: 0,
+            page: 1,
+            limit: limit ?? 0,
+            totalPages: 1,
+          },
+        })
+      }
+
+      const orderBy: Prisma.LessonOrderByWithRelationInput[] =
+        sort === 'created_desc'
+          ? [{ createdAt: 'desc' }, { id: 'desc' }]
+          : [{ date: sort === 'date_asc' ? 'asc' : 'desc' }, { startTime: 'asc' }, { createdAt: 'desc' }, { id: 'desc' }]
+
+      lessons = await prisma.lesson.findMany({
+        where,
+        skip,
+        take: limit,
+        orderBy,
+        include: { teacher: true },
       })
     }
-
-    const lessons = await prisma.lesson.findMany({
-      where,
-      skip,
-      take: limit,
-      orderBy: [{ date: 'desc' }, { startTime: 'asc' }, { createdAt: 'desc' }, { id: 'desc' }],
-      include: { teacher: true },
-    })
 
     return NextResponse.json({
       lessons: lessons.map((lesson) => {

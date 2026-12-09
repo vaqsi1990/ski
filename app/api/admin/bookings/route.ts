@@ -3,22 +3,119 @@ import { normalizeLocale, sendRentalBookingEmail } from '@/lib/booking-email'
 import prisma from '@/lib/prisma'
 import { BookingStatus, LessonStatus } from '@/app/generated/prisma/enums'
 import type { Prisma } from '@/app/generated/prisma/client'
-import { businessDayEnd, businessDayStart, normalizeYmdRange, utcDayEnd, utcDayStart } from '@/lib/date-range'
+import {
+  type AdminSortOption,
+  businessDayEnd,
+  businessDayStart,
+  getTodayTbilisiYmd,
+  normalizeYmdRange,
+  parseAdminSort,
+  utcDayEnd,
+  utcDayStart,
+} from '@/lib/date-range'
 
 export const dynamic = 'force-dynamic'
+
+type BookingWithProducts = Prisma.BookingGetPayload<{
+  include: { products: { include: { product: true } } }
+}>
+
+type LessonWithTeacher = Prisma.LessonGetPayload<{
+  include: { teacher: true }
+}>
+
+type SortableBookingItem = {
+  id: string
+  startDate: Date | string
+  createdAt: Date | string
+}
+
+function formatBooking(booking: BookingWithProducts) {
+  const equipmentList = booking.products
+    .map((bp) => `${bp.product.type.replace(/_/g, ' ')}${bp.product.size ? ` (${bp.product.size})` : ''}`)
+    .join(', ')
+  return {
+    id: booking.id,
+    type: 'booking',
+    customer: `${booking.firstName} ${booking.lastName}`,
+    firstName: booking.firstName,
+    lastName: booking.lastName,
+    email: booking.email,
+    phoneNumber: booking.phoneNumber,
+    personalId: booking.personalId,
+    equipment: equipmentList || '—',
+    productIds: booking.products.map((bp) => bp.productId),
+    startDate: booking.startDate,
+    endDate: booking.endDate,
+    status: booking.status,
+    totalPrice: booking.totalPrice,
+    createdAt: booking.createdAt,
+    updatedAt: booking.updatedAt,
+  }
+}
+
+function formatLesson(lesson: LessonWithTeacher) {
+  const lessonTypeLabel = lesson.lessonType === 'SKI' ? 'Ski' : 'Snowboard'
+  const levelLabel = lesson.level === 'BEGINNER' ? 'Beginner' : lesson.level === 'INTERMEDIATE' ? 'Intermediate' : 'Expert'
+  const teacherName = lesson.teacher ? `${lesson.teacher.firstname} ${lesson.teacher.lastname}` : null
+  const year = lesson.date.getUTCFullYear()
+  const month = String(lesson.date.getUTCMonth() + 1).padStart(2, '0')
+  const day = String(lesson.date.getUTCDate()).padStart(2, '0')
+  const dateString = `${year}-${month}-${day}`
+  return {
+    id: lesson.id,
+    type: 'lesson',
+    customer: `${lesson.firstName} ${lesson.lastName}`,
+    teacherId: lesson.teacherId,
+    teacher: lesson.teacher ? { id: lesson.teacher.id, firstname: lesson.teacher.firstname, lastname: lesson.teacher.lastname } : null,
+    teacherName,
+    firstName: lesson.firstName,
+    lastName: lesson.lastName,
+    email: lesson.email,
+    phoneNumber: lesson.phoneNumber,
+    personalId: lesson.personalId,
+    equipment: `${lessonTypeLabel} Lesson (${levelLabel}, ${lesson.numberOfPeople} ${lesson.numberOfPeople === 1 ? 'person' : 'people'}, ${lesson.duration}h)`,
+    productIds: [],
+    startDate: dateString,
+    endDate: dateString,
+    status: lesson.status,
+    totalPrice: lesson.totalPrice,
+    createdAt: lesson.createdAt,
+    updatedAt: lesson.updatedAt,
+  }
+}
+
+function mergeAndSort<T extends SortableBookingItem>(
+  formattedBookings: T[],
+  formattedLessons: T[],
+  mode: 'date_asc' | 'date_desc' | 'created_desc',
+): T[] {
+  return [...formattedBookings, ...formattedLessons].sort((a, b) => {
+    if (mode !== 'created_desc') {
+      const dateA = new Date(a.startDate).getTime()
+      const dateB = new Date(b.startDate).getTime()
+      const primary = mode === 'date_asc' ? dateA - dateB : dateB - dateA
+      if (primary !== 0) return primary
+    }
+    const createdA = new Date(a.createdAt).getTime()
+    const createdB = new Date(b.createdAt).getTime()
+    if (createdB !== createdA) return createdB - createdA
+    return b.id.localeCompare(a.id)
+  })
+}
 
 export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url)
     const status = searchParams.get('status')
+    const sort: AdminSortOption = parseAdminSort(searchParams.get('sort'))
     const { from: dateFrom, to: dateTo } = normalizeYmdRange(
       searchParams.get('dateFrom'), // YYYY-MM-DD
       searchParams.get('dateTo'), // YYYY-MM-DD
     )
 
     // Pagination is opt-in. The admin page shows bookings and lessons as one merged
-    // list sorted by startDate/date, so we fetch up to `safePage * limit` from each
-    // table, merge+sort deterministically, and slice to the exact page.
+    // list, so we fetch only the necessary prefix from each table and slice to the page.
     const limitParam = searchParams.get('limit')
     const parsedLimit = limitParam ? parseInt(limitParam, 10) : NaN
     const limit = Number.isFinite(parsedLimit) && parsedLimit > 0 ? parsedLimit : undefined
@@ -50,6 +147,111 @@ export async function GET(request: Request) {
       }
     }
 
+    if (sort === 'upcoming') {
+      const todayYmd = getTodayTbilisiYmd()
+      const todayBookingCutoff = businessDayStart(todayYmd)!
+      const todayLessonCutoff = utcDayStart(todayYmd)!
+
+      const upcomingBookingWhere: Prisma.BookingWhereInput = { AND: [where, { endDate: { gte: todayBookingCutoff } }] }
+      const pastBookingWhere: Prisma.BookingWhereInput = { AND: [where, { endDate: { lt: todayBookingCutoff } }] }
+      const upcomingLessonWhere: Prisma.LessonWhereInput = { AND: [lessonWhere, { date: { gte: todayLessonCutoff } }] }
+      const pastLessonWhere: Prisma.LessonWhereInput = { AND: [lessonWhere, { date: { lt: todayLessonCutoff } }] }
+
+      const [upcomingBookingsCount, upcomingLessonsCount, pastBookingsCount, pastLessonsCount] = await Promise.all([
+        prisma.booking.count({ where: upcomingBookingWhere }),
+        prisma.lesson.count({ where: upcomingLessonWhere }),
+        prisma.booking.count({ where: pastBookingWhere }),
+        prisma.lesson.count({ where: pastLessonWhere }),
+      ])
+
+      const upcomingTotal = upcomingBookingsCount + upcomingLessonsCount
+      const pastTotal = pastBookingsCount + pastLessonsCount
+      const total = upcomingTotal + pastTotal
+      const totalPages = limit ? Math.max(1, Math.ceil(total / limit)) : 1
+      const safePage = limit ? Math.min(page, totalPages) : 1
+      const skip = limit ? (safePage - 1) * limit : 0
+      const endIndex = limit ? skip + limit : total
+
+      if (total === 0) {
+        return NextResponse.json({
+          bookings: [],
+          pagination: {
+            total: 0,
+            page: 1,
+            limit: limit ?? 0,
+            totalPages: 1,
+          },
+        })
+      }
+
+      const fetchUpcoming = skip < upcomingTotal
+      const fetchPast = endIndex > upcomingTotal
+      const upcomingEnd = Math.min(endIndex, upcomingTotal)
+      const pastSkip = Math.max(0, skip - upcomingTotal)
+      const pastEnd = endIndex - upcomingTotal
+
+      const [upcomingBookings, upcomingLessons, pastBookings, pastLessons] = await Promise.all([
+        fetchUpcoming
+          ? prisma.booking.findMany({
+              where: upcomingBookingWhere,
+              take: limit ? upcomingEnd : undefined,
+              orderBy: [{ startDate: 'asc' }, { createdAt: 'desc' }, { id: 'desc' }],
+              include: { products: { include: { product: true } } },
+            })
+          : Promise.resolve([]),
+        fetchUpcoming
+          ? prisma.lesson.findMany({
+              where: upcomingLessonWhere,
+              take: limit ? upcomingEnd : undefined,
+              orderBy: [{ date: 'asc' }, { createdAt: 'desc' }, { id: 'desc' }],
+              include: { teacher: true },
+            })
+          : Promise.resolve([]),
+        fetchPast
+          ? prisma.booking.findMany({
+              where: pastBookingWhere,
+              take: limit ? pastEnd : undefined,
+              orderBy: [{ startDate: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
+              include: { products: { include: { product: true } } },
+            })
+          : Promise.resolve([]),
+        fetchPast
+          ? prisma.lesson.findMany({
+              where: pastLessonWhere,
+              take: limit ? pastEnd : undefined,
+              orderBy: [{ date: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
+              include: { teacher: true },
+            })
+          : Promise.resolve([]),
+      ])
+
+      const upcomingPageItems = fetchUpcoming
+        ? mergeAndSort<SortableBookingItem>(
+            upcomingBookings.map(formatBooking),
+            upcomingLessons.map(formatLesson),
+            'date_asc',
+          ).slice(skip, upcomingEnd)
+        : []
+
+      const pastPageItems = fetchPast
+        ? mergeAndSort<SortableBookingItem>(
+            pastBookings.map(formatBooking),
+            pastLessons.map(formatLesson),
+            'date_desc',
+          ).slice(pastSkip, pastEnd)
+        : []
+
+      return NextResponse.json({
+        bookings: [...upcomingPageItems, ...pastPageItems],
+        pagination: {
+          total,
+          page: safePage,
+          limit: limit ?? total,
+          totalPages,
+        },
+      })
+    }
+
     const [totalBookings, totalLessons] = await Promise.all([
       prisma.booking.count({ where }),
       prisma.lesson.count({ where: lessonWhere }),
@@ -73,12 +275,21 @@ export async function GET(request: Request) {
       })
     }
 
+    const bookingOrderBy: Prisma.BookingOrderByWithRelationInput[] =
+      sort === 'created_desc'
+        ? [{ createdAt: 'desc' }, { id: 'desc' }]
+        : [{ startDate: sort === 'date_asc' ? 'asc' : 'desc' }, { createdAt: 'desc' }, { id: 'desc' }]
+
+    const lessonOrderBy: Prisma.LessonOrderByWithRelationInput[] =
+      sort === 'created_desc'
+        ? [{ createdAt: 'desc' }, { id: 'desc' }]
+        : [{ date: sort === 'date_asc' ? 'asc' : 'desc' }, { createdAt: 'desc' }, { id: 'desc' }]
+
     const [bookings, lessons] = await Promise.all([
       prisma.booking.findMany({
         where,
         take: takeCount,
-        // Order by booking start date (latest first) with deterministic tie-breakers
-        orderBy: [{ startDate: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
+        orderBy: bookingOrderBy,
         include: {
           products: {
             include: {
@@ -90,72 +301,16 @@ export async function GET(request: Request) {
       prisma.lesson.findMany({
         where: lessonWhere,
         take: takeCount,
-        orderBy: [{ date: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
+        orderBy: lessonOrderBy,
         include: { teacher: true },
       }),
     ])
 
-    const formattedBookings = bookings.map((booking) => {
-      const equipmentList = booking.products
-        .map((bp) => `${bp.product.type.replace(/_/g, ' ')}${bp.product.size ? ` (${bp.product.size})` : ''}`)
-        .join(', ')
-      return {
-        id: booking.id,
-        type: 'booking',
-        customer: `${booking.firstName} ${booking.lastName}`,
-        firstName: booking.firstName,
-        lastName: booking.lastName,
-        email: booking.email,
-        phoneNumber: booking.phoneNumber,
-        personalId: booking.personalId,
-        equipment: equipmentList || '—',
-        productIds: booking.products.map((bp) => bp.productId),
-        startDate: booking.startDate,
-        endDate: booking.endDate,
-        status: booking.status,
-        totalPrice: booking.totalPrice,
-        createdAt: booking.createdAt,
-        updatedAt: booking.updatedAt,
-      }
-    })
-
-    const formattedLessons = lessons.map((lesson) => {
-      const lessonTypeLabel = lesson.lessonType === 'SKI' ? 'Ski' : 'Snowboard'
-      const levelLabel = lesson.level === 'BEGINNER' ? 'Beginner' : lesson.level === 'INTERMEDIATE' ? 'Intermediate' : 'Expert'
-      const teacherName = lesson.teacher ? `${lesson.teacher.firstname} ${lesson.teacher.lastname}` : null
-      return {
-        id: lesson.id,
-        type: 'lesson',
-        customer: `${lesson.firstName} ${lesson.lastName}`,
-        teacherId: lesson.teacherId,
-        teacher: lesson.teacher ? { id: lesson.teacher.id, firstname: lesson.teacher.firstname, lastname: lesson.teacher.lastname } : null,
-        teacherName,
-        firstName: lesson.firstName,
-        lastName: lesson.lastName,
-        email: lesson.email,
-        phoneNumber: lesson.phoneNumber,
-        personalId: lesson.personalId,
-        equipment: `${lessonTypeLabel} Lesson (${levelLabel}, ${lesson.numberOfPeople} ${lesson.numberOfPeople === 1 ? 'person' : 'people'}, ${lesson.duration}h)`,
-        productIds: [],
-        startDate: lesson.date,
-        endDate: lesson.date,
-        status: lesson.status,
-        totalPrice: lesson.totalPrice,
-        createdAt: lesson.createdAt,
-        updatedAt: lesson.updatedAt,
-      }
-    })
-
-    // Combine and sort by booking/lesson date (latest first) with deterministic tie-breakers
-    const allBookings = [...formattedBookings, ...formattedLessons].sort((a, b) => {
-      const dateA = new Date(a.startDate).getTime()
-      const dateB = new Date(b.startDate).getTime()
-      if (dateB !== dateA) return dateB - dateA
-      const createdA = new Date(a.createdAt).getTime()
-      const createdB = new Date(b.createdAt).getTime()
-      if (createdB !== createdA) return createdB - createdA
-      return b.id.localeCompare(a.id)
-    })
+    const allBookings = mergeAndSort<SortableBookingItem>(
+      bookings.map(formatBooking),
+      lessons.map(formatLesson),
+      sort,
+    )
 
     const paginatedBookings = limit ? allBookings.slice(skip, skip + limit) : allBookings
 
