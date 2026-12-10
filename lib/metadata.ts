@@ -8,17 +8,15 @@ export function generateHreflangTags(
   path: string = '/'
 ): Record<string, string> {
   const pathWithoutLocale = path.startsWith('/') ? path : `/${path}`;
-  
+
   const alternateLanguages: Record<string, string> = {
-    'x-default': `${baseUrl}/en${pathWithoutLocale === '/' ? '' : pathWithoutLocale}`
+    'x-default': `${baseUrl}/en${pathWithoutLocale === '/' ? '' : pathWithoutLocale}`,
   };
-  
-  // Generate hreflang tags for all locales using proper ISO 639-1 language codes
+
   routing.locales.forEach((loc) => {
-    // Locale codes are now already using proper ISO codes (ka, en, ru)
     alternateLanguages[loc] = `${baseUrl}/${loc}${pathWithoutLocale === '/' ? '' : pathWithoutLocale}`;
   });
-  
+
   return alternateLanguages;
 }
 
@@ -30,45 +28,61 @@ export function generateMetadataForPage(
   keywords?: string[]
 ): Metadata {
   const canonical = `${baseUrl}/${locale}${path === '/' ? '' : path}`;
-  const logoUrl = `${baseUrl}/logo.jpg`;
-  
-  // Default keywords based on locale
+  const ogImageUrl = `${baseUrl}/images/hero.jpg`;
+  const iconUrl = '/logo2.png';
+
   const defaultKeywords: Record<string, string[]> = {
     en: [
-      'ski rental',
-      'snowboard rental',
-      'Gudauri',
-      'ski equipment',
-      'winter sports',
-      'Georgia',
-      'ski resort',
-      'snowboard equipment',
-      'ski gear rental',
+      'ski rental Gudauri',
+      'New Gudauri ski rental',
+      'Redco IV Block ski rental',
+      'snowboard rental Gudauri',
+      'ski rental near gondola Gudauri',
+      'Gudauri ski instructor',
+      'Gudauri ski rental prices',
+      'ski equipment rental Georgia',
+      'Ski Rent Fanatic',
     ],
     ka: [
-      'თხილამურების გაქირავება',
-      'სნოუბორდების გაქირავება',
-      'გუდაური',
-      'თხილამურების აღჭურვილობა',
-      'ზამთრის სპორტი',
-      'საქართველო',
-      'სათხილამურო კურორტი',
+      'თხილამურების გაქირავება გუდაურში',
+      'სნოუბორდების გაქირავება გუდაური',
+      'ახალი გუდაური თხილამურების გაქირავება',
+      'რედკო IV ბლოკი თხილამურები',
+      'თხილამურების გაქირავება გონდოლასთან',
+      'თხილამურების ინსტრუქტორი გუდაურში',
+      'თხილამურების ფასები გუდაურში',
+      'Ski Rent Fanatic',
     ],
     ru: [
-      'прокат лыж',
-      'прокат сноубордов',
-      'Гудаури',
-      'лыжное снаряжение',
-      'зимний спорт',
-      'Грузия',
-      'лыжный курорт',
-      'сноубордическое снаряжение',
+      'прокат лыж Гудаури',
+      'прокат сноубордов Гудаури',
+      'Новый Гудаури прокат лыж',
+      'Redco IV Блок прокат снаряжения',
+      'прокат лыж у гондолы Гудаури',
+      'инструктор по лыжам Гудаури',
+      'цены на прокат лыж Гудаури',
+      'Ski Rent Fanatic',
     ],
   };
-  
+
+  const ogAlt: Record<string, string> = {
+    en: 'Ski Rent Fanatic Gudauri — New Gudauri Redco IV Block Ski & Snowboard Rental',
+    ka: 'Ski Rent Fanatic გუდაური — თხილამურების და სნოუბორდების გაქირავება რედკო IV ბლოკში',
+    ru: 'Ski Rent Fanatic Гудаури — прокат лыж и сноубордов в Новом Гудаури (Redco IV)',
+  };
+
   const pageKeywords = keywords || defaultKeywords[locale] || defaultKeywords.en;
-  
+
+  const verification: Metadata['verification'] = {};
+  if (process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION) {
+    verification.google = process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION;
+  }
+  if (process.env.NEXT_PUBLIC_YANDEX_VERIFICATION) {
+    verification.yandex = process.env.NEXT_PUBLIC_YANDEX_VERIFICATION;
+  }
+
   return {
+    metadataBase: new URL(baseUrl),
     title,
     description,
     keywords: pageKeywords.join(', '),
@@ -81,29 +95,29 @@ export function generateMetadataForPage(
       description,
       locale: locale === 'ka' ? 'ka_GE' : locale === 'en' ? 'en_US' : 'ru_RU',
       alternateLocale: routing.locales
-        .filter(l => l !== locale)
-        .map(l => l === 'ka' ? 'ka_GE' : l === 'en' ? 'en_US' : 'ru_RU'),
+        .filter((l) => l !== locale)
+        .map((l) => (l === 'ka' ? 'ka_GE' : l === 'en' ? 'en_US' : 'ru_RU')),
       url: canonical,
       images: [
         {
-          url: logoUrl,
+          url: ogImageUrl,
           width: 1200,
           height: 630,
-          alt: 'Ski Rent Fanatic Logo',
+          alt: ogAlt[locale] || ogAlt.en,
         },
       ],
       type: 'website',
-      siteName: 'Ski Rent Fanatic',
+      siteName: 'Ski Rent Fanatic Gudauri',
     },
     twitter: {
       card: 'summary_large_image',
       title,
       description,
-      images: [logoUrl],
+      images: [ogImageUrl],
     },
     icons: {
-      icon: logoUrl,
-      apple: logoUrl,
+      icon: iconUrl,
+      apple: iconUrl,
     },
     robots: {
       index: true,
@@ -116,11 +130,6 @@ export function generateMetadataForPage(
         'max-snippet': -1,
       },
     },
-    verification: {
-      // Add verification codes if available
-      // google: 'your-google-verification-code',
-      // yandex: 'your-yandex-verification-code',
-    },
+    ...(Object.keys(verification).length > 0 ? { verification } : {}),
   };
 }
-

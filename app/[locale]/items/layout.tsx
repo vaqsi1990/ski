@@ -10,15 +10,15 @@ export async function generateMetadata({
   const { locale } = await params;
   
   const titles: Record<string, string> = {
-    en: "Prices - Ski Rent Fanatic",
-    ka: "ფასების სია - Ski Rent Fanatic",
-    ru: "Прайс-лист - Ski Rent Fanatic"
+    en: "Gudauri Ski Rental Prices (GEL, EUR, USD, RUB) | Ski Rent Fanatic",
+    ka: "გუდაურში თხილამურების გაქირავების ფასები (GEL, EUR, USD, RUB) | Ski Rent Fanatic",
+    ru: "Цены на прокат лыж и сноубордов в Гудаури (GEL, EUR, USD, RUB) | Ski Rent Fanatic"
   };
-  
+
   const descriptions: Record<string, string> = {
-    en: "Browse our complete selection of ski and snowboard equipment. Premium quality gear for all skill levels at competitive prices.",
-    ka: "გადახედეთ ჩვენს სრულ არჩევანს თხილამურებისა და სნოუბორდების აღჭურვილობის. პრემიუმ ხარისხის აღჭურვილობა ყველა დონისთვის კონკურენტუნარიან ფასებზე.",
-    ru: "Просмотрите наш полный выбор лыжного и сноубордического снаряжения. Премиум качественное оборудование для всех уровней по конкурентоспособным ценам."
+    en: "Transparent ski, snowboard, clothing, helmet, sledge, and lesson prices in New Gudauri with live GEL, EUR, USD, and RUB conversion at official NBG exchange rates.",
+    ka: "თხილამურების, სნოუბორდების, ტანსაცმლის, აქსესუარებისა და გაკვეთილების გამჭვირვალე ფასები გუდაურში GEL, EUR, USD და RUB ვალუტებში ოფიციალური NBG კურსით.",
+    ru: "Прозрачные цены на прокат лыж, сноубордов, одежды, аксессуаров и уроков в Новом Гудаури в GEL, EUR, USD и RUB по официальному курсу НБГ."
   };
 
   return generateMetadataForPage(
@@ -39,7 +39,7 @@ export default async function ItemsLayout({
   const { locale } = await params;
   return (
     <>
-      <StructuredData locale={locale} type="items" />
+      <StructuredData locale={locale} type="items" scope="page" />
       {children}
     </>
   );

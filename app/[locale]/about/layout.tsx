@@ -10,15 +10,15 @@ export async function generateMetadata({
   const { locale } = await params;
   
   const titles: Record<string, string> = {
-    en: "About Us - Ski Rent Fanatic",
-    ka: "ჩვენს შესახებ - Ski Rent Fanatic",
-    ru: "О нас - Ski Rent Fanatic"
+    en: "About Ski Rent Fanatic — New Gudauri Redco IV Ski Rental Shop",
+    ka: "ჩვენს შესახებ — Ski Rent Fanatic ახალი გუდაური (რედკო IV ბლოკი)",
+    ru: "О нас — Прокат Ski Rent Fanatic в Новом Гудаури (Redco IV Блок)"
   };
-  
+
   const descriptions: Record<string, string> = {
-    en: "Learn about Ski Rent Fanatic - your trusted partner for premium ski and snowboard rental in Gudauri. Quality equipment and excellent service.",
-    ka: "გაიგეთ Ski Rent Fanatic-ის შესახებ - თქვენი საიმედო პარტნიორი პრემიუმ თხილამურებისა და სნოუბორდების გაქირავებისთვის გუდაურში. ხარისხიანი აღჭურვილობა და შესანიშნავი სერვისი.",
-    ru: "Узнайте о Ski Rent Fanatic - вашем надежном партнере по прокату премиум лыж и сноубордов в Гудаури. Качественное оборудование и отличный сервис."
+    en: "Meet the Ski Rent Fanatic team in New Gudauri, Redco IV Block. Well-maintained skis, snowboards, custom boot fitting, winter apparel, and slope-side ski instruction.",
+    ka: "გაიცანით Ski Rent Fanatic-ის გუნდი ახალ გუდაურში, რედკო IV ბლოკში. მოვლილი თხილამურები, სნოუბორდები, ფეხსაცმლის შერჩევა, ტანსაცმელი და სასრიალოს გვერდით სერვისი.",
+    ru: "Познакомьтесь с командой Ski Rent Fanatic в Новом Гудаури, корпус Redco IV. Обслуженные лыжи и сноуборды, подбор ботинок, горнолыжная одежда и сервис у самой трассы."
   };
 
   return generateMetadataForPage(
@@ -39,7 +39,7 @@ export default async function AboutLayout({
   const { locale } = await params;
   return (
     <>
-      <StructuredData locale={locale} type="about" />
+      <StructuredData locale={locale} type="about" scope="page" />
       {children}
     </>
   );

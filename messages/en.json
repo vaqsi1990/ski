@@ -713,5 +713,19 @@
     "pants": "Pants (Ski pants)",
     "sledge": "Sledge (Up to 14 years)",
     "instructor": "Instructor (Lesson English/Russian)"
+  },
+  "faq": {
+    "title": "Frequently Asked Questions",
+    "subtitle": "Everything you need to know about renting skis, snowboards, and booking lessons in Gudauri.",
+    "q1": "Where is Ski Rent Fanatic located in Gudauri?",
+    "a1": "Our rental shop is on the ground floor of Redco IV Block in New Gudauri, just a few steps from the main gondola lift so you can gear up and head straight to the slopes.",
+    "q2": "How much does ski and snowboard rental cost?",
+    "a2": "Standard adult ski sets start at 50 ₾ per day, kids' ski sets at 40 ₾ per day, snowboard sets at 70 ₾ per day, ski jackets or pants at 20 ₾ per day, and helmets, goggles, gloves, or poles at 10 ₾ per day. Our price list lets you view live equivalents in GEL, EUR, USD, and RUB at official NBG exchange rates.",
+    "q3": "Can I reserve gear or a ski instructor online in advance?",
+    "a3": "Yes. You can book skis, snowboards, accessories, or private lessons online in a few minutes before arriving in Gudauri. Your equipment is prepared and fitted in advance so there is no waiting when you pick it up.",
+    "q4": "Do you have kids' equipment, helmets, and winter clothing?",
+    "a4": "Yes. We stock full kids' ski and snowboard sets, sledges for children, helmets, goggles, gloves, waterproof ski jackets, and pants. All gear is waxed, sharpened, and sanitized daily.",
+    "q5": "What languages do your ski and snowboard instructors speak?",
+    "a5": "Our certified instructors teach private and group lessons in English, Russian, and Georgian for all levels—from first-time beginners to experienced skiers and riders—starting from 120 ₾ per hour."
   }
 }

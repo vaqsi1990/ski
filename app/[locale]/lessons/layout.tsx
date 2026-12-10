@@ -10,15 +10,15 @@ export async function generateMetadata({
   const { locale } = await params;
   
   const titles: Record<string, string> = {
-    en: "Ski Lessons - Ski Rent Fanatic",
-    ka: "თხილამურების გაკვეთილები - Ski Rent Fanatic",
-    ru: "Уроки катания на лыжах - Ski Rent Fanatic"
+    en: "Ski & Snowboard Lessons in Gudauri | Ski Rent Fanatic",
+    ka: "თხილამურებისა და სნოუბორდის გაკვეთილები გუდაურში | Ski Rent Fanatic",
+    ru: "Уроки катания на лыжах и сноуборде в Гудаури | Ski Rent Fanatic"
   };
-  
+
   const descriptions: Record<string, string> = {
-    en: "Book professional ski and snowboard lessons in Gudauri. Experienced instructors for all skill levels. Improve your technique and confidence on the slopes.",
-    ka: "დაჯავშნეთ პროფესიონალური თხილამურებისა და სნოუბორდების გაკვეთილები გუდაურში. გამოცდილი ინსტრუქტორები ყველა დონისთვის. გააუმჯობესეთ თქვენი ტექნიკა და თავდაჯერებულობა ფერდობებზე.",
-    ru: "Забронируйте профессиональные уроки катания на лыжах и сноуборде в Гудаури. Опытные инструкторы для всех уровней. Улучшите свою технику и уверенность на склонах."
+    en: "Book private or group ski and snowboard lessons in Gudauri with certified English, Russian, and Georgian-speaking instructors starting from 120 GEL/hour.",
+    ka: "დაჯავშნეთ ინდივიდუალური და ჯგუფური თხილამურებისა და სნოუბორდის გაკვეთილები გუდაურში სერტიფიცირებულ ინსტრუქტორებთან 120 ₾-დან საათში.",
+    ru: "Забронируйте индивидуальные и групповые уроки лыж и сноуборда в Гудаури с сертифицированными инструкторами (русский, английский, грузинский) от 120 GEL/час."
   };
 
   return generateMetadataForPage(
@@ -39,7 +39,7 @@ export default async function LessonsLayout({
   const { locale } = await params;
   return (
     <>
-      <StructuredData locale={locale} type="lessons" />
+      <StructuredData locale={locale} type="lessons" scope="page" />
       {children}
     </>
   );

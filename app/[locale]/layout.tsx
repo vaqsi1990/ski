@@ -28,20 +28,20 @@ export function generateStaticParams() {
 const metadataTranslations: Record<string, Record<string, { title: string; description: string }>> = {
   en: {
     default: {
-      title: "Ski Rent Fanatic - Premium Ski & Snowboard Rental in Gudauri",
-      description: "Best ski and snowboard rental in Gudauri. Premium equipment, competitive prices. Book your ski gear online today!"
+      title: "Ski Rent Fanatic Gudauri — Premium Ski & Snowboard Rental in New Gudauri",
+      description: "Ski and snowboard rental on the ground floor of Redco IV Block, New Gudauri — steps from the main gondola. Daily waxed gear from 50 GEL, ski clothing & certified lessons."
     }
   },
   ka: {
     default: {
-      title: "Ski Rent Fanatic - პრემიუმ თხილამურების გაქირავება გუდაურში",
-      description: "საუკეთესო თხილამურებისა და სნოუბორდების გაქირავება გუდაურში. პრემიუმ აღჭურვილობა, კონკურენტუნარიანი ფასები. დაჯავშნეთ თქვენი სათხილამურო აღჭურვილობა ონლაინ დღესვე!"
+      title: "Ski Rent Fanatic გუდაური — თხილამურებისა და სნოუბორდების გაქირავება ახალ გუდაურში",
+      description: "თხილამურების და სნოუბორდების გაქირავება ახალ გუდაურში, რედკო IV ბლოკის პირველ სართულზე — მთავარ გონდოლასთან. კომპლექტები 50 ₾-დან და სერტიფიცირებული ინსტრუქტორები."
     }
   },
   ru: {
     default: {
-      title: "Ski Rent Fanatic - Премиум прокат лыж и сноубордов в Гудаури",
-      description: "Лучший прокат лыж и сноубордов в Гудаури. Премиум оборудование, конкурентоспособные цены. Забронируйте свое лыжное снаряжение онлайн сегодня!"
+      title: "Ski Rent Fanatic Гудаури — Прокат лыж и сноубордов в Новом Гудаури",
+      description: "Прокат горных лыж и сноубордов в Новом Гудаури, Redco IV Блок — в двух шагах от главной гондолы. Комплекты от 50 GEL/день, экипировка и сертифицированные инструкторы."
     }
   }
 }
@@ -65,11 +65,9 @@ export async function generateMetadata(
     ...metadata,
     icons: {
       icon: [
-        { url: '/logo.jpg', type: 'image/jpeg' },
-        { url: '/logo.jpg', sizes: '16x16', type: 'image/jpeg' },
-        { url: '/logo.jpg', sizes: '32x32', type: 'image/jpeg' },
-        { url: '/logo.jpg', sizes: '48x48', type: 'image/jpeg' },
+        { url: '/logo2.png', type: 'image/png' },
       ],
+      apple: '/logo2.png',
     },
   };
 }
@@ -97,7 +95,7 @@ export default async function LocaleLayout({
   return (
     <html lang={htmlLang}>
       <body className={`${geistSans.variable} ${geistMono.variable} antialiased`}>
-        <StructuredData locale={locale} type="home" />
+        <StructuredData locale={locale} type="home" scope="global" />
         <NextIntlClientProvider messages={messages}>
           <Header />
           {children}

@@ -10,15 +10,15 @@ export async function generateMetadata({
   const { locale } = await params;
   
   const titles: Record<string, string> = {
-    en: "Book Ski Equipment - Ski Rent Fanatic",
-    ka: "თხილამურების დაჯავშნა - Ski Rent Fanatic",
-    ru: "Забронировать лыжное снаряжение - Ski Rent Fanatic"
+    en: "Book Ski & Snowboard Gear Online in Gudauri | Ski Rent Fanatic",
+    ka: "დაჯავშნეთ თხილამურები და სნოუბორდი ონლაინ გუდაურში | Ski Rent Fanatic",
+    ru: "Онлайн-бронирование лыж и сноубордов в Гудаури | Ski Rent Fanatic"
   };
-  
+
   const descriptions: Record<string, string> = {
-    en: "Book your ski and snowboard equipment online. Choose from premium gear, select dates, and complete your reservation in minutes.",
-    ka: "დაჯავშნეთ თქვენი თხილამურებისა და სნოუბორდების აღჭურვილობა ონლაინ. აირჩიეთ პრემიუმ აღჭურვილობა, აირჩიეთ თარიღები და დაასრულეთ დაჯავშნა წუთებში.",
-    ru: "Забронируйте свое лыжное и сноубордическое снаряжение онлайн. Выберите из премиум оборудования, выберите даты и завершите бронирование за минуты."
+    en: "Reserve your ski set, snowboard, winter clothing, and accessories online for pickup in New Gudauri (Redco IV Block) with zero wait at the slopes.",
+    ka: "დაჯავშნეთ თხილამურების კომპლექტი, სნოუბორდი, ტანსაცმელი და აქსესუარები ონლაინ ახალ გუდაურში (რედკო IV ბლოკი) რიგების გარეშე ასაღებად.",
+    ru: "Забронируйте комплект лыж, сноуборда, одежду и аксессуары онлайн заранее — заберите готовое снаряжение в Новом Гудаури (Redco IV Блок) без очереди."
   };
 
   return generateMetadataForPage(
@@ -39,7 +39,7 @@ export default async function BookingLayout({
   const { locale } = await params;
   return (
     <>
-      <StructuredData locale={locale} type="booking" />
+      <StructuredData locale={locale} type="booking" scope="page" />
       {children}
     </>
   );
