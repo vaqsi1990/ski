@@ -1360,7 +1360,7 @@ const AdminPage = () => {
 
   const statusBadgeClass = (status: string) => {
     if (status === 'CONFIRMED') return 'bg-[#08964c] text-white'
-    if (status === 'PENDING') return 'bg-orange-600 text-white'
+    if (status === 'PENDING') return 'bg-amber-500 text-white'
     if (status === 'CANCELLED') return 'bg-red-100 text-red-800'
     return 'bg-gray-100 text-gray-800'
   }
@@ -1632,7 +1632,7 @@ const AdminPage = () => {
                         setViewingBooking(null)
                         handleEditBooking(target)
                       }}
-                      className="px-4 py-2 rounded-lg bg-orange-600 text-white hover:bg-orange-700 text-sm font-medium"
+                      className="px-4 py-2 rounded-lg bg-[#08964c] text-white hover:bg-[#067a3e] text-sm font-medium"
                     >
                       {t('bookings.edit')}
                     </button>
@@ -2089,7 +2089,7 @@ const AdminPage = () => {
                     setBookingsSearch('')
                     setBookingsPage(1)
                   }}
-                  className="text-sm px-3 py-2 rounded-lg border border-orange-300 text-orange-600 hover:bg-orange-50 font-medium whitespace-nowrap"
+                  className="text-sm px-3 py-2 rounded-lg border border-orange-300 text-orange-600 hover:bg-[#08964c] font-medium whitespace-nowrap"
                 >
                   {t('bookings.resetFilters')}
                 </button>
@@ -2114,7 +2114,7 @@ const AdminPage = () => {
                   }}
                   className={`text-xs md:text-sm px-3 py-1 rounded-full border font-medium transition-colors ${
                     isActive
-                      ? 'bg-orange-600 text-white border-orange-600'
+                      ? 'bg-[#08964c] text-white border-[#08964c]'
                       : 'bg-gray-50 text-black border-gray-200 hover:bg-gray-100'
                   }`}
                 >
@@ -2127,7 +2127,7 @@ const AdminPage = () => {
 
         <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 md:p-6">
           {selectedBookingIds.size > 0 && (
-            <div className="flex flex-wrap items-center gap-3 mb-4 py-2 px-3 rounded-lg bg-orange-50 border border-orange-200">
+            <div className="flex flex-wrap items-center gap-3 mb-4 py-2 px-3 rounded-lg bg-[#08964c] border border-orange-200">
               <span className="text-sm font-medium text-black">
                 {t('selectedCount', { count: selectedBookingIds.size })}
               </span>
@@ -2211,7 +2211,7 @@ const AdminPage = () => {
                     return (
                       <tr
                         key={booking.id}
-                        className={`border-b border-gray-100 hover:bg-gray-50 ${isSelected ? 'bg-orange-50' : 'bg-white'}`}
+                        className={`border-b border-gray-100 hover:bg-gray-50 ${isSelected ? 'bg-[#08964c]' : 'bg-white'}`}
                       >
                         <td className="px-2 py-3">
                           <input
@@ -2323,7 +2323,7 @@ const AdminPage = () => {
                       onClick={() => setBookingsPage(item)}
                       className={`px-3 py-1.5 text-sm rounded-lg border font-medium ${
                         item === bookingsPagination.page
-                          ? 'bg-orange-600 text-white border-orange-600'
+                          ? 'bg-[#08964c] text-white border-[#08964c]'
                           : 'bg-white text-black border-gray-300 hover:bg-gray-50'
                       }`}
                     >
@@ -2683,7 +2683,7 @@ const AdminPage = () => {
                         <div className="flex flex-col sm:flex-row gap-2">
                           <button
                             onClick={() => handleEditEquipment(item)}
-                            className="w-full sm:w-auto flex text-xs md:text-sm items-center justify-center px-3 md:px-4 py-2 md:py-3 rounded-lg transition-colors bg-orange-600 text-white hover:bg-orange-700"
+                            className="w-full sm:w-auto flex text-xs md:text-sm items-center justify-center px-3 md:px-4 py-2 md:py-3 rounded-lg transition-colors bg-[#08964c] text-white hover:bg-[#067a3e]"
                           >
                             {t('equipment.edit')}
                           </button>
@@ -2836,7 +2836,7 @@ const AdminPage = () => {
                     setLessonsSearch('')
                     setLessonsPage(1)
                   }}
-                  className="text-sm px-3 py-2 rounded-lg border border-orange-300 text-orange-600 hover:bg-orange-50 font-medium whitespace-nowrap"
+                  className="text-sm px-3 py-2 rounded-lg border border-orange-300 text-orange-600 hover:bg-[#08964c] font-medium whitespace-nowrap"
                 >
                   {t('lessons.resetFilters')}
                 </button>
@@ -2861,7 +2861,7 @@ const AdminPage = () => {
                   }}
                   className={`text-xs md:text-sm px-3 py-1 rounded-full border font-medium transition-colors ${
                     isActive
-                      ? 'bg-orange-600 text-white border-orange-600'
+                      ? 'bg-[#08964c] text-white border-[#08964c]'
                       : 'bg-gray-50 text-black border-gray-200 hover:bg-gray-100'
                   }`}
                 >
@@ -2874,7 +2874,7 @@ const AdminPage = () => {
 
         <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 md:p-6">
           {selectedLessonIds.size > 0 && (
-            <div className="flex flex-wrap items-center gap-3 mb-4 py-2 px-3 rounded-lg bg-orange-50 border border-orange-200">
+            <div className="flex flex-wrap items-center gap-3 mb-4 py-2 px-3 rounded-lg bg-[#08964c] border border-orange-200">
               <span className="text-sm font-medium text-black">
                 {t('selectedCount', { count: selectedLessonIds.size })}
               </span>
@@ -2960,7 +2960,7 @@ const AdminPage = () => {
                       return (
                         <tr
                           key={lesson.id}
-                          className={`border-b border-gray-100 hover:bg-gray-50 ${isSelected ? 'bg-orange-50' : 'bg-white'}`}
+                          className={`border-b border-gray-100 hover:bg-gray-50 ${isSelected ? 'bg-[#08964c]' : 'bg-white'}`}
                         >
                           <td className="px-2 py-3">
                             <input
@@ -3092,7 +3092,7 @@ const AdminPage = () => {
                         onClick={() => setLessonsPage(item)}
                         className={`px-3 py-1.5 text-sm rounded-lg border font-medium ${
                           item === lessonsPagination.page
-                            ? 'bg-orange-600 text-white border-orange-600'
+                            ? 'bg-[#08964c] text-white border-[#08964c]'
                             : 'bg-white text-black border-gray-300 hover:bg-gray-50'
                         }`}
                       >
@@ -3415,7 +3415,7 @@ const AdminPage = () => {
             </select>
             <button
               onClick={() => fetchGuestsCalendar()}
-              className="bg-orange-600 text-white px-4 py-2 rounded-lg hover:bg-orange-700"
+              className="bg-[#08964c] text-white px-4 py-2 rounded-lg hover:bg-[#067a3e]"
             >
               {t('bookings.applyFilter')}
             </button>
@@ -3809,7 +3809,7 @@ const AdminPage = () => {
                           <div className="flex flex-col sm:flex-row gap-2">
                             <button
                               onClick={() => handleEditLessonPricing(item)}
-                              className="w-full sm:w-auto flex text-xs md:text-sm items-center justify-center px-3 md:px-4 py-2 md:py-3 rounded-lg transition-colors bg-orange-600 text-white hover:bg-orange-700"
+                              className="w-full sm:w-auto flex text-xs md:text-sm items-center justify-center px-3 md:px-4 py-2 md:py-3 rounded-lg transition-colors bg-[#08964c] text-white hover:bg-[#067a3e]"
                             >
                               {t('lessonPricing.edit')}
                             </button>
@@ -3878,7 +3878,7 @@ const AdminPage = () => {
                 <div className="flex gap-2 pt-2">
                   <button
                     type="submit"
-                    className="flex-1 px-4 py-2 rounded-lg bg-orange-600 text-white hover:bg-orange-700 text-sm font-medium"
+                    className="flex-1 px-4 py-2 rounded-lg bg-[#08964c] text-white hover:bg-[#067a3e] text-sm font-medium"
                   >
                     {editingTeacher ? t('teachers.save') : t('teachers.add')}
                   </button>
@@ -3908,7 +3908,7 @@ const AdminPage = () => {
               setTeacherFormErrors({})
               setShowTeacherForm(true)
             }}
-            className="px-4 py-2 rounded-lg bg-orange-600 text-white hover:bg-orange-700 text-sm font-medium"
+            className="px-4 py-2 rounded-lg bg-[#08964c] text-white hover:bg-[#067a3e] text-sm font-medium"
           >
             {t('teachers.add')}
           </button>
@@ -3946,7 +3946,7 @@ const AdminPage = () => {
                         <div className="flex gap-2">
                           <button
                             onClick={() => handleEditTeacher(teacher)}
-                            className="text-xs md:text-sm px-3 py-2 rounded-lg bg-orange-600 text-white hover:bg-orange-700"
+                            className="text-xs md:text-sm px-3 py-2 rounded-lg bg-[#08964c] text-white hover:bg-[#067a3e]"
                           >
                             {t('lessonPricing.edit')}
                           </button>
@@ -4055,7 +4055,7 @@ const AdminPage = () => {
           <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 md:p-6">
             <div className="overflow-x-auto">
               <table className="w-full">
-                <thead className="bg-gradient-to-r from-orange-500 to-orange-600">
+                <thead className="bg-[#08964c]">
                   <tr>
                     <th className="px-4 py-3 text-left text-white font-semibold text-sm md:text-base">{t('prices.item')}</th>
                     <th className="px-4 py-3 text-left text-white font-semibold text-sm md:text-base">{t('prices.type')}</th>
@@ -4113,7 +4113,7 @@ const AdminPage = () => {
               <button
                 onClick={handleSavePrices}
                 disabled={submittingPrices}
-                className="bg-orange-600 text-white px-6 py-2 rounded-lg hover:bg-orange-700 transition-colors disabled:opacity-50"
+                className="bg-[#08964c] text-white px-6 py-2 rounded-lg hover:bg-[#067a3e] transition-colors disabled:opacity-50"
               >
                 {submittingPrices ? t('prices.saving') : t('prices.save')}
               </button>
@@ -4195,7 +4195,7 @@ const AdminPage = () => {
                 }}
                 className={`w-full flex items-center px-4 py-3 rounded-lg transition-colors ${
                   activeTab === item.id
-                    ? 'bg-orange-600 text-white'
+                    ? 'bg-[#08964c] text-white'
                     : 'text-black '
                 }`}
               >

@@ -1,194 +1,179 @@
-'use client'
+'use client';
 
-import React from 'react'
-import Link from 'next/link'
-import { motion } from 'framer-motion'
-import Image from 'next/image'
-import { useTranslations } from 'next-intl'
-import { Link as I18nLink } from '@/i18n/navigation'
+import React from 'react';
+import Image from 'next/image';
+import { Link } from '@/i18n/navigation';
+import { useTranslations } from 'next-intl';
 
-const Footer = () => {
-    const t = useTranslations('footer')
-    const tHeader = useTranslations('header')
-    const footerVariants = {
-        hidden: { opacity: 0 },
-        visible: {
-            opacity: 1,
-            transition: {
-                staggerChildren: 0.1,
-                delayChildren: 0.2,
-            },
-        },
-    }
+export default function Footer() {
+  const t = useTranslations('footer');
+  const tHeader = useTranslations('header');
+  const currentYear = new Date().getFullYear();
 
-    const itemVariants = {
-        hidden: { opacity: 0, y: 20 },
-        visible: {
-            opacity: 1,
-            y: 0,
-            transition: {
-                duration: 0.5,
-            },
-        },
-    }
+  return (
+    <footer className="border-t border-neutral-800 bg-neutral-900 text-neutral-300">
+      <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
+        <div className="grid grid-cols-1 gap-10 md:grid-cols-2 lg:grid-cols-4">
+          {/* Brand Column */}
+          <div className="space-y-4">
+            <Link href="/" className="inline-flex items-center gap-2.5">
+              <Image
+                src="/logo2.png"
+                alt="Ski Rent Fanatic"
+                width={36}
+                height={36}
+                className="h-9 w-9 object-contain"
+              />
+              <span className="text-base font-bold tracking-tight text-white">
+                SKI RENT FANATIC
+              </span>
+            </Link>
 
-    const currentYear = new Date().getFullYear()
+            <p className="text-sm leading-relaxed text-neutral-400">
+              {t('description')}
+            </p>
 
-    return (
-        <motion.footer
-            initial="hidden"
-            whileInView="visible"
-            viewport={{ once: true, amount: 0.2 }}
-            variants={footerVariants}
-            className="bg-gray-900 text-white"
-        >
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8">
-                    {/* Company Info */}
-                    <motion.div variants={itemVariants}>
-                    <div className="flex-shrink-0">
-                        <Link href="/" className="flex rounded-full items-center space-x-2">
-                          
-                            <Image src="/logo.jpg" alt="logo" className='rounded-full' width={50} height={50} />
-                            <span className="text-xl uppercase  sm:text-2xl font-bold text-[#08964c]">SKI RENT FANATIC </span>
-                        </Link>
-                    </div>
-                        <p className="text-white md:text-[18px] text-[16px] leading-relaxed mb-4">
-                            {t('description')}
-                        </p>
-                    </motion.div>
-
-                    {/* Quick Links */}
-                    <motion.div variants={itemVariants}>
-                        <h4 className="text-lg md:text-[20px] text-[16px] font-semibold mb-4 text-white">{t('quickLinks')}</h4>
-                        <ul className="space-y-2">
-                            <li>
-                                <I18nLink
-                                    href="/"
-                                    className="text-white hover:text-orange-500 transition-colors md:text-[18px] text-[16px]"
-                                >
-                                    {tHeader('home')}
-                                </I18nLink>
-                            </li>
-                            <li>
-                                <I18nLink
-                                    href="/items"
-                                    className="text-white hover:text-orange-500 transition-colors md:text-[18px] text-[16px]"
-                                >
-                                    {tHeader('equipment')}
-                                </I18nLink>
-                            </li>
-                            <li>
-                                <I18nLink
-                                    href="/about"
-                                    className="text-white hover:text-orange-500 transition-colors md:text-[18px] text-[16px]"
-                                >
-                                    {tHeader('about')}
-                                </I18nLink>
-                            </li>
-                          
-                        </ul>
-                    </motion.div>
-
-                    {/* Services */}
-                    <motion.div variants={itemVariants}>
-                        <h4 className="text-lg md:text-[20px] text-[16px] font-semibold mb-4 text-white">{t('services')}</h4>
-                        <ul className="space-y-2">
-                            <li>
-                                <span className="text-white md:text-[18px] text-[16px]">
-                                    {t('service1')}
-                                </span>
-                            </li>
-                            <li>
-                                <span className="text-white md:text-[18px] text-[16px]">
-                                    {t('service2')}
-                                </span>
-                            </li>
-                            <li>
-                                <span className="text-white md:text-[18px] text-[16px]">
-                                    {t('service3')}
-                                </span>
-                            </li>
-                            <li>
-                                <span className="text-white md:text-[18px] text-[16px]">
-                                    {t('service4')}
-                                </span>
-                            </li>
-                        </ul>
-                    </motion.div>
-
-                    {/* Contact Info */}
-                    <motion.div variants={itemVariants}>
-                        <h4 className="text-lg md:text-[20px] text-[16px] font-semibold mb-4 text-white">{t('contact')}</h4>
-                        <ul className="space-y-3">
-                            <li className="flex items-start">
-                                <svg
-                                    className="w-5 h-5 text-orange-500 mr-2 mt-0.5 flex-shrink-0"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    viewBox="0 0 24 24"
-                                >
-                                    <path
-                                        strokeLinecap="round"
-                                        strokeLinejoin="round"
-                                        strokeWidth={2}
-                                        d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"
-                                    />
-                                    <path
-                                        strokeLinecap="round"
-                                        strokeLinejoin="round"
-                                        strokeWidth={2}
-                                        d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"
-                                    />
-                                </svg>
-                                <span className="text-white md:text-[18px] text-[16px]">
-                                    {t('location')}
-                                </span>
-                            </li>
-                            <li className="flex items-center">
-                                <svg
-                                    className="w-5 h-5 text-orange-500 mr-2 flex-shrink-0"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    viewBox="0 0 24 24"
-                                >
-                                    <path
-                                        strokeLinecap="round"
-                                        strokeLinejoin="round"
-                                        strokeWidth={2}
-                                        d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z"
-                                    />
-                                </svg>
-                                <span className="text-white md:text-[18px] text-[16px]">
-                                    {t('phone')}
-                                </span>
-                            </li>
-                            <li className="flex items-center">
-                                <svg
-                                    className="w-5 h-5 text-orange-500 mr-2 flex-shrink-0"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    viewBox="0 0 24 24"
-                                >
-                                    <path
-                                        strokeLinecap="round"
-                                        strokeLinejoin="round"
-                                        strokeWidth={2}
-                                        d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"
-                                    />
-                                </svg>
-                                <span className="text-white md:text-[18px] text-[16px]">
-                                    {t('email')}
-                                </span>
-                            </li>
-                        </ul>
-                    </motion.div>
-                </div>
-
-              
+            <div className="flex items-center gap-2 pt-1">
+              <a
+                href="https://www.facebook.com/skirentgudauriinstructor"
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Facebook"
+                className="flex h-9 w-9 items-center justify-center rounded-lg border border-neutral-800 bg-neutral-800/60 text-neutral-300 transition-colors hover:bg-neutral-700 hover:text-white"
+              >
+                <svg className="h-4 w-4 fill-current" viewBox="0 0 24 24">
+                  <path d="M22 12c0-5.52-4.48-10-10-10S2 6.48 2 12c0 4.84 3.44 8.87 8 9.8V15H8v-3h2V9.5C10 7.57 11.57 6 13.5 6H16v3h-2c-.55 0-1 .45-1 1v2h3v3h-3v6.95c5.05-.5 9-4.76 9-9.95z" />
+                </svg>
+              </a>
+              <a
+                href="https://www.instagram.com/gudauri_ski_rental_fanatic?utm_source=ig_web_button_share_sheet&igsh=ZDNlZDc0MzIxNw=="
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Instagram"
+                className="flex h-9 w-9 items-center justify-center rounded-lg border border-neutral-800 bg-neutral-800/60 text-neutral-300 transition-colors hover:bg-neutral-700 hover:text-white"
+              >
+                <svg
+                  className="h-4 w-4"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <rect width="20" height="20" x="2" y="2" rx="5" ry="5" />
+                  <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" />
+                  <line x1="17.5" x2="17.51" y1="6.5" y2="6.5" />
+                </svg>
+              </a>
+              <a
+                href="https://wa.me/995577614151"
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="WhatsApp"
+                className="flex h-9 w-9 items-center justify-center rounded-lg border border-neutral-800 bg-neutral-800/60 text-neutral-300 transition-colors hover:bg-[#08964c] hover:text-white"
+              >
+                <svg
+                  className="h-4 w-4"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
+                </svg>
+              </a>
             </div>
-        </motion.footer>
-    )
-}
+          </div>
 
-export default Footer
+          {/* Quick Links */}
+          <div>
+            <h3 className="text-sm font-semibold uppercase tracking-wider text-white">
+              {t('quickLinks')}
+            </h3>
+            <ul className="mt-4 space-y-2.5 text-sm">
+              <li>
+                <Link href="/" className="text-neutral-400 transition-colors hover:text-white">
+                  {tHeader('home')}
+                </Link>
+              </li>
+              <li>
+                <Link href="/items" className="text-neutral-400 transition-colors hover:text-white">
+                  {tHeader('equipment')}
+                </Link>
+              </li>
+              <li>
+                <Link href="/about" className="text-neutral-400 transition-colors hover:text-white">
+                  {tHeader('about')}
+                </Link>
+              </li>
+              <li>
+                <Link href="/lessons" className="text-neutral-400 transition-colors hover:text-white">
+                  {t('service4')}
+                </Link>
+              </li>
+            </ul>
+          </div>
+
+          {/* Services */}
+          <div>
+            <h3 className="text-sm font-semibold uppercase tracking-wider text-white">
+              {t('services')}
+            </h3>
+            <ul className="mt-4 space-y-2.5 text-sm">
+              <li>
+                <Link href="/booking?type=SKI" className="text-neutral-400 transition-colors hover:text-white">
+                  {t('service1')}
+                </Link>
+              </li>
+              <li>
+                <Link href="/booking?type=VEHICLES" className="text-neutral-400 transition-colors hover:text-white">
+                  {t('service2')}
+                </Link>
+              </li>
+              <li>
+                <Link href="/booking?type=ACCESSORY" className="text-neutral-400 transition-colors hover:text-white">
+                  {t('service3')}
+                </Link>
+              </li>
+              <li>
+                <Link href="/lessons" className="text-neutral-400 transition-colors hover:text-white">
+                  {t('service4')}
+                </Link>
+              </li>
+            </ul>
+          </div>
+
+          {/* Contact */}
+          <div>
+            <h3 className="text-sm font-semibold uppercase tracking-wider text-white">
+              {t('contact')}
+            </h3>
+            <ul className="mt-4 space-y-3 text-sm text-neutral-400">
+              <li>{t('location')}</li>
+              <li>
+                <a href="tel:+995577614151" className="transition-colors hover:text-white">
+                  {t('phone')}
+                </a>
+              </li>
+              <li>
+                <a href="mailto:Fanatic.ski@yahoo.com" className="break-all transition-colors hover:text-white">
+                  {t('email')}
+                </a>
+              </li>
+            </ul>
+          </div>
+        </div>
+
+        <div className="mt-10 flex flex-col items-center justify-between gap-4 border-t border-neutral-800 pt-6 text-xs text-neutral-500 sm:flex-row">
+          <p>
+            © {currentYear} Ski Rent Fanatic. {t('copyright')}
+          </p>
+          <p>Gudauri, Georgia</p>
+        </div>
+      </div>
+    </footer>
+  );
+}

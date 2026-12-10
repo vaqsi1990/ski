@@ -6,8 +6,12 @@ import { useTranslations, useLocale } from 'next-intl'
 import { motion } from 'framer-motion'
 import { Link } from '@/i18n/navigation'
 import { ProductType } from '@/app/generated/prisma/enums'
-import Equipment from '@/components/Equipment'
-import Prices from '@/components/Prices'
+import Prices, {
+  NbgCurrencyBar,
+  formatConvertedAmount,
+  type CurrencyCode,
+  type ExchangeRatesResponse,
+} from '@/components/Prices'
 
 type Product = {
   id: string
@@ -25,31 +29,68 @@ const ItemsPage = () => {
   const type = searchParams.get('type') || ''
 
   const [products, setProducts] = useState<Product[]>([])
+  const [exchangeData, setExchangeData] = useState<ExchangeRatesResponse | null>(null)
+  const [currency, setCurrency] = useState<CurrencyCode>('GEL')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    const fetchProducts = async () => {
+    if (!type) {
+      setLoading(false)
+      return
+    }
+
+    let active = true
+
+    const fetchProductsAndRates = async () => {
       setLoading(true)
       setError(null)
       try {
-        const url = type ? `/api/products?type=${type}` : '/api/products'
-        const response = await fetch(url, { cache: 'no-store' })
-        if (!response.ok) throw new Error('Failed to load products')
-        const json = await response.json()
+        const [productsRes, ratesRes] = await Promise.allSettled([
+          fetch(`/api/products?type=${type}`, { cache: 'no-store' }),
+          fetch('/api/exchange-rates'),
+        ])
+
+        if (!active) return
+
+        if (productsRes.status !== 'fulfilled' || !productsRes.value.ok) {
+          throw new Error('Failed to load products')
+        }
+        const json = await productsRes.value.json()
         setProducts(json.products || [])
+
+        if (ratesRes.status === 'fulfilled' && ratesRes.value.ok) {
+          const ratesJson = (await ratesRes.value.json()) as ExchangeRatesResponse
+          if (ratesJson?.rates?.USD && ratesJson?.rates?.EUR && ratesJson?.rates?.RUB) {
+            setExchangeData(ratesJson)
+          }
+        }
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Failed to load products')
+        if (active) {
+          setError(err instanceof Error ? err.message : 'Failed to load products')
+        }
       } finally {
-        setLoading(false)
+        if (active) {
+          setLoading(false)
+        }
       }
     }
 
-    fetchProducts()
+    fetchProductsAndRates()
+    return () => {
+      active = false
+    }
   }, [type])
 
-  const formatCurrency = (amount: number) =>
+  const formatGelCurrency = (amount: number) =>
     new Intl.NumberFormat(locale || 'ka-GE', { style: 'currency', currency: 'GEL' }).format(amount)
+
+  const formatCurrency = (amount: number) => {
+    if (currency === 'GEL' || !exchangeData?.rates) {
+      return formatGelCurrency(amount)
+    }
+    return formatConvertedAmount(amount, currency, exchangeData.rates)
+  }
 
   const getTypeLabel = (productType: string) => {
     switch (productType) {
@@ -95,143 +136,102 @@ const ItemsPage = () => {
     return t('title')
   }
 
-  const containerVariants = {
-    hidden: { opacity: 0 },
-    visible: {
-      opacity: 1,
-      transition: {
-        staggerChildren: 0.1,
-        delayChildren: 0.1,
-      },
-    },
+  if (!type) {
+    return (
+      <div className="min-h-screen bg-slate-50">
+        <Prices />
+      </div>
+    )
   }
 
-  const cardVariants = (index: number) => ({
-    hidden: {
-      opacity: 0,
-      y: 30,
-      scale: 0.9,
-    },
-    visible: {
-      opacity: 1,
-      y: 0,
-      scale: 1,
-      transition: {
-        duration: 0.5,
-        delay: index * 0.1,
-      },
-    },
-  })
-
   return (
-    <div className="min-h-screen bg-[#FFFAFA]">
-      {/* Show Equipment component when no specific type is selected */}
-      {!type && <Equipment />}
-      
-      {/* Show Prices component when no specific type is selected */}
-      {!type && <Prices />}
-      
-      <div className="py-16">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          {/* Page Title - only show when type is selected */}
-          {type && (
-            <motion.h1
-              initial={{ opacity: 0, y: -20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.6 }}
-              className="text-3xl md:text-4xl font-bold text-black text-center mb-12"
-            >
-              {getPageTitle()}
-            </motion.h1>
-          )}
+    <div className="min-h-screen bg-slate-50 py-16">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <motion.h1
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.4 }}
+          className="text-3xl sm:text-4xl font-bold tracking-tight text-slate-900 text-center mb-4"
+        >
+          {getPageTitle()}
+        </motion.h1>
 
-        {/* Loading State */}
+        <NbgCurrencyBar
+          currency={currency}
+          onChange={setCurrency}
+          exchangeData={exchangeData}
+          className="mb-10 flex flex-col items-center"
+        />
+
         {loading && (
           <div className="text-center py-20">
-            <div className="inline-block animate-spin rounded-full h-12 w-12 border-b-2 border-orange-500"></div>
-            <p className="mt-4 text-black text-[16px]">{t('loading')}</p>
+            <div className="inline-block animate-spin rounded-full h-10 w-10 border-b-2 border-[#08964c]" />
+            <p className="mt-4 text-slate-600 text-base">{t('loading')}</p>
           </div>
         )}
 
-        {/* Error State */}
-        {error && (
+        {!loading && error && (
           <div className="text-center py-20">
-            <p className="text-red-600 text-[16px]">{error}</p>
+            <p className="text-red-600 text-base">{error}</p>
           </div>
         )}
 
-          {/* Products Grid - only show when type is selected */}
-          {type && !loading && !error && (
-            <>
-              {products.length === 0 ? (
-                <div className="text-center py-20">
-                  <p className="text-black text-[16px]">{t('empty')}</p>
-                </div>
-              ) : (
-                <motion.div
-                  initial="hidden"
-                  animate="visible"
-                  variants={containerVariants}
-                  className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6"
-                >
-                  {products.map((product, index) => (
-                    <motion.div
-                      key={product.id}
-                      variants={cardVariants(index)}
-                      whileHover={{ scale: 1.03, y: -5 }}
-                      className="bg-white rounded-xl shadow-lg overflow-hidden hover:shadow-xl transition-all duration-300"
-                    >
-                      {/* Product Card Content */}
-                      <div className="relative h-80 md:h-96 w-full bg-gradient-to-br from-gray-100 to-gray-200 group p-6 flex flex-col justify-between">
-                        {/* Type Badge */}
-                        <div>
-                          <span className="inline-block px-3 py-1 bg-orange-500 text-white rounded-full text-xs font-semibold">
-                            {getTypeLabel(product.type)}
-                          </span>
-                          {(product.type === ProductType.ADULT_CLOTH || product.type === ProductType.CHILD_CLOTH || product.type === ProductType.ACCESSORY) && product.size && (
-                            <div className="mt-2">
-                              <span className="inline-block px-3 py-1 bg-white/80 text-gray-800 rounded-full text-[14px] font-semibold border border-gray-300">
-                                {t('size')}: {product.size}
-                              </span>
-                            </div>
-                          )}
-                        </div>
+        {!loading && !error && (
+          <>
+            {products.length === 0 ? (
+              <div className="text-center py-20">
+                <p className="text-slate-600 text-base">{t('empty')}</p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+                {products.map((product, index) => (
+                  <motion.div
+                    key={product.id}
+                    initial={{ opacity: 0, y: 12 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.4, delay: index * 0.05 }}
+                    className="bg-white rounded-2xl border border-slate-200/80 shadow-sm hover:shadow-md transition-all duration-300 p-6 flex flex-col justify-between min-h-[240px]"
+                  >
+                    <div>
+                      <span className="inline-block px-3 py-1 bg-emerald-50 text-[#08964c] rounded-full text-xs font-semibold">
+                        {getTypeLabel(product.type)}
+                      </span>
+                      {(product.type === ProductType.ADULT_CLOTH ||
+                        product.type === ProductType.CHILD_CLOTH ||
+                        product.type === ProductType.ACCESSORY) &&
+                        product.size && (
+                          <div className="mt-3">
+                            <span className="inline-block px-3 py-1 bg-slate-100 text-slate-700 rounded-full text-xs font-medium">
+                              {t('size')}: {product.size}
+                            </span>
+                          </div>
+                        )}
+                    </div>
 
-                        {/* Price and Booking Button */}
-                        <div className="flex flex-col items-start">
-                          <p className="text-2xl font-bold text-orange-500 mb-4">
-                            {formatCurrency(product.price)}
+                    <div className="pt-6 flex items-center justify-between gap-4 border-t border-slate-100 mt-6">
+                      <div>
+                        <p className="text-2xl font-bold text-slate-900 tabular-nums">
+                          {formatCurrency(product.price)}
+                        </p>
+                        {currency !== 'GEL' && (
+                          <p className="text-xs text-slate-400 tabular-nums">
+                            {formatGelCurrency(product.price)}
                           </p>
-                          <Link
-                            href={`/booking?productId=${product.id}`}
-                            className="inline-block px-6 py-3 bg-orange-500 hover:bg-orange-600 text-white font-bold rounded-lg transition-all duration-300 transform hover:scale-105 shadow-lg hover:shadow-xl"
-                          >
-                            {t('book')}
-                          </Link>
-                        </div>
+                        )}
                       </div>
-                    </motion.div>
-                  ))}
-                </motion.div>
-              )}
-            </>
-          )}
-
-          {/* Loading State - only show when type is selected */}
-          {type && loading && (
-            <div className="text-center py-20">
-              <div className="inline-block animate-spin rounded-full h-12 w-12 border-b-2 border-orange-500"></div>
-              <p className="mt-4 text-black text-[16px]">{t('loading')}</p>
-            </div>
-          )}
-
-          {/* Error State - only show when type is selected */}
-          {type && error && (
-            <div className="text-center py-20">
-              <p className="text-red-600 text-[16px]">{error}</p>
-            </div>
-          )}
-        </div>
+                      <Link
+                        href={`/booking?productId=${product.id}`}
+                        className="inline-flex items-center px-5 py-2.5 bg-[#08964c] hover:bg-[#077d3f] text-white text-sm font-semibold rounded-xl shadow-sm transition-colors"
+                      >
+                        {t('book')}
+                      </Link>
+                    </div>
+                  </motion.div>
+                ))}
+              </div>
+            )}
+          </>
+        )}
       </div>
     </div>
   )

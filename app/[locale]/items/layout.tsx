@@ -10,9 +10,9 @@ export async function generateMetadata({
   const { locale } = await params;
   
   const titles: Record<string, string> = {
-    en: "Ski Equipment - Ski Rent Fanatic",
-    ka: "თხილამურების აღჭურვილობა - Ski Rent Fanatic",
-    ru: "Лыжное снаряжение - Ski Rent Fanatic"
+    en: "Prices - Ski Rent Fanatic",
+    ka: "ფასების სია - Ski Rent Fanatic",
+    ru: "Прайс-лист - Ski Rent Fanatic"
   };
   
   const descriptions: Record<string, string> = {

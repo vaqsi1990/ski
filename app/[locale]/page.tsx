@@ -1,8 +1,9 @@
 import Hero from "@/components/Hero";
 import Weather from "@/components/Weather";
 import Equipment from "@/components/Equipment";
+import BookingSteps from "@/components/BookingSteps";
 import Services from "@/components/Services";
-import Footer from "@/components/Footer";
+import Testimonials from "@/components/Testimonials";
 import Map from "@/components/Map";
 import type { Metadata } from 'next';
 import { generateMetadataForPage } from '@/lib/metadata';
@@ -36,14 +37,14 @@ export async function generateMetadata({
 
 export default function Home() {
   return (
-    <>
+    <main className="min-h-screen bg-[#fcfcfb]">
       <Hero />
       <Weather />
       <Equipment />
-
+      <BookingSteps />
       <Services />
-    <Map />
-     
-    </>
+      <Testimonials />
+      <Map />
+    </main>
   );
 }

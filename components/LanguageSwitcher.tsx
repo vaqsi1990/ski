@@ -100,7 +100,7 @@ const LanguageSwitcher = () => {
                 key={loc}
                 onClick={() => switchLocale(loc)}
                 className={`w-full text-left px-4 py-2 text-sm hover:bg-gray-100 transition-colors first:rounded-t-lg last:rounded-b-lg ${
-                  locale === loc ? 'bg-orange-50 text-orange-600 font-semibold' : ''
+                  locale === loc ? 'bg-gray text-[#08964c] font-semibold' : ''
                 }`}
               >
                 {languageNames[loc]}

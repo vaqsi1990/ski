@@ -1,15 +1,21 @@
 {
   "header": {
     "home": "Home",
-    "equipment": "Equipment",
+    "equipment": "Prices",
     "about": "About Us",
     "contact": "Contact",
     "bookNow": "Book Now"
   },
   "hero": {
+    "badge": "Gudauri • Redco IV Block",
     "title": "Ski Rent Fanatic",
     "subtitle": "Best Equipment • Best Prices",
     "cta": "Book Now",
+    "lessonsCta": "Book a Lesson",
+    "highlight1": "Top-Tier Gear",
+    "highlight2": "Daily Wax & Tuning",
+    "highlight3": "Certified Instructors",
+    "highlight4": "Slope-Side Location",
     "alt": "Ski rental in Gudauri"
   },
   "weather": {
@@ -22,7 +28,9 @@
     "humidity": "Humidity"
   },
   "equipment": {
+    "eyebrow": "Explore Gear & Lessons",
     "title": "Equipment",
+    "subtitle": "Skis, snowboards, clothing, and lessons in Gudauri.",
     "booking": "Booking",
     "viewMore": "Book Now",
     "loading": "Loading equipment...",
@@ -51,10 +59,14 @@
     }
   },
   "bookingSteps": {
+    "eyebrow": "How It Works",
     "title": "Simple Booking Process",
     "step1": "1. Select Dates",
+    "step1Desc": "Pick the days you'll be riding in Gudauri.",
     "step2": "2. Choose Gear",
-    "step3": "3. Confirm Reservation"
+    "step2Desc": "Select your skis, board, boots, or clothing.",
+    "step3": "3. Confirm Reservation",
+    "step3Desc": "Pick up your fitted gear at our shop in Redco IV Block."
   },
   "services": {
     "title": "Our Services",
@@ -87,6 +99,9 @@
   "testimonials": {
     "title": "What Our Customers Say",
     "subtitle": "Read reviews from our satisfied customers",
+    "reviewsOnGoogle": "reviews on Google",
+    "readMore": "Read more",
+    "showLess": "Show less",
     "testimonial1": {
       "name": "valerian margalitadze",
       "text": "Amazing service! The equipment was top quality and the staff was very helpful. Will definitely rent again on my next trip to Gudauri."
@@ -117,7 +132,11 @@
     "service1": "Ski Rental",
     "service2": "Snowboard Rental",
     "service3": "Accessories",
-    "service4": "Professional Lessons"
+    "service4": "Professional Lessons",
+    "visitTitle": "Find Us in Gudauri",
+    "visitSubtitle": "We are on the ground floor of Redco IV Block, right by the snow.",
+    "directionsCta": "Open in Google Maps",
+    "whatsappCta": "WhatsApp Us"
   },
   "admin": {
     "adminLabel": "Admin",
@@ -642,6 +661,23 @@
   "prices": {
     "title": "Price List",
     "subtitle": "Transparent pricing for all our equipment and services",
+    "all": "All",
+    "setBadge": "Set",
+    "perDay": "day",
+    "perHour": "1 hour",
+    "bookNow": "Book Now",
+    "categorySki": "Ski Rental",
+    "categorySkiDesc": "Full sets, skis and boots",
+    "categorySnowboard": "Snowboard Rental",
+    "categorySnowboardDesc": "Full sets, snowboards and boots",
+    "categoryClothing": "Ski Clothing",
+    "categoryClothingDesc": "Jackets and ski pants",
+    "categoryAccessories": "Accessories & Sledges",
+    "categoryAccessoriesDesc": "Helmet, goggles, gloves, poles and sledge",
+    "categoryLessons": "Lessons",
+    "categoryLessonsDesc": "Certified instructors (English / Russian)",
+    "nbgRateLabel": "Official NBG rate",
+    "currencyLabel": "Currency",
     "item": "Item",
     "type": "Type/Description",
     "includes": "Includes",

@@ -607,7 +607,7 @@ const BookingPage = () => {
                       setShowSuccessPopup(false)
                       router.push('/')
                     }}
-                    className="bg-orange-500 hover:bg-orange-600 text-white px-8 py-3 rounded-lg transition-colors text-[18px] font-bold"
+                    className="bg-[#08964c] hover:bg-[#067a3e] text-white px-8 py-3 rounded-lg transition-colors text-[18px] font-bold"
                   >
                     {t('close')}
                   </button>
@@ -800,7 +800,7 @@ const BookingPage = () => {
                         personalId: Array(newCount).fill('').map((_, i) => formData.personalId[i] || ''),
                       })
                     }}
-                    className="flex items-center gap-2 px-4 py-2 bg-orange-500 hover:bg-orange-600 text-white rounded-lg text-[16px] font-bold transition-colors"
+                    className="flex items-center gap-2 px-4 py-2 bg-[#08964c] hover:bg-[#067a3e] text-white rounded-lg text-[16px] font-bold transition-colors"
                   >
                     <span className="text-xl">+</span>
                     <span>{t('addProduct')}</span>
@@ -1099,7 +1099,7 @@ const BookingPage = () => {
             
             {/* Display calculated price */}
             {formData.totalPrice && (
-              <div className="bg-orange-50 border border-orange-200 rounded-lg p-4">
+              <div className="bg-[#08964c] border border-orange-200 rounded-lg p-4">
                 <div className="text-[18px] text-black">
                   <span className="font-semibold">{t('totalPrice')}: </span>
                   <span className="text-orange-600 font-bold">{formatCurrency(parseFloat(formData.totalPrice))}</span>
@@ -1138,7 +1138,7 @@ const BookingPage = () => {
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full sm:w-auto bg-orange-500 hover:bg-orange-600 text-white px-8 py-3 rounded-lg transition-colors text-[18px] font-bold disabled:opacity-50"
+                className="w-full sm:w-auto bg-[#08964c] hover:bg-[#067a3e] text-white px-8 py-3 rounded-lg transition-colors text-[18px] font-bold disabled:opacity-50"
               >
                 {submitting ? t('submitting') : t('save')}
               </button>

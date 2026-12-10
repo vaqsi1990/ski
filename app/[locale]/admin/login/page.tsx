@@ -81,7 +81,7 @@ const AdminLoginPage = () => {
         <button
           type="submit"
           disabled={submitting}
-          className="w-full bg-orange-500 hover:bg-orange-600 text-white px-8 py-3 rounded-lg text-[18px] font-bold disabled:opacity-50"
+          className="w-full bg-[#08964c] hover:bg-[#067a3e] text-white px-8 py-3 rounded-lg text-[18px] font-bold disabled:opacity-50"
         >
           {submitting ? t('submitting') : t('submit')}
         </button>

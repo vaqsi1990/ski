@@ -404,7 +404,7 @@ const LessonsPage = () => {
                       setShowSuccessPopup(false)
                       router.push('/')
                     }}
-                    className="bg-orange-500 hover:bg-orange-600 text-white px-8 py-3 rounded-lg transition-colors text-[18px] font-bold"
+                    className="bg-[#08964c] hover:bg-[#067a3e] text-white px-8 py-3 rounded-lg transition-colors text-[18px] font-bold"
                   >
                     {t('close')}
                   </button>
@@ -690,7 +690,7 @@ const LessonsPage = () => {
 
             {/* Display calculated price */}
             {formData.totalPrice > 0 && (
-              <div className="bg-orange-50 border border-orange-200 rounded-lg p-4">
+              <div className="bg-[#08964c] border border-orange-200 rounded-lg p-4">
                 <div className="text-[18px] text-black">
                   <span className="font-semibold">{t('totalPrice')}: </span>
                   <span className="text-orange-600 font-bold">{formatCurrency(formData.totalPrice)}</span>
@@ -702,7 +702,7 @@ const LessonsPage = () => {
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full sm:w-auto bg-orange-500 hover:bg-orange-600 text-white px-8 py-3 rounded-lg transition-colors text-[18px] font-bold disabled:opacity-50"
+                className="w-full sm:w-auto bg-[#08964c] hover:bg-[#067a3e] text-white px-8 py-3 rounded-lg transition-colors text-[18px] font-bold disabled:opacity-50"
               >
                 {submitting ? t('submitting') : t('book')}
               </button>
