@@ -561,7 +561,7 @@ export default function Prices() {
   if (loading) {
     return (
       <div className="bg-slate-50 py-12 sm:py-16">
-        <div className="mx-auto max-w-4xl px-4 sm:px-6">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6">
           <div className="mx-auto max-w-md space-y-3 text-center">
             <div className="mx-auto h-9 w-48 animate-pulse rounded-lg bg-slate-200" />
             <div className="mx-auto h-4 w-72 animate-pulse rounded bg-slate-200" />
@@ -604,7 +604,7 @@ export default function Prices() {
 
   return (
     <div className="bg-slate-50 py-12 sm:py-16">
-      <div className="mx-auto max-w-4xl px-4 sm:px-6">
+      <div className="mx-auto max-w-7xl px-4 sm:px-6">
         {/* Centered Header */}
         <h1 className="text-center text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">
           {t('title')}
