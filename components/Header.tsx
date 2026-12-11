@@ -15,6 +15,7 @@ export default function Header() {
     { href: '/' as const, label: t('home') },
     { href: '/items' as const, label: t('equipment') },
     { href: '/about' as const, label: t('about') },
+    { href: '/questions' as const, label: t('questions') },
   ];
 
   const isActive = (href: string) => {

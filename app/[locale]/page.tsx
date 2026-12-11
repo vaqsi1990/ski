@@ -60,7 +60,7 @@ export default async function Home({
       <BookingSteps />
       <Services />
       <Testimonials />
-      <Faq />
+   
       <Map />
     </main>
   );
