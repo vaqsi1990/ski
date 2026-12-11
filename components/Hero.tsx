@@ -1,11 +1,11 @@
-'use client';
+"use client";
 
-import React from 'react';
-import { Link } from '@/i18n/navigation';
-import { useTranslations } from 'next-intl';
+import React from "react";
+import { Link } from "@/i18n/navigation";
+import { useTranslations } from "next-intl";
 
 export default function Hero() {
-  const t = useTranslations('hero');
+  const t = useTranslations("hero");
 
   return (
     <section className="relative h-[80vh] min-h-[600px] max-h-[850px] w-full overflow-hidden bg-neutral-900">
@@ -14,9 +14,10 @@ export default function Hero() {
         loop
         muted
         playsInline
-        preload="auto"
+        webkit-playsinline="true"
+        preload="metadata"
         poster="/images/hero.jpg"
-        aria-label={t('alt')}
+        aria-label={t("alt")}
         className="absolute inset-0 h-full w-full object-cover object-center"
       >
         <source src="/ski.mp4" type="video/mp4" />
@@ -29,13 +30,13 @@ export default function Hero() {
       <div className="relative z-10 mx-auto flex h-full max-w-7xl items-center px-4 sm:px-6 lg:px-8">
         <div className="max-w-xl text-white drop-shadow-sm">
           <p className="text-sm font-medium tracking-wide text-white/90">
-            {t('badge')}
+            {t("badge")}
           </p>
           <h1 className="mt-2 text-4xl font-bold tracking-tight text-white sm:text-5xl lg:text-6xl">
-            {t('title')}
+            {t("title")}
           </h1>
           <p className="mt-3 text-base text-white/90 sm:text-lg">
-            {t('subtitle')}
+            {t("subtitle")}
           </p>
 
           <div className="mt-7 flex flex-wrap gap-3">
@@ -43,13 +44,13 @@ export default function Hero() {
               href="/items"
               className="rounded-lg bg-[#08964c] px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#067a3e] sm:text-base"
             >
-              {t('cta')}
+              {t("cta")}
             </Link>
             <Link
               href="/lessons"
               className="rounded-lg border border-white/70 bg-black/25 px-6 py-3 text-sm font-semibold text-white backdrop-blur-[2px] transition-colors hover:bg-white hover:text-neutral-900 sm:text-base"
             >
-              {t('lessonsCta')}
+              {t("lessonsCta")}
             </Link>
           </div>
         </div>
