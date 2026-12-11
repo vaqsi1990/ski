@@ -328,3 +328,14 @@ body {
 .react-tel-input .country-list .country:hover {
   background-color: #fed7aa !important;
 }
+
+/* Prevent iOS Safari from drawing a native play button overlay on background hero video */
+video.hero-video::-webkit-media-controls,
+video.hero-video::-webkit-media-controls-panel,
+video.hero-video::-webkit-media-controls-play-button,
+video.hero-video::-webkit-media-controls-start-playback-button {
+  display: none !important;
+  -webkit-appearance: none;
+  opacity: 0 !important;
+  pointer-events: none !important;
+}

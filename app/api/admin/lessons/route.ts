@@ -71,98 +71,107 @@ export async function GET(request: Request) {
       }))
     }
 
-    let total = 0
-    let safePage = 1
-    let totalPages = 1
-    let lessons: Prisma.LessonGetPayload<{ include: { teacher: true } }>[] = []
+    type LessonBucket = {
+      where: Prisma.LessonWhereInput
+      orderBy: Prisma.LessonOrderByWithRelationInput[]
+    }
+
+    let buckets: LessonBucket[] = []
 
     if (sort === 'upcoming') {
       const todayCutoff = utcDayStart(getTodayTbilisiYmd())!
-      const upcomingWhere: Prisma.LessonWhereInput = { AND: [where, { date: { gte: todayCutoff } }] }
-      const pastWhere: Prisma.LessonWhereInput = { AND: [where, { date: { lt: todayCutoff } }] }
+      const upcomingOrder: Prisma.LessonOrderByWithRelationInput[] = [
+        { date: 'asc' },
+        { startTime: 'asc' },
+        { createdAt: 'desc' },
+        { id: 'desc' },
+      ]
+      const pastOrder: Prisma.LessonOrderByWithRelationInput[] = [
+        { date: 'desc' },
+        { startTime: 'asc' },
+        { createdAt: 'desc' },
+        { id: 'desc' },
+      ]
 
-      const [upcomingTotal, pastTotal] = await Promise.all([
-        prisma.lesson.count({ where: upcomingWhere }),
-        prisma.lesson.count({ where: pastWhere }),
-      ])
-
-      total = upcomingTotal + pastTotal
-      totalPages = limit ? Math.max(1, Math.ceil(total / limit)) : 1
-      safePage = limit ? Math.min(page, totalPages) : 1
-      const skip = limit ? (safePage - 1) * limit : 0
-      const endIndex = limit ? skip + limit : total
-
-      if (total === 0) {
-        return NextResponse.json({
-          lessons: [],
-          pagination: {
-            total: 0,
-            page: 1,
-            limit: limit ?? 0,
-            totalPages: 1,
-          },
-        })
-      }
-
-      const fetchUpcoming = skip < upcomingTotal
-      const fetchPast = endIndex > upcomingTotal
-      const upcomingTake = Math.min(endIndex, upcomingTotal) - skip
-      const pastSkip = Math.max(0, skip - upcomingTotal)
-      const pastTake = endIndex - Math.max(skip, upcomingTotal)
-
-      const [upcomingLessons, pastLessons] = await Promise.all([
-        fetchUpcoming
-          ? prisma.lesson.findMany({
-              where: upcomingWhere,
-              skip,
-              take: upcomingTake,
-              orderBy: [{ date: 'asc' }, { startTime: 'asc' }, { createdAt: 'desc' }, { id: 'desc' }],
-              include: { teacher: true },
-            })
-          : Promise.resolve([]),
-        fetchPast
-          ? prisma.lesson.findMany({
-              where: pastWhere,
-              skip: pastSkip,
-              take: pastTake,
-              orderBy: [{ date: 'desc' }, { startTime: 'asc' }, { createdAt: 'desc' }, { id: 'desc' }],
-              include: { teacher: true },
-            })
-          : Promise.resolve([]),
-      ])
-
-      lessons = [...upcomingLessons, ...pastLessons]
+      buckets = [
+        {
+          where: { AND: [where, { teacherId: null }, { date: { gte: todayCutoff } }] },
+          orderBy: upcomingOrder,
+        },
+        {
+          where: { AND: [where, { teacherId: null }, { date: { lt: todayCutoff } }] },
+          orderBy: pastOrder,
+        },
+        {
+          where: { AND: [where, { teacherId: { not: null } }, { date: { gte: todayCutoff } }] },
+          orderBy: upcomingOrder,
+        },
+        {
+          where: { AND: [where, { teacherId: { not: null } }, { date: { lt: todayCutoff } }] },
+          orderBy: pastOrder,
+        },
+      ]
     } else {
-      total = await prisma.lesson.count({ where })
-      totalPages = limit ? Math.max(1, Math.ceil(total / limit)) : 1
-      safePage = limit ? Math.min(page, totalPages) : 1
-      const skip = limit ? (safePage - 1) * limit : undefined
-
-      if (total === 0) {
-        return NextResponse.json({
-          lessons: [],
-          pagination: {
-            total: 0,
-            page: 1,
-            limit: limit ?? 0,
-            totalPages: 1,
-          },
-        })
-      }
-
       const orderBy: Prisma.LessonOrderByWithRelationInput[] =
         sort === 'created_desc'
           ? [{ createdAt: 'desc' }, { id: 'desc' }]
           : [{ date: sort === 'date_asc' ? 'asc' : 'desc' }, { startTime: 'asc' }, { createdAt: 'desc' }, { id: 'desc' }]
 
-      lessons = await prisma.lesson.findMany({
-        where,
-        skip,
-        take: limit,
-        orderBy,
-        include: { teacher: true },
+      buckets = [
+        {
+          where: { AND: [where, { teacherId: null }] },
+          orderBy,
+        },
+        {
+          where: { AND: [where, { teacherId: { not: null } }] },
+          orderBy,
+        },
+      ]
+    }
+
+    const counts = await Promise.all(buckets.map((b) => prisma.lesson.count({ where: b.where })))
+    const total = counts.reduce((sum, count) => sum + count, 0)
+    const totalPages = limit ? Math.max(1, Math.ceil(total / limit)) : 1
+    const safePage = limit ? Math.min(page, totalPages) : 1
+    const skip = limit ? (safePage - 1) * limit : 0
+    const endIndex = limit ? skip + limit : total
+
+    if (total === 0) {
+      return NextResponse.json({
+        lessons: [],
+        pagination: {
+          total: 0,
+          page: 1,
+          limit: limit ?? 0,
+          totalPages: 1,
+        },
       })
     }
+
+    let offset = 0
+    const bucketPromises = buckets.map((bucket, idx) => {
+      const count = counts[idx]
+      const bucketStart = offset
+      const bucketEnd = offset + count
+      offset = bucketEnd
+
+      const sliceStart = Math.max(skip, bucketStart)
+      const sliceEnd = Math.min(endIndex, bucketEnd)
+      if (sliceEnd <= sliceStart) {
+        return Promise.resolve([] as Prisma.LessonGetPayload<{ include: { teacher: true } }>[])
+      }
+
+      return prisma.lesson.findMany({
+        where: bucket.where,
+        skip: sliceStart - bucketStart,
+        take: sliceEnd - sliceStart,
+        orderBy: bucket.orderBy,
+        include: { teacher: true },
+      })
+    })
+
+    const bucketResults = await Promise.all(bucketPromises)
+    const lessons = bucketResults.flat()
 
     const uniqueDates = Array.from(new Set(lessons.map((l) => formatUtcYmd(l.date))))
     const sameDateLessons =

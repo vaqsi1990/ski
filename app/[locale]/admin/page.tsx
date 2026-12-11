@@ -4021,6 +4021,7 @@ const AdminPage = () => {
               sortedLessons.map((lesson) => {
                 const isSelected = selectedLessonIds.has(lesson.id)
                 const hasClashes = Boolean(lesson.clashes && lesson.clashes.length > 0)
+                const isUnassigned = !lesson.teacherId && lesson.status !== 'CANCELLED'
                 return (
                   <div
                     key={lesson.id}
@@ -4029,7 +4030,9 @@ const AdminPage = () => {
                         ? 'bg-red-50/40 border-red-300'
                         : isSelected
                           ? 'bg-emerald-50 border-emerald-300'
-                          : 'bg-white border-gray-200'
+                          : isUnassigned
+                            ? 'bg-amber-50/40 border-amber-300'
+                            : 'bg-white border-gray-200'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
@@ -4081,7 +4084,13 @@ const AdminPage = () => {
                       <select
                         value={lesson.teacherId ?? ''}
                         onChange={(e) => handleLessonTeacherChange(lesson.id, e.target.value || null)}
-                        className="w-full border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs text-black bg-white"
+                        className={`w-full border rounded-lg px-2.5 py-1.5 text-xs text-black ${
+                          hasClashes
+                            ? 'border-red-400 bg-white'
+                            : isUnassigned
+                              ? 'border-amber-400 bg-amber-50/60'
+                              : 'border-gray-300 bg-white'
+                        }`}
                         title={t('lessons.assignInstructor')}
                       >
                         <option value="">— {t('lessons.noInstructor')}</option>
@@ -4204,11 +4213,18 @@ const AdminPage = () => {
                     sortedLessons.map((lesson) => {
                       const isSelected = selectedLessonIds.has(lesson.id)
                       const hasClashes = Boolean(lesson.clashes && lesson.clashes.length > 0)
+                      const isUnassigned = !lesson.teacherId && lesson.status !== 'CANCELLED'
                       return (
                         <tr
                           key={lesson.id}
                           className={`border-b border-gray-100 hover:bg-gray-50 ${
-                            hasClashes ? 'bg-red-50/40' : isSelected ? 'bg-emerald-50' : 'bg-white'
+                            hasClashes
+                              ? 'bg-red-50/40'
+                              : isSelected
+                                ? 'bg-emerald-50'
+                                : isUnassigned
+                                  ? 'bg-amber-50/40'
+                                  : 'bg-white'
                           }`}
                         >
                           <td className="px-2 py-3">
@@ -4251,8 +4267,12 @@ const AdminPage = () => {
                             <select
                               value={lesson.teacherId ?? ''}
                               onChange={(e) => handleLessonTeacherChange(lesson.id, e.target.value || null)}
-                              className={`w-full max-w-[200px] border rounded px-2 py-1 text-xs text-black bg-white ${
-                                hasClashes ? 'border-red-400' : 'border-gray-300'
+                              className={`w-full max-w-[200px] border rounded px-2 py-1 text-xs text-black ${
+                                hasClashes
+                                  ? 'border-red-400 bg-white'
+                                  : isUnassigned
+                                    ? 'border-amber-400 bg-amber-50/60'
+                                    : 'border-gray-300 bg-white'
                               }`}
                               title={t('lessons.assignInstructor')}
                             >

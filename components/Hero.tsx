@@ -1,27 +1,89 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useRef } from "react";
 import { Link } from "@/i18n/navigation";
 import { useTranslations } from "next-intl";
 
 export default function Hero() {
   const t = useTranslations("hero");
+  const videoRef = useRef<HTMLVideoElement>(null);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+
+    video.defaultMuted = true;
+    video.muted = true;
+    video.setAttribute("muted", "");
+    video.setAttribute("playsinline", "");
+    video.setAttribute("webkit-playsinline", "true");
+    video.setAttribute("x-webkit-airplay", "deny");
+
+    const tryPlay = () => {
+      if (!video.paused) return;
+      video.muted = true;
+      const playPromise = video.play();
+      if (playPromise && typeof playPromise.catch === "function") {
+        playPromise.catch(() => {
+          // Ignore autoplay rejection (e.g. iOS Low Power Mode); gesture listener will retry
+        });
+      }
+    };
+
+    if (video.readyState === 0) {
+      video.load();
+    }
+    tryPlay();
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        tryPlay();
+      }
+    };
+
+    const onUserGesture = () => {
+      tryPlay();
+    };
+
+    video.addEventListener("loadeddata", tryPlay);
+    video.addEventListener("canplay", tryPlay);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("touchstart", onUserGesture, { passive: true, once: true });
+    window.addEventListener("pointerdown", onUserGesture, { passive: true, once: true });
+    window.addEventListener("click", onUserGesture, { passive: true, once: true });
+
+    return () => {
+      video.removeEventListener("loadeddata", tryPlay);
+      video.removeEventListener("canplay", tryPlay);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("touchstart", onUserGesture);
+      window.removeEventListener("pointerdown", onUserGesture);
+      window.removeEventListener("click", onUserGesture);
+    };
+  }, []);
 
   return (
-    <section className="relative h-[80vh] min-h-[600px] max-h-[850px] w-full overflow-hidden bg-neutral-900">
+    <section className="relative h-[78svh] min-h-[520px] max-h-[850px] w-full overflow-hidden bg-neutral-900 sm:h-[80vh] sm:min-h-[600px]">
+      <img
+        src="/images/hero.jpg"
+        alt=""
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center select-none"
+      />
       <video
+        ref={videoRef}
+        src="/ski.mp4"
         autoPlay
         loop
         muted
         playsInline
-        webkit-playsinline="true"
-        preload="metadata"
+        preload="auto"
         poster="/images/hero.jpg"
+        disablePictureInPicture
+        controls={false}
         aria-label={t("alt")}
-        className="absolute inset-0 h-full w-full object-cover object-center"
-      >
-        <source src="/ski.mp4" type="video/mp4" />
-      </video>
+        className="hero-video pointer-events-none absolute inset-0 h-full w-full object-cover object-center select-none"
+      />
 
       {/* Directional scrim for contrast on bright snow frames without dimming the skier */}
       <div className="absolute inset-0 bg-black/15" />
