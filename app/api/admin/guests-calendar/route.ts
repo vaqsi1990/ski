@@ -76,7 +76,7 @@ export async function GET(request: Request) {
     const [bookings, lessons] = await Promise.all([
       prisma.booking.findMany({
         where: {
-          status: { not: BookingStatus.CANCELLED },
+          status: { notIn: [BookingStatus.CANCELLED, BookingStatus.NO_SHOW] },
           startDate: { lte: businessDayEnd(endYmd)! },
           endDate: { gte: businessDayStart(startYmd)! },
         },

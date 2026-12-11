@@ -42,7 +42,6 @@
       "skis": {
         "name": "Лыжи/Сноуборды",
         "description": "Премиум качество лыж для всех уровней",
-       
         "price": "От £25/день"
       },
       "accessories": {
@@ -126,7 +125,7 @@
     "quickLinks": "Быстрые ссылки",
     "services": "Услуги",
     "contact": "Контакты",
-   "location": "Gudauri, Redco IV Block",
+    "location": "Gudauri, Redco IV Block",
     "phone": "+995 57761 41 51",
     "email": "Fanatic.ski@yahoo.com",
     "followUs": "Следите за нами:",
@@ -159,7 +158,24 @@
     "clearSelection": "Снять выбор",
     "dashboard": {
       "title": "Админ-панель",
-      "subtitle": "Добро пожаловать! Вот что происходит сегодня."
+      "subtitle": "Добро пожаловать! Вот что происходит сегодня.",
+      "todayPickups": "Выдачи сегодня",
+      "todayReturns": "Возвраты сегодня",
+      "todayLessons": "Уроки сегодня",
+      "todayRevenue": "Доход за сегодня",
+      "weekRevenue": "За 7 дней",
+      "allTimeOverview": "Итого за всё время",
+      "markPickedUp": "Выдано",
+      "markReturned": "Возвращено",
+      "confirm": "Подтвердить",
+      "overdue": "Просрочено",
+      "pickedUpDone": "Выдано",
+      "returnedDone": "Возвращено",
+      "noPickups": "На сегодня выдач нет.",
+      "noReturns": "На сегодня возвратов нет.",
+      "noLessons": "На сегодня уроков нет.",
+      "unassigned": "Без инструктора",
+      "tomorrowLabel": "Завтра"
     },
     "stats": {
       "totalBookings": "Всего бронирований",
@@ -223,7 +239,7 @@
       "view": "Просмотр",
       "detailsTitle": "Детали бронирования",
       "createdAt": "Создано",
-      "searchPlaceholder": "Поиск: имя, email, телефон, личный №...",
+      "searchPlaceholder": "Поиск: № брони, имя, email, телефон, личный №...",
       "createSuccess": "Бронирование успешно создано",
       "updateSuccess": "Бронирование успешно обновлено",
       "delete": "Удалить",
@@ -260,13 +276,17 @@
         "email": "Эл. почта",
         "status": "Статус",
         "price": "Цена",
-        "actions": "Действия"
+        "actions": "Действия",
+        "bookingNumber": "№ брони"
       },
       "status": {
         "pending": "Ожидает",
         "confirmed": "Подтверждено",
         "cancelled": "Отменено",
-        "completed": "Завершено"
+        "completed": "Завершено",
+        "picked_up": "Выдано",
+        "returned": "Возвращено",
+        "no_show": "Неявка"
       },
       "form": {
         "firstName": "Имя",
@@ -306,8 +326,10 @@
         "cancellationPhone": "+995 57761 41 51",
         "cancellationOr": "или позвоните нам по этому номеру",
         "emailSentNotice": "После подтверждения письмо будет отправлено на указанную почту.",
-        "payOnSite": "Оплата на месте"
-      }
+        "payOnSite": "Оплата на месте",
+        "bookingNumber": "Номер бронирования"
+      },
+      "bookingNumber": "№ брони"
     },
     "equipment": {
       "title": "Управление оборудованием",
@@ -467,7 +489,7 @@
       "subtitle": "Просмотр и управление уроками в деталях",
       "loading": "Загрузка уроков...",
       "empty": "Уроки не найдены.",
-      "searchPlaceholder": "Поиск: клиент, инструктор, телефон, email, №...",
+      "searchPlaceholder": "Поиск: № брони, имя, email, телефон, инструктор...",
       "filter": "Фильтр по статусу",
       "all": "Все",
       "dateFrom": "Дата с",
@@ -500,7 +522,8 @@
         "details": "Детали",
         "price": "Цена",
         "status": "Статус",
-        "actions": "Действия"
+        "actions": "Действия",
+        "bookingNumber": "№ брони"
       },
       "status": {
         "pending": "Ожидает",
@@ -525,7 +548,16 @@
       "person": "человек",
       "people": "человека",
       "hour": "час",
-      "hours": "часа"
+      "hours": "часа",
+      "clash": {
+        "badge": "Конфликт времени",
+        "busyWith": "Занят {time}",
+        "modalTitle": "Конфликт расписания инструктора",
+        "modalDescription": "У инструктора {teacher} уже есть урок в это время:",
+        "assignAnyway": "Назначить всё равно",
+        "cancel": "Отмена",
+        "warningBanner": "Пересечение с: {items}"
+      }
     },
     "prices": {
       "title": "Управление прайс-листом",
@@ -572,6 +604,33 @@
       "paymentReceived": "Получен платеж",
       "minutesAgo": "{count} минут назад",
       "hourAgo": "{count} час назад"
+    },
+    "alerts": {
+      "newBookingTitle": "Поступила новая бронь",
+      "newBookingDesc": "{customer} — {bookingNumber}",
+      "viewPending": "Показать ожидающие",
+      "dismiss": "Закрыть",
+      "soundOn": "Звук уведомлений: ВКЛ",
+      "soundOff": "Звук уведомлений: ВЫКЛ",
+      "pendingBookings": "{count} ожидающих броней",
+      "pendingLessons": "{count} ожидающих уроков",
+      "overdueReturns": "{count} просроченных возвратов",
+      "unassignedLessons": "{count} уроков без инструктора",
+      "attentionNeeded": "Требует внимания"
+    },
+    "bulk": {
+      "confirm": "Подтвердить",
+      "markPickedUp": "Выдано",
+      "markReturned": "Возвращено",
+      "complete": "Завершить",
+      "cancel": "Отменить",
+      "delete": "Удалить",
+      "deleteConfirmBookings": "Вы уверены, что хотите удалить выбранные бронирования ({count})?",
+      "deleteConfirmLessons": "Вы уверены, что хотите удалить выбранные уроки ({count})?",
+      "updatedSuccess": "Обновлено записей: {count}",
+      "deletedSuccess": "Удалено записей: {count}",
+      "skippedLessons": " (пропущено уроков: {skipped} — статус только для аренды)",
+      "processing": "Обработка..."
     }
   },
   "lessons": {
@@ -626,7 +685,8 @@
     "close": "Закрыть",
     "cancellationInfo": "Для отмены бронирования напишите нам на",
     "cancellationPhone": "+995 57761 41 51",
-    "cancellationOr": "или позвоните нам по этому номеру"
+    "cancellationOr": "или позвоните нам по этому номеру",
+    "bookingNumber": "Номер бронирования"
   },
   "about": {
     "title": "О нас",

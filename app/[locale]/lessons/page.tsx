@@ -78,6 +78,7 @@ const LessonsPage = () => {
   const [success, setSuccess] = useState(false)
   const [showSuccessPopup, setShowSuccessPopup] = useState(false)
   const [lessonInfo, setLessonInfo] = useState<{
+    bookingNumber?: string
     lessonType: string
     numberOfPeople: number
     duration: number
@@ -226,7 +227,10 @@ const LessonsPage = () => {
         throw new Error(error.message || 'Failed to create lesson booking')
       }
 
+      const data = await response.json().catch(() => ({} as { bookingNumber?: string }))
+
       setLessonInfo({
+        bookingNumber: data.bookingNumber,
         lessonType: validated.lessonType,
         numberOfPeople: parseInt(validated.numberOfPeople),
         duration: parseInt(validated.duration),
@@ -316,6 +320,14 @@ const LessonsPage = () => {
                       </h3>
                       
                       <div className="space-y-3">
+                        {lessonInfo.bookingNumber && (
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-semibold text-black">{t('bookingNumber')}: </span>
+                            <span className="font-mono font-bold text-[#08964c] bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded">
+                              {lessonInfo.bookingNumber}
+                            </span>
+                          </div>
+                        )}
                         <div>
                           <span className="font-semibold text-black">{t('lessonType')}: </span>
                           <span className="text-black">
@@ -370,7 +382,7 @@ const LessonsPage = () => {
                         {lessonInfo.totalPrice > 0 && (
                           <div>
                             <span className="font-semibold text-black">{t('totalPrice')}: </span>
-                            <span className="text-orange-600 font-bold text-[18px]">
+                            <span className="text-[#08964c] font-bold text-[18px]">
                               {formatCurrency(lessonInfo.totalPrice)}
                             </span>
                           </div>
@@ -389,7 +401,7 @@ const LessonsPage = () => {
                       {t('cancellationInfo')}{' '}
                       <a 
                         href={`tel:+995577614151`}
-                        className="text-orange-600 font-semibold hover:text-orange-700 underline"
+                        className="text-[#08964c] font-semibold hover:text-[#067a3e] underline"
                       >
                         {t('cancellationPhone')}
                       </a>
@@ -690,10 +702,10 @@ const LessonsPage = () => {
 
             {/* Display calculated price */}
             {formData.totalPrice > 0 && (
-              <div className="bg-[#08964c] border border-orange-200 rounded-lg p-4">
+              <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-4">
                 <div className="text-[18px] text-black">
                   <span className="font-semibold">{t('totalPrice')}: </span>
-                  <span className="text-orange-600 font-bold">{formatCurrency(formData.totalPrice)}</span>
+                  <span className="text-[#08964c] font-bold">{formatCurrency(formData.totalPrice)}</span>
                 </div>
               </div>
             )}

@@ -22,7 +22,7 @@ export async function GET(request: Request) {
     const [bookings, lessons] = await Promise.all([
       prisma.booking.findMany({
         where: {
-          status: { not: BookingStatus.CANCELLED },
+          status: { notIn: [BookingStatus.CANCELLED, BookingStatus.NO_SHOW] },
           startDate: { lte: end },
           endDate: { gte: start },
         },
@@ -52,6 +52,7 @@ export async function GET(request: Request) {
 
       return {
         id: booking.id,
+        bookingNumber: booking.bookingNumber,
         type: 'booking' as const,
         customer: `${booking.firstName} ${booking.lastName}`,
         firstName: booking.firstName,
@@ -78,6 +79,7 @@ export async function GET(request: Request) {
 
       return {
         id: lesson.id,
+        bookingNumber: lesson.bookingNumber,
         type: 'lesson' as const,
         customer: `${lesson.firstName} ${lesson.lastName}`,
         firstName: lesson.firstName,

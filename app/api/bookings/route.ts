@@ -100,9 +100,11 @@ export async function POST(request: Request) {
 
     return NextResponse.json({
       id: booking.id,
+      bookingNumber: booking.bookingNumber,
       message: 'Booking created successfully',
       booking: {
         id: booking.id,
+        bookingNumber: booking.bookingNumber,
         customer: `${booking.firstName} ${booking.lastName}`,
         equipment: equipmentList || '—',
         startDate: booking.startDate,

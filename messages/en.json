@@ -158,7 +158,24 @@
     "clearSelection": "Clear selection",
     "dashboard": {
       "title": "Admin Dashboard",
-      "subtitle": "Welcome back! Here's what's happening today."
+      "subtitle": "Welcome back! Here's what's happening today.",
+      "todayPickups": "Today's Pickups",
+      "todayReturns": "Today's Returns",
+      "todayLessons": "Today's Lessons",
+      "todayRevenue": "Today's Revenue",
+      "weekRevenue": "Last 7 Days",
+      "allTimeOverview": "All-time totals",
+      "markPickedUp": "Mark Picked Up",
+      "markReturned": "Mark Returned",
+      "confirm": "Confirm",
+      "overdue": "Overdue",
+      "pickedUpDone": "Picked up",
+      "returnedDone": "Returned",
+      "noPickups": "No pickups scheduled for today.",
+      "noReturns": "No returns expected today.",
+      "noLessons": "No lessons scheduled for today.",
+      "unassigned": "Unassigned",
+      "tomorrowLabel": "Tomorrow"
     },
     "stats": {
       "totalBookings": "Total Bookings",
@@ -222,7 +239,7 @@
       "view": "View",
       "detailsTitle": "Booking Details",
       "createdAt": "Created",
-      "searchPlaceholder": "Search name, email, phone, ID...",
+      "searchPlaceholder": "Search booking #, name, email, phone, ID...",
       "createSuccess": "Booking created successfully",
       "updateSuccess": "Booking updated successfully",
       "delete": "Delete",
@@ -259,13 +276,17 @@
         "email": "Email",
         "status": "Status",
         "price": "Price",
-        "actions": "Actions"
+        "actions": "Actions",
+        "bookingNumber": "Booking #"
       },
       "status": {
         "pending": "Pending",
         "confirmed": "Confirmed",
         "cancelled": "Cancelled",
-        "completed": "Completed"
+        "completed": "Completed",
+        "picked_up": "Picked Up",
+        "returned": "Returned",
+        "no_show": "No Show"
       },
       "form": {
         "firstName": "First Name",
@@ -305,8 +326,10 @@
         "cancellationPhone": "+995 57761 41 51",
         "cancellationOr": "or call us at this number",
         "emailSentNotice": "A confirmation email will be sent to the address you entered after we confirm the booking.",
-        "payOnSite": "Payment on site"
-      }
+        "payOnSite": "Payment on site",
+        "bookingNumber": "Booking Number"
+      },
+      "bookingNumber": "Booking #"
     },
     "equipment": {
       "title": "Equipment Management",
@@ -466,7 +489,7 @@
       "subtitle": "View and manage lessons in detail",
       "loading": "Loading lessons…",
       "empty": "No lessons found.",
-      "searchPlaceholder": "Search customer, instructor, phone, email, ID...",
+      "searchPlaceholder": "Search booking #, name, email, phone, ID, instructor...",
       "filter": "Filter by Status",
       "all": "All",
       "dateFrom": "From date",
@@ -499,7 +522,8 @@
         "details": "Details",
         "price": "Price",
         "status": "Status",
-        "actions": "Actions"
+        "actions": "Actions",
+        "bookingNumber": "Booking #"
       },
       "status": {
         "pending": "Pending",
@@ -524,7 +548,16 @@
       "person": "person",
       "people": "people",
       "hour": "hour",
-      "hours": "hours"
+      "hours": "hours",
+      "clash": {
+        "badge": "Time Clash",
+        "busyWith": "Busy {time}",
+        "modalTitle": "Instructor Schedule Conflict",
+        "modalDescription": "{teacher} already has another lesson overlapping this time:",
+        "assignAnyway": "Assign Anyway",
+        "cancel": "Cancel",
+        "warningBanner": "Conflicts with {items}"
+      }
     },
     "prices": {
       "title": "Price List Management",
@@ -571,6 +604,33 @@
       "paymentReceived": "Payment received",
       "minutesAgo": "{count} minutes ago",
       "hourAgo": "{count} hour ago"
+    },
+    "alerts": {
+      "newBookingTitle": "New Booking Received",
+      "newBookingDesc": "{customer} submitted {bookingNumber}",
+      "viewPending": "View Pending",
+      "dismiss": "Dismiss",
+      "soundOn": "Sound alerts: ON",
+      "soundOff": "Sound alerts: OFF",
+      "pendingBookings": "{count} pending bookings",
+      "pendingLessons": "{count} pending lessons",
+      "overdueReturns": "{count} overdue returns",
+      "unassignedLessons": "{count} unassigned lessons",
+      "attentionNeeded": "Needs Attention"
+    },
+    "bulk": {
+      "confirm": "Confirm",
+      "markPickedUp": "Picked Up",
+      "markReturned": "Returned",
+      "complete": "Complete",
+      "cancel": "Cancel",
+      "delete": "Delete",
+      "deleteConfirmBookings": "Are you sure you want to delete {count} selected booking(s)?",
+      "deleteConfirmLessons": "Are you sure you want to delete {count} selected lesson(s)?",
+      "updatedSuccess": "Updated {count} item(s)",
+      "deletedSuccess": "Deleted {count} item(s)",
+      "skippedLessons": " ({skipped} lesson(s) skipped — rental-only status)",
+      "processing": "Processing..."
     }
   },
   "lessons": {
@@ -625,7 +685,8 @@
     "close": "Close",
     "cancellationInfo": "To cancel your booking, please text us at",
     "cancellationPhone": "+995 57761 41 51",
-    "cancellationOr": "or call us at this number"
+    "cancellationOr": "or call us at this number",
+    "bookingNumber": "Booking Number"
   },
   "about": {
     "title": "About Us",

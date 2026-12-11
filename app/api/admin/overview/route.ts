@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
-import { BookingStatus } from '@/app/generated/prisma/enums'
+import { BookingStatus, LessonStatus } from '@/app/generated/prisma/enums'
 import {
   addDaysYmd,
   businessDayEnd,
@@ -10,6 +10,11 @@ import {
   utcDayEnd,
   utcDayStart,
 } from '@/lib/date-range'
+import {
+  findLessonClashesForTeacher,
+  formatEndTime,
+  type LessonTimeCandidate,
+} from '@/lib/lesson-clashes'
 
 export const dynamic = 'force-dynamic'
 
@@ -17,23 +22,51 @@ export async function GET() {
   try {
     const todayYmd = getTodayTbilisiYmd()
     const tomorrowYmd = addDaysYmd(todayYmd, 1)
+    const weekStartYmd = addDaysYmd(todayYmd, -6)
 
     const todayStart = businessDayStart(todayYmd)!
     const todayEnd = businessDayEnd(todayYmd)!
     const tomorrowStart = businessDayStart(tomorrowYmd)!
     const tomorrowEnd = businessDayEnd(tomorrowYmd)!
+    const weekStart = businessDayStart(weekStartYmd)!
 
     const todayLessonStart = utcDayStart(todayYmd)!
     const todayLessonEnd = utcDayEnd(todayYmd)!
     const tomorrowLessonStart = utcDayStart(tomorrowYmd)!
     const tomorrowLessonEnd = utcDayEnd(tomorrowYmd)!
+    const weekLessonStart = utcDayStart(weekStartYmd)!
 
-    const [totalBookings, activeRentals, revenue, totalProducts, recentBookings, totalLessons, activeLessons, lessonsRevenue, recentLessons, todayBookingGuests, tomorrowBookingGuests, todayLessonGuests, tomorrowLessonGuests] = await Promise.all([
+    const [
+      totalBookings,
+      activeRentals,
+      revenue,
+      totalProducts,
+      recentBookings,
+      totalLessons,
+      activeLessons,
+      lessonsRevenue,
+      recentLessons,
+      todayBookingGuests,
+      tomorrowBookingGuests,
+      todayLessonGuests,
+      tomorrowLessonGuests,
+      todayPickupsRaw,
+      todayReturnsRaw,
+      todayLessonsRaw,
+      pendingBookings,
+      pendingLessons,
+      overdueReturns,
+      unassignedLessons,
+      todayBookingRevenue,
+      todayLessonRevenue,
+      weekBookingRevenue,
+      weekLessonRevenue,
+    ] = await Promise.all([
       prisma.booking.count(),
       prisma.booking.count({
         where: {
           status: {
-            in: [BookingStatus.PENDING, BookingStatus.CONFIRMED],
+            in: [BookingStatus.PENDING, BookingStatus.CONFIRMED, BookingStatus.PICKED_UP],
           },
         },
       }),
@@ -41,7 +74,12 @@ export async function GET() {
         _sum: { totalPrice: true },
         where: {
           status: {
-            in: [BookingStatus.CONFIRMED, BookingStatus.COMPLETED],
+            in: [
+              BookingStatus.CONFIRMED,
+              BookingStatus.PICKED_UP,
+              BookingStatus.RETURNED,
+              BookingStatus.COMPLETED,
+            ],
           },
         },
       }),
@@ -61,7 +99,7 @@ export async function GET() {
       prisma.lesson.count({
         where: {
           status: {
-            in: ['PENDING', 'CONFIRMED'],
+            in: [LessonStatus.PENDING, LessonStatus.CONFIRMED],
           },
         },
       }),
@@ -69,7 +107,7 @@ export async function GET() {
         _sum: { totalPrice: true },
         where: {
           status: {
-            in: ['CONFIRMED', 'COMPLETED'],
+            in: [LessonStatus.CONFIRMED, LessonStatus.COMPLETED],
           },
         },
       }),
@@ -78,10 +116,10 @@ export async function GET() {
         take: 8,
         include: { teacher: true },
       }),
-      // Guests on today: bookings spanning today (1 per booking), exclude cancelled
+      // Guests on today: bookings spanning today (exclude cancelled & no_show)
       prisma.booking.count({
         where: {
-          status: { not: BookingStatus.CANCELLED },
+          status: { notIn: [BookingStatus.CANCELLED, BookingStatus.NO_SHOW] },
           startDate: { lte: todayEnd },
           endDate: { gte: todayStart },
         },
@@ -89,16 +127,16 @@ export async function GET() {
       // Guests tomorrow: bookings spanning tomorrow
       prisma.booking.count({
         where: {
-          status: { not: BookingStatus.CANCELLED },
+          status: { notIn: [BookingStatus.CANCELLED, BookingStatus.NO_SHOW] },
           startDate: { lte: tomorrowEnd },
           endDate: { gte: tomorrowStart },
         },
       }),
-      // Lesson guests today: sum of numberOfPeople for lessons on today
+      // Lesson guests today
       prisma.lesson.aggregate({
         _sum: { numberOfPeople: true },
         where: {
-          status: { not: 'CANCELLED' },
+          status: { not: LessonStatus.CANCELLED },
           date: { gte: todayLessonStart, lte: todayLessonEnd },
         },
       }),
@@ -106,45 +144,158 @@ export async function GET() {
       prisma.lesson.aggregate({
         _sum: { numberOfPeople: true },
         where: {
-          status: { not: 'CANCELLED' },
+          status: { not: LessonStatus.CANCELLED },
           date: { gte: tomorrowLessonStart, lte: tomorrowLessonEnd },
+        },
+      }),
+      // Today's pickups
+      prisma.booking.findMany({
+        where: {
+          startDate: { gte: todayStart, lte: todayEnd },
+          status: { in: [BookingStatus.PENDING, BookingStatus.CONFIRMED, BookingStatus.PICKED_UP] },
+        },
+        orderBy: { createdAt: 'asc' },
+        include: {
+          products: { include: { product: true } },
+        },
+      }),
+      // Today's returns + overdue pickups
+      prisma.booking.findMany({
+        where: {
+          OR: [
+            {
+              endDate: { gte: todayStart, lte: todayEnd },
+              status: {
+                in: [BookingStatus.CONFIRMED, BookingStatus.PICKED_UP, BookingStatus.RETURNED],
+              },
+            },
+            {
+              endDate: { lt: todayStart },
+              status: BookingStatus.PICKED_UP,
+            },
+          ],
+        },
+        orderBy: { endDate: 'asc' },
+        include: {
+          products: { include: { product: true } },
+        },
+      }),
+      // Today's lessons
+      prisma.lesson.findMany({
+        where: {
+          date: { gte: todayLessonStart, lte: todayLessonEnd },
+          status: { not: LessonStatus.CANCELLED },
+        },
+        orderBy: [{ startTime: 'asc' }, { createdAt: 'asc' }],
+        include: { teacher: true },
+      }),
+      // Attention counts
+      prisma.booking.count({ where: { status: BookingStatus.PENDING } }),
+      prisma.lesson.count({ where: { status: LessonStatus.PENDING } }),
+      prisma.booking.count({
+        where: {
+          status: BookingStatus.PICKED_UP,
+          endDate: { lt: todayStart },
+        },
+      }),
+      prisma.lesson.count({
+        where: {
+          teacherId: null,
+          status: { in: [LessonStatus.PENDING, LessonStatus.CONFIRMED] },
+          date: { gte: todayLessonStart },
+        },
+      }),
+      // Today & week revenue
+      prisma.booking.aggregate({
+        _sum: { totalPrice: true },
+        where: {
+          startDate: { gte: todayStart, lte: todayEnd },
+          status: {
+            in: [
+              BookingStatus.CONFIRMED,
+              BookingStatus.PICKED_UP,
+              BookingStatus.RETURNED,
+              BookingStatus.COMPLETED,
+            ],
+          },
+        },
+      }),
+      prisma.lesson.aggregate({
+        _sum: { totalPrice: true },
+        where: {
+          date: { gte: todayLessonStart, lte: todayLessonEnd },
+          status: { in: [LessonStatus.CONFIRMED, LessonStatus.COMPLETED] },
+        },
+      }),
+      prisma.booking.aggregate({
+        _sum: { totalPrice: true },
+        where: {
+          startDate: { gte: weekStart, lte: todayEnd },
+          status: {
+            in: [
+              BookingStatus.CONFIRMED,
+              BookingStatus.PICKED_UP,
+              BookingStatus.RETURNED,
+              BookingStatus.COMPLETED,
+            ],
+          },
+        },
+      }),
+      prisma.lesson.aggregate({
+        _sum: { totalPrice: true },
+        where: {
+          date: { gte: weekLessonStart, lte: todayLessonEnd },
+          status: { in: [LessonStatus.CONFIRMED, LessonStatus.COMPLETED] },
         },
       }),
     ])
 
-    const bookings = recentBookings.map((booking) => {
-      const equipmentList = booking.products
+    const formatProductsList = (
+      products: Array<{ product: { type: string; size: string | null } }>,
+    ) =>
+      products
         .map((bp) => `${bp.product.type.replace(/_/g, ' ')}${bp.product.size ? ` (${bp.product.size})` : ''}`)
-        .join(', ')
-      return {
-        id: booking.id,
-        type: 'booking',
-        customer: `${booking.firstName} ${booking.lastName}`,
-        email: booking.email,
-        phoneNumber: booking.phoneNumber,
-        equipment: equipmentList || '—',
-        startDate: booking.startDate,
-        endDate: booking.endDate,
-        status: booking.status,
-        totalPrice: booking.totalPrice,
-        createdAt: booking.createdAt,
-      }
-    })
+        .join(', ') || '—'
+
+    const bookings = recentBookings.map((booking) => ({
+      id: booking.id,
+      bookingNumber: booking.bookingNumber,
+      type: 'booking',
+      customer: `${booking.firstName} ${booking.lastName}`,
+      email: booking.email,
+      phoneNumber: booking.phoneNumber,
+      equipment: formatProductsList(booking.products),
+      startDate: booking.startDate,
+      endDate: booking.endDate,
+      status: booking.status,
+      totalPrice: booking.totalPrice,
+      createdAt: booking.createdAt,
+    }))
 
     const lessons = recentLessons.map((lesson) => {
       const lessonTypeLabel = lesson.lessonType === 'SKI' ? 'Ski' : 'Snowboard'
-      const levelLabel = lesson.level === 'BEGINNER' ? 'Beginner' : lesson.level === 'INTERMEDIATE' ? 'Intermediate' : 'Expert'
+      const levelLabel =
+        lesson.level === 'BEGINNER'
+          ? 'Beginner'
+          : lesson.level === 'INTERMEDIATE'
+            ? 'Intermediate'
+            : 'Expert'
       const teacherName = lesson.teacher ? `${lesson.teacher.firstname} ${lesson.teacher.lastname}` : null
       const lessonYmd = formatUtcYmd(lesson.date)
       return {
         id: lesson.id,
+        bookingNumber: lesson.bookingNumber,
         type: 'lesson',
         customer: `${lesson.firstName} ${lesson.lastName}`,
-        teacher: lesson.teacher ? { id: lesson.teacher.id, firstname: lesson.teacher.firstname, lastname: lesson.teacher.lastname } : null,
+        teacher: lesson.teacher
+          ? { id: lesson.teacher.id, firstname: lesson.teacher.firstname, lastname: lesson.teacher.lastname }
+          : null,
         teacherName,
         email: lesson.email,
         phoneNumber: lesson.phoneNumber,
-        equipment: `${lessonTypeLabel} Lesson (${levelLabel}, ${lesson.numberOfPeople} ${lesson.numberOfPeople === 1 ? 'person' : 'people'})`,
+        equipment: `${lessonTypeLabel} Lesson (${levelLabel}, ${lesson.numberOfPeople} ${
+          lesson.numberOfPeople === 1 ? 'person' : 'people'
+        })`,
         startDate: lessonYmd,
         endDate: lessonYmd,
         status: lesson.status,
@@ -153,13 +304,94 @@ export async function GET() {
       }
     })
 
-    // Combine and sort by submission time (most recently created first)
     const allBookings = [...bookings, ...lessons]
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
       .slice(0, 8)
 
+    const pickups = todayPickupsRaw.map((b) => ({
+      id: b.id,
+      bookingNumber: b.bookingNumber,
+      customer: `${b.firstName} ${b.lastName}`.trim(),
+      phoneNumber: b.phoneNumber,
+      equipment: formatProductsList(b.products),
+      startDate: b.startDate,
+      endDate: b.endDate,
+      startTime: b.startTime,
+      status: b.status,
+      totalPrice: b.totalPrice,
+    }))
+
+    const returnsPriority = (item: { isOverdue: boolean; status: BookingStatus }) => {
+      if (item.isOverdue) return 0
+      if (item.status === BookingStatus.PICKED_UP) return 1
+      if (item.status === BookingStatus.CONFIRMED) return 2
+      return 3
+    }
+
+    const returns = todayReturnsRaw
+      .map((b) => {
+        const isOverdue = b.endDate < todayStart && b.status === BookingStatus.PICKED_UP
+        return {
+          id: b.id,
+          bookingNumber: b.bookingNumber,
+          customer: `${b.firstName} ${b.lastName}`.trim(),
+          phoneNumber: b.phoneNumber,
+          equipment: formatProductsList(b.products),
+          startDate: b.startDate,
+          endDate: b.endDate,
+          status: b.status,
+          totalPrice: b.totalPrice,
+          isOverdue,
+        }
+      })
+      .sort((a, b) => returnsPriority(a) - returnsPriority(b))
+
+    const todayLessonCandidates: LessonTimeCandidate[] = todayLessonsRaw.map((l) => ({
+      id: l.id,
+      bookingNumber: l.bookingNumber,
+      teacherId: l.teacherId,
+      date: formatUtcYmd(l.date),
+      startTime: l.startTime,
+      duration: l.duration,
+      status: l.status,
+      customer: `${l.firstName} ${l.lastName}`.trim(),
+    }))
+
+    const todayLessons = todayLessonsRaw.map((l) => {
+      const dateYmd = formatUtcYmd(l.date)
+      const clashes =
+        l.teacherId && l.status !== LessonStatus.CANCELLED
+          ? findLessonClashesForTeacher(
+              { id: l.id, date: dateYmd, startTime: l.startTime, duration: l.duration },
+              l.teacherId,
+              todayLessonCandidates,
+            )
+          : []
+
+      return {
+        id: l.id,
+        bookingNumber: l.bookingNumber,
+        customer: `${l.firstName} ${l.lastName}`.trim(),
+        phoneNumber: l.phoneNumber,
+        lessonType: l.lessonType,
+        level: l.level,
+        language: l.language,
+        numberOfPeople: l.numberOfPeople,
+        duration: l.duration,
+        startTime: l.startTime,
+        endTime: formatEndTime(l.startTime, l.duration),
+        teacherId: l.teacherId,
+        teacherName: l.teacher ? `${l.teacher.firstname} ${l.teacher.lastname}` : null,
+        status: l.status,
+        totalPrice: l.totalPrice,
+        clashes,
+      }
+    })
+
     const todayGuests = todayBookingGuests + (todayLessonGuests._sum.numberOfPeople ?? 0)
     const tomorrowGuests = tomorrowBookingGuests + (tomorrowLessonGuests._sum.numberOfPeople ?? 0)
+    const todayRevenue = (todayBookingRevenue._sum.totalPrice ?? 0) + (todayLessonRevenue._sum.totalPrice ?? 0)
+    const weekRevenue = (weekBookingRevenue._sum.totalPrice ?? 0) + (weekLessonRevenue._sum.totalPrice ?? 0)
 
     return NextResponse.json({
       stats: {
@@ -169,6 +401,23 @@ export async function GET() {
         totalProducts,
         todayGuests,
         tomorrowGuests,
+        todayPickupsCount: pickups.length,
+        todayReturnsCount: returns.length,
+        todayLessonsCount: todayLessons.length,
+        todayRevenue,
+        weekRevenue,
+      },
+      alerts: {
+        pendingBookings,
+        pendingLessons,
+        overdueReturns,
+        unassignedLessons,
+      },
+      todayWork: {
+        date: todayYmd,
+        pickups,
+        returns,
+        lessons: todayLessons,
       },
       bookings: allBookings,
     })
@@ -177,4 +426,3 @@ export async function GET() {
     return NextResponse.json({ message: 'Failed to load admin overview' }, { status: 500 })
   }
 }
-

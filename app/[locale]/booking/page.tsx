@@ -98,6 +98,7 @@ const BookingPage = () => {
   const [success, setSuccess] = useState(false)
   const [showSuccessPopup, setShowSuccessPopup] = useState(false)
   const [bookingInfo, setBookingInfo] = useState<{
+    bookingNumbers?: string[]
     products: Product[]
     startDate: Date | null
     endDate: Date | null
@@ -387,7 +388,7 @@ const BookingPage = () => {
 
       const payloads = await Promise.all(
         responses.map(async (response) => {
-          const data = await response.json().catch(() => ({} as { message?: string }))
+          const data = await response.json().catch(() => ({} as { message?: string; bookingNumber?: string }))
           return { ok: response.ok, data }
         })
       )
@@ -397,9 +398,14 @@ const BookingPage = () => {
         throw new Error(failed.data.message || 'Failed to create booking')
       }
 
+      const bookingNumbers = payloads
+        .map((payload) => (payload.data as { bookingNumber?: string }).bookingNumber)
+        .filter((value): value is string => Boolean(value))
+
       // Store booking info for popup
       const selectedProducts = products.filter((p) => validProductIds.includes(p.id))
       setBookingInfo({
+        bookingNumbers,
         products: selectedProducts,
         startDate: formData.startDate,
         endDate: formData.endDate,
@@ -503,6 +509,19 @@ const BookingPage = () => {
                       </h3>
                       
                       <div className="space-y-3">
+                        {bookingInfo.bookingNumbers && bookingInfo.bookingNumbers.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-semibold text-black">{t('bookingNumber')}: </span>
+                            {bookingInfo.bookingNumbers.map((num) => (
+                              <span
+                                key={num}
+                                className="font-mono font-bold text-[#08964c] bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded"
+                              >
+                                {num}
+                              </span>
+                            ))}
+                          </div>
+                        )}
                         <div>
                           <span className="font-semibold text-black">{t('equipment')}: </span>
                           <span className="text-black">
@@ -564,7 +583,7 @@ const BookingPage = () => {
                         {bookingInfo.totalPrice && (
                           <div>
                             <span className="font-semibold text-black">{t('totalPrice')}: </span>
-                            <span className="text-orange-600 font-bold text-[18px]">
+                            <span className="text-[#08964c] font-bold text-[18px]">
                               {formatCurrency(parseFloat(bookingInfo.totalPrice))}
                             </span>
                           </div>
@@ -592,7 +611,7 @@ const BookingPage = () => {
                       {t('cancellationInfo')}{' '}
                       <a 
                         href={`tel:+995577614151`}
-                        className="text-orange-600 font-semibold hover:text-orange-700 underline"
+                        className="text-[#08964c] font-semibold hover:text-[#067a3e] underline"
                       >
                         {t('cancellationPhone')}
                       </a>
@@ -988,9 +1007,9 @@ const BookingPage = () => {
                           newArray[index] = e.target.value
                           setFormData({ ...formData, firstName: newArray })
                         }}
-                        className={`w-full border rounded-lg px-4 py-3 text-[18px] focus:ring-1 focus:ring-red-500 text-black ${
+                        className={`w-full border rounded-lg px-4 py-3 text-[18px] text-black ${
                           errors[`firstName.${index}`] ? 'border-red-500' : 'border-gray-300'
-                        } focus:border-red-500 focus:outline-none focus:ring-1 focus:ring-red-500`}
+                        } focus:border-[#08964c] focus:outline-none focus:ring-1 focus:ring-[#08964c]`}
                       />
                       {errors[`firstName.${index}`] && (
                         <p className="text-red-500 text-[18px] mt-1">{errors[`firstName.${index}`]}</p>
@@ -1009,9 +1028,9 @@ const BookingPage = () => {
                           newArray[index] = e.target.value
                           setFormData({ ...formData, lastName: newArray })
                         }}
-                        className={`w-full border rounded-lg px-4 py-3 text-[18px] focus:ring-1 focus:ring-red-500 text-black ${
+                        className={`w-full border rounded-lg px-4 py-3 text-[18px] text-black ${
                           errors[`lastName.${index}`] ? 'border-red-500' : 'border-gray-300'
-                        } focus:border-red-500 focus:outline-none focus:ring-1 focus:ring-red-500`}
+                        } focus:border-[#08964c] focus:outline-none focus:ring-1 focus:ring-[#08964c]`}
                       />
                       {errors[`lastName.${index}`] && (
                         <p className="text-red-500 text-[18px] mt-1">{errors[`lastName.${index}`]}</p>
@@ -1033,7 +1052,7 @@ const BookingPage = () => {
                       }}
                       className={`w-full border rounded-lg px-4 py-3 text-[18px] text-black ${
                         errors[`email.${index}`] ? 'border-red-500' : 'border-gray-300'
-                      } focus:border-red-500 focus:outline-none focus:ring-1 focus:ring-red-500`}
+                      } focus:border-[#08964c] focus:outline-none focus:ring-1 focus:ring-[#08964c]`}
                     />
                     {errors[`email.${index}`] && (
                       <p className="text-red-500 text-[18px] mt-1">{errors[`email.${index}`]}</p>
@@ -1087,7 +1106,7 @@ const BookingPage = () => {
                       }}
                       className={`w-full border rounded-lg px-4 py-3 text-[18px] text-black ${
                         errors[`personalId.${index}`] ? 'border-red-500' : 'border-gray-300'
-                      } focus:border-red-500 focus:outline-none focus:ring-1 focus:ring-red-500`}
+                      } focus:border-[#08964c] focus:outline-none focus:ring-1 focus:ring-[#08964c]`}
                     />
                     {errors[`personalId.${index}`] && (
                       <p className="text-red-500 text-[18px] mt-1">{errors[`personalId.${index}`]}</p>
@@ -1099,12 +1118,12 @@ const BookingPage = () => {
             
             {/* Display calculated price */}
             {formData.totalPrice && (
-              <div className="bg-[#08964c] border border-orange-200 rounded-lg p-4">
+              <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-4">
                 <div className="text-[18px] text-black">
                   <span className="font-semibold">{t('totalPrice')}: </span>
-                  <span className="text-orange-600 font-bold">{formatCurrency(parseFloat(formData.totalPrice))}</span>
+                  <span className="text-[#08964c] font-bold">{formatCurrency(parseFloat(formData.totalPrice))}</span>
                   {formData.selectedProductIds.length > 0 && formData.startDate && formData.endDate && (
-                    <span className="text-gray-600 text-[16px] block mt-1">
+                    <span className="text-emerald-900 text-[16px] block mt-1">
                       {(() => {
                         const validProductIds = formData.selectedProductIds.filter(id => id && id !== '')
                         const selectedProducts = products.filter((p) => validProductIds.includes(p.id))

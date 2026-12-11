@@ -164,9 +164,11 @@ export async function POST(request: Request) {
 
     return NextResponse.json({
       id: lesson.id,
+      bookingNumber: lesson.bookingNumber,
       message: 'Lesson booking created successfully',
       lesson: {
         id: lesson.id,
+        bookingNumber: lesson.bookingNumber,
         customer: `${lesson.firstName} ${lesson.lastName}`,
         numberOfPeople: lesson.numberOfPeople,
         duration: lesson.duration,

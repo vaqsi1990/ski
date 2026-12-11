@@ -31,6 +31,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 
     return NextResponse.json({
       id: booking.id,
+      bookingNumber: booking.bookingNumber,
       customer: `${booking.firstName} ${booking.lastName}`,
       firstName: booking.firstName,
       lastName: booking.lastName,
@@ -132,7 +133,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         firstName: booking.firstName,
         lastName: booking.lastName,
         phoneNumber: booking.phoneNumber,
-        bookingId: booking.id,
+        bookingId: booking.bookingNumber || booking.id,
         status: booking.status,
         startDate: booking.startDate,
         endDate: booking.endDate,
@@ -146,6 +147,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
     return NextResponse.json({
       id: booking.id,
+      bookingNumber: booking.bookingNumber,
       customer: `${booking.firstName} ${booking.lastName}`,
       firstName: booking.firstName,
       lastName: booking.lastName,

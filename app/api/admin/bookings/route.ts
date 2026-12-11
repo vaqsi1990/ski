@@ -38,6 +38,7 @@ function formatBooking(booking: BookingWithProducts) {
     .join(', ')
   return {
     id: booking.id,
+    bookingNumber: booking.bookingNumber,
     type: 'booking',
     customer: `${booking.firstName} ${booking.lastName}`,
     firstName: booking.firstName,
@@ -69,6 +70,7 @@ function formatLesson(lesson: LessonWithTeacher) {
   const dateString = `${year}-${month}-${day}`
   return {
     id: lesson.id,
+    bookingNumber: lesson.bookingNumber,
     type: 'lesson',
     customer: `${lesson.firstName} ${lesson.lastName}`,
     teacherId: lesson.teacherId,
@@ -127,6 +129,12 @@ export async function GET(request: Request) {
     const limit = Number.isFinite(parsedLimit) && parsedLimit > 0 ? parsedLimit : undefined
     const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10) || 1)
 
+    const isStatusParam = Boolean(status && status !== 'all')
+    const isRentalOnlyStatus =
+      isStatusParam &&
+      Object.values(BookingStatus).includes(status as BookingStatus) &&
+      !Object.values(LessonStatus).includes(status as LessonStatus)
+
     const where: Prisma.BookingWhereInput = {}
     if (status && Object.values(BookingStatus).includes(status as BookingStatus)) {
       where.status = status as BookingStatus
@@ -143,6 +151,7 @@ export async function GET(request: Request) {
     if (searchTokens.length > 0) {
       where.AND = searchTokens.map((token) => ({
         OR: [
+          { bookingNumber: { contains: token, mode: 'insensitive' } },
           { firstName: { contains: token, mode: 'insensitive' } },
           { lastName: { contains: token, mode: 'insensitive' } },
           { email: { contains: token, mode: 'insensitive' } },
@@ -166,6 +175,7 @@ export async function GET(request: Request) {
     if (searchTokens.length > 0) {
       lessonWhere.AND = searchTokens.map((token) => ({
         OR: [
+          { bookingNumber: { contains: token, mode: 'insensitive' } },
           { firstName: { contains: token, mode: 'insensitive' } },
           { lastName: { contains: token, mode: 'insensitive' } },
           { email: { contains: token, mode: 'insensitive' } },
@@ -187,9 +197,9 @@ export async function GET(request: Request) {
 
       const [upcomingBookingsCount, upcomingLessonsCount, pastBookingsCount, pastLessonsCount] = await Promise.all([
         prisma.booking.count({ where: upcomingBookingWhere }),
-        prisma.lesson.count({ where: upcomingLessonWhere }),
+        isRentalOnlyStatus ? Promise.resolve(0) : prisma.lesson.count({ where: upcomingLessonWhere }),
         prisma.booking.count({ where: pastBookingWhere }),
-        prisma.lesson.count({ where: pastLessonWhere }),
+        isRentalOnlyStatus ? Promise.resolve(0) : prisma.lesson.count({ where: pastLessonWhere }),
       ])
 
       const upcomingTotal = upcomingBookingsCount + upcomingLessonsCount
@@ -227,7 +237,7 @@ export async function GET(request: Request) {
               include: { products: { include: { product: true } } },
             })
           : Promise.resolve([]),
-        fetchUpcoming
+        fetchUpcoming && !isRentalOnlyStatus
           ? prisma.lesson.findMany({
               where: upcomingLessonWhere,
               take: limit ? upcomingEnd : undefined,
@@ -243,7 +253,7 @@ export async function GET(request: Request) {
               include: { products: { include: { product: true } } },
             })
           : Promise.resolve([]),
-        fetchPast
+        fetchPast && !isRentalOnlyStatus
           ? prisma.lesson.findMany({
               where: pastLessonWhere,
               take: limit ? pastEnd : undefined,
@@ -282,7 +292,7 @@ export async function GET(request: Request) {
 
     const [totalBookings, totalLessons] = await Promise.all([
       prisma.booking.count({ where }),
-      prisma.lesson.count({ where: lessonWhere }),
+      isRentalOnlyStatus ? Promise.resolve(0) : prisma.lesson.count({ where: lessonWhere }),
     ])
 
     const total = totalBookings + totalLessons
@@ -326,12 +336,14 @@ export async function GET(request: Request) {
           },
         },
       }),
-      prisma.lesson.findMany({
-        where: lessonWhere,
-        take: takeCount,
-        orderBy: lessonOrderBy,
-        include: { teacher: true },
-      }),
+      isRentalOnlyStatus
+        ? Promise.resolve([])
+        : prisma.lesson.findMany({
+            where: lessonWhere,
+            take: takeCount,
+            orderBy: lessonOrderBy,
+            include: { teacher: true },
+          }),
     ])
 
     const allBookings = mergeAndSort<SortableBookingItem>(
@@ -430,7 +442,7 @@ export async function POST(request: Request) {
           firstName: booking.firstName,
           lastName: booking.lastName,
           phoneNumber: booking.phoneNumber,
-          bookingId: booking.id,
+          bookingId: booking.bookingNumber || booking.id,
           status: booking.status,
           startDate: booking.startDate,
           endDate: booking.endDate,
@@ -445,6 +457,7 @@ export async function POST(request: Request) {
     return NextResponse.json({
       emailSent,
       id: booking.id,
+      bookingNumber: booking.bookingNumber,
       customer: `${booking.firstName} ${booking.lastName}`,
       firstName: booking.firstName,
       lastName: booking.lastName,

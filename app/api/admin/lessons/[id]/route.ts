@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { LessonStatus } from '@/app/generated/prisma/enums'
 import { lessonRecipientsFromJson, sendLessonBookingEmail } from '@/lib/booking-email'
+import { formatUtcYmd, utcDayEnd, utcDayStart } from '@/lib/date-range'
+import { findLessonClashesForTeacher } from '@/lib/lesson-clashes'
 
 export const dynamic = 'force-dynamic'
 
@@ -19,6 +21,23 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       updateData.status = body.status as LessonStatus
     }
 
+    const existing = await prisma.lesson.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        bookingNumber: true,
+        status: true,
+        date: true,
+        startTime: true,
+        duration: true,
+        teacherId: true,
+      },
+    })
+
+    if (!existing) {
+      return NextResponse.json({ message: 'Lesson not found' }, { status: 404 })
+    }
+
     if (body.teacherId !== undefined) {
       if (body.teacherId === null || body.teacherId === '') {
         updateData.teacher = { disconnect: true }
@@ -27,17 +46,64 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         if (!teacher) {
           return NextResponse.json({ message: 'Invalid teacher' }, { status: 400 })
         }
+
+        const resultingStatus = updateData.status ?? existing.status
+        if (resultingStatus !== LessonStatus.CANCELLED && !body.forceAssign) {
+          const dateYmd = formatUtcYmd(existing.date)
+          const teacherLessons = await prisma.lesson.findMany({
+            where: {
+              teacherId: body.teacherId,
+              date: { gte: utcDayStart(dateYmd)!, lte: utcDayEnd(dateYmd)! },
+              status: { not: LessonStatus.CANCELLED },
+              id: { not: id },
+            },
+            select: {
+              id: true,
+              bookingNumber: true,
+              teacherId: true,
+              date: true,
+              startTime: true,
+              duration: true,
+              status: true,
+              firstName: true,
+              lastName: true,
+            },
+          })
+
+          const clashes = findLessonClashesForTeacher(
+            {
+              id: existing.id,
+              date: dateYmd,
+              startTime: existing.startTime,
+              duration: existing.duration,
+            },
+            body.teacherId,
+            teacherLessons.map((item) => ({
+              id: item.id,
+              bookingNumber: item.bookingNumber,
+              teacherId: item.teacherId,
+              date: formatUtcYmd(item.date),
+              startTime: item.startTime,
+              duration: item.duration,
+              status: item.status,
+              customer: `${item.firstName} ${item.lastName}`.trim(),
+            })),
+          )
+
+          if (clashes.length > 0) {
+            return NextResponse.json(
+              {
+                code: 'TEACHER_CLASH',
+                message: 'Instructor has a conflicting lesson at this time',
+                clashes,
+              },
+              { status: 409 },
+            )
+          }
+        }
+
         updateData.teacher = { connect: { id: body.teacherId } }
       }
-    }
-
-    const existing = await prisma.lesson.findUnique({
-      where: { id },
-      select: { status: true },
-    })
-
-    if (!existing) {
-      return NextResponse.json({ message: 'Lesson not found' }, { status: 404 })
     }
 
     const lesson = await prisma.lesson.update({
@@ -49,7 +115,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     if (existing.status !== LessonStatus.CONFIRMED && lesson.status === LessonStatus.CONFIRMED) {
       await sendLessonBookingEmail({
         locale: lesson.locale,
-        bookingId: lesson.id,
+        bookingId: lesson.bookingNumber || lesson.id,
         status: lesson.status,
         recipients: lessonRecipientsFromJson(lesson.participants, {
           firstName: lesson.firstName,
@@ -71,6 +137,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
     return NextResponse.json({
       id: lesson.id,
+      bookingNumber: lesson.bookingNumber,
       status: lesson.status,
       teacherId: lesson.teacherId,
       teacher: lesson.teacher ? { id: lesson.teacher.id, firstname: lesson.teacher.firstname, lastname: lesson.teacher.lastname } : null,
@@ -96,4 +163,3 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
     return NextResponse.json({ message: 'Failed to delete lesson' }, { status: 500 })
   }
 }
-

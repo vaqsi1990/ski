@@ -31,6 +31,7 @@ export async function GET() {
         .join(', ')
 
       return {
+        'Booking Number': booking.bookingNumber,
         'First Name': booking.firstName,
         'Last Name': booking.lastName,
         'Email': booking.email,
@@ -39,6 +40,7 @@ export async function GET() {
         'Equipment': equipmentList || '—',
         'Start Date': new Date(booking.startDate).toLocaleDateString(),
         'End Date': new Date(booking.endDate).toLocaleDateString(),
+        'Status': booking.status,
         'Total Price': booking.totalPrice,
       }
     })
@@ -51,6 +53,7 @@ export async function GET() {
       const teacherName = lesson.teacher ? `${lesson.teacher.firstname} ${lesson.teacher.lastname}` : ''
 
       return {
+        'Booking Number': lesson.bookingNumber,
         'First Name': lesson.firstName,
         'Last Name': lesson.lastName,
         'Email': lesson.email,
@@ -60,6 +63,7 @@ export async function GET() {
         'Equipment': equipment,
         'Start Date': new Date(lesson.date).toLocaleDateString(),
         'End Date': new Date(lesson.date).toLocaleDateString(),
+        'Status': lesson.status,
         'Total Price': lesson.totalPrice,
       }
     })

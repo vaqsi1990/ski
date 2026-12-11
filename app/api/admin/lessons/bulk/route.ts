@@ -1,0 +1,93 @@
+import { NextResponse } from 'next/server'
+import prisma from '@/lib/prisma'
+import { LessonStatus } from '@/app/generated/prisma/enums'
+import { lessonRecipientsFromJson, sendLessonBookingEmail } from '@/lib/booking-email'
+
+export const dynamic = 'force-dynamic'
+
+const MAX_BULK_IDS = 100
+
+export async function POST(request: Request) {
+  try {
+    const body = await request.json()
+    const action = body?.action as string | undefined
+    const status = body?.status as string | undefined
+    const rawIds = Array.isArray(body?.ids) ? (body.ids as unknown[]) : []
+
+    const ids = Array.from(
+      new Set(
+        rawIds.filter((id): id is string => typeof id === 'string' && id.trim() !== ''),
+      ),
+    ).slice(0, MAX_BULK_IDS)
+
+    if (ids.length === 0) {
+      return NextResponse.json({ message: 'No lessons selected' }, { status: 400 })
+    }
+
+    if (action === 'delete') {
+      const result = await prisma.lesson.deleteMany({
+        where: { id: { in: ids } },
+      })
+      return NextResponse.json({ deletedCount: result.count })
+    }
+
+    if (action === 'status') {
+      if (!status || !Object.values(LessonStatus).includes(status as LessonStatus)) {
+        return NextResponse.json({ message: 'Invalid lesson status' }, { status: 400 })
+      }
+
+      const targetStatus = status as LessonStatus
+      const lessonsToNotify =
+        targetStatus === LessonStatus.CONFIRMED
+          ? await prisma.lesson.findMany({
+              where: {
+                id: { in: ids },
+                status: { not: LessonStatus.CONFIRMED },
+              },
+              include: { teacher: true },
+            })
+          : []
+
+      const updated = await prisma.lesson.updateMany({
+        where: { id: { in: ids } },
+        data: { status: targetStatus },
+      })
+
+      if (lessonsToNotify.length > 0) {
+        await Promise.allSettled(
+          lessonsToNotify.map((lesson) =>
+            sendLessonBookingEmail({
+              locale: lesson.locale,
+              bookingId: lesson.bookingNumber || lesson.id,
+              status: LessonStatus.CONFIRMED,
+              recipients: lessonRecipientsFromJson(lesson.participants, {
+                firstName: lesson.firstName,
+                lastName: lesson.lastName,
+                email: lesson.email,
+                phoneNumber: lesson.phoneNumber,
+              }),
+              lessonType: lesson.lessonType,
+              level: lesson.level,
+              language: lesson.language,
+              date: lesson.date,
+              startTime: lesson.startTime,
+              duration: lesson.duration,
+              numberOfPeople: lesson.numberOfPeople,
+              totalPrice: lesson.totalPrice,
+              teacherName: lesson.teacher
+                ? `${lesson.teacher.firstname} ${lesson.teacher.lastname}`
+                : null,
+            }),
+          ),
+        )
+      }
+
+      return NextResponse.json({ updatedCount: updated.count })
+    }
+
+    return NextResponse.json({ message: 'Invalid bulk action' }, { status: 400 })
+  } catch (error) {
+    console.error('Failed to process bulk lesson action', error)
+    return NextResponse.json({ message: 'Failed to process bulk lesson action' }, { status: 500 })
+  }
+}

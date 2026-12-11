@@ -36,8 +36,11 @@ enum ProductSize {
 enum BookingStatus {
   PENDING
   CONFIRMED
-  CANCELLED
+  PICKED_UP
+  RETURNED
   COMPLETED
+  CANCELLED
+  NO_SHOW
 }
 
 enum LessonLevel {
@@ -79,23 +82,26 @@ model Product {
 }
 
 model Booking {
-  id            String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  firstName     String
-  lastName      String
-  phoneNumber   String
-  email         String
-  personalId    String
+  id             String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  bookingNumber  String        @unique @default(dbgenerated("('SKI' || regexp_replace(nextval('booking_number_seq')::text, '^([0-9])$', '0\\1'))"))
+  firstName      String
+  lastName       String
+  phoneNumber    String
+  email          String
+  personalId     String
   numberOfPeople String?      // Number of people for the booking
-  startDate     DateTime
-  endDate       DateTime
-  startTime     String?       // Start time in format "HH:MM" (10:00 to 15:00)
-  duration      Int?          // Duration in hours (1, 2, or 3)
-  status        BookingStatus @default(PENDING)
-  locale        String?
-  totalPrice    Float
-  products      BookingProduct[]
-  createdAt     DateTime      @default(now()) @db.Timestamp(6)
-  updatedAt     DateTime      @updatedAt
+  startDate      DateTime
+  endDate        DateTime
+  startTime      String?       // Start time in format "HH:MM" (10:00 to 15:00)
+  duration       Int?          // Duration in hours (1, 2, or 3)
+  status         BookingStatus @default(PENDING)
+  locale         String?
+  totalPrice     Float
+  products       BookingProduct[]
+  createdAt      DateTime      @default(now()) @db.Timestamp(6)
+  updatedAt      DateTime      @updatedAt
+
+  @@index([startDate, endDate, status])
 }
 
 model BookingProduct {
@@ -120,6 +126,7 @@ model Teacher {
 
 model Lesson {
   id            String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  bookingNumber String         @unique @default(dbgenerated("('LSN-' || regexp_replace(nextval('lesson_number_seq')::text, '^([0-9])$', '0\\1'))"))
   teacherId     String?        @db.Uuid
   teacher       Teacher?       @relation(fields: [teacherId], references: [id], onDelete: SetNull)
   numberOfPeople Int           // 1-4 people
@@ -140,6 +147,8 @@ model Lesson {
   totalPrice    Float          // Price based on numberOfPeople and duration
   createdAt     DateTime       @default(now()) @db.Timestamp(6)
   updatedAt     DateTime       @updatedAt
+
+  @@index([date, status])
 }
 
 model LessonPricing {

@@ -125,7 +125,7 @@
     "quickLinks": "სწრაფი ბმულები",
     "services": "სერვისები",
     "contact": "კონტაქტი",
-   "location": "Gudauri, Redco IV Block",
+    "location": "Gudauri, Redco IV Block",
     "phone": "+995 57761 41 51",
     "email": "Fanatic.ski@yahoo.com",
     "followUs": "გამოგვყევით:",
@@ -158,7 +158,24 @@
     "clearSelection": "მონიშვნის გასუფთავება",
     "dashboard": {
       "title": "ადმინისტრატორის პანელი",
-      "subtitle": "კეთილი იყოს თქვენი დაბრუნება! აი რა ხდება დღეს."
+      "subtitle": "კეთილი იყოს თქვენი დაბრუნება! აი რა ხდება დღეს.",
+      "todayPickups": "დღევანდელი გაცემები",
+      "todayReturns": "დღევანდელი დაბრუნებები",
+      "todayLessons": "დღევანდელი გაკვეთილები",
+      "todayRevenue": "დღევანდელი შემოსავალი",
+      "weekRevenue": "ბოლო 7 დღე",
+      "allTimeOverview": "სრული სტატისტიკა",
+      "markPickedUp": "გაცემულია",
+      "markReturned": "დაბრუნდა",
+      "confirm": "დადასტურება",
+      "overdue": "ვადაგადაცილებული",
+      "pickedUpDone": "გაცემულია",
+      "returnedDone": "დაბრუნებულია",
+      "noPickups": "დღეს გაცემები დაგეგმილი არ არის.",
+      "noReturns": "დღეს დაბრუნებები მოსალოდნელი არ არის.",
+      "noLessons": "დღეს გაკვეთილები დაგეგმილი არ არის.",
+      "unassigned": "ინსტრუქტორის გარეშე",
+      "tomorrowLabel": "ხვალ"
     },
     "stats": {
       "totalBookings": "სულ დაჯავშნები",
@@ -222,7 +239,7 @@
       "view": "ნახვა",
       "detailsTitle": "დაჯავშნის დეტალები",
       "createdAt": "შექმნილია",
-      "searchPlaceholder": "ძებნა: სახელი, ელფოსტა, ტელეფონი, პირადი №...",
+      "searchPlaceholder": "ძებნა: ჯავშნის №, სახელი, ელფოსტა, ტელეფონი, პირადი №...",
       "createSuccess": "დაჯავშნა წარმატებით შეიქმნა",
       "updateSuccess": "დაჯავშნა წარმატებით განახლდა",
       "delete": "წაშლა",
@@ -259,13 +276,17 @@
         "email": "ელ. ფოსტა",
         "status": "სტატუსი",
         "price": "ფასი",
-        "actions": "მოქმედებები"
+        "actions": "მოქმედებები",
+        "bookingNumber": "ჯავშნის №"
       },
       "status": {
         "pending": "დაუდასტურებელი",
         "confirmed": "დადასტურებული",
         "cancelled": "გაუქმებული",
-        "completed": "დასრულებული"
+        "completed": "დასრულებული",
+        "picked_up": "გაცემულია",
+        "returned": "დაბრუნებულია",
+        "no_show": "არ გამოცხადდა"
       },
       "form": {
         "firstName": "სახელი",
@@ -305,8 +326,10 @@
         "cancellationPhone": "+995 57761 41 51",
         "cancellationOr": "ამ ნომერზე ან დაგვირეკეთ",
         "emailSentNotice": "დადასტურების შემდეგ წერილი გამოგეგზავნებათ მითითებულ ელფოსტაზე.",
-        "payOnSite": "გადახდა ადგილზე"
-      }
+        "payOnSite": "გადახდა ადგილზე",
+        "bookingNumber": "ჯავშნის ნომერი"
+      },
+      "bookingNumber": "ჯავშნის №"
     },
     "equipment": {
       "title": "აღჭურვილობის მართვა",
@@ -466,7 +489,7 @@
       "subtitle": "გაკვეთილების დეტალური ნახვა და მართვა",
       "loading": "გაკვეთილები იტვირთება...",
       "empty": "გაკვეთილები ვერ მოიძებნა.",
-      "searchPlaceholder": "ძებნა: მომხმარებელი, ინსტრუქტორი, ტელეფონი, ელფოსტა, №...",
+      "searchPlaceholder": "ძებნა: ჯავშნის №, სახელი, ელფოსტა, ტელეფონი, ინსტრუქტორი...",
       "filter": "ფილტრი სტატუსით",
       "all": "ყველა",
       "dateFrom": "თარიღიდან",
@@ -499,7 +522,8 @@
         "details": "დეტალები",
         "price": "ფასი",
         "status": "სტატუსი",
-        "actions": "მოქმედებები"
+        "actions": "მოქმედებები",
+        "bookingNumber": "ჯავშნის №"
       },
       "status": {
         "pending": "დაუდასტურებელი",
@@ -524,7 +548,16 @@
       "person": "ადამიანი",
       "people": "ადამიანი",
       "hour": "საათი",
-      "hours": "საათი"
+      "hours": "საათი",
+      "clash": {
+        "badge": "დროის კვეთა",
+        "busyWith": "დაკავებულია {time}",
+        "modalTitle": "ინსტრუქტორის გრაფიკის კონფლიქტი",
+        "modalDescription": "{teacher}-ს ამ დროს უკვე აქვს სხვა გაკვეთილი:",
+        "assignAnyway": "მაინც დანიშვნა",
+        "cancel": "გაუქმება",
+        "warningBanner": "იკვეთება: {items}"
+      }
     },
     "prices": {
       "title": "ფასების სიის მართვა",
@@ -571,6 +604,33 @@
       "paymentReceived": "გადახდა მიღებულია",
       "minutesAgo": "{count} წუთის წინ",
       "hourAgo": "{count} საათის წინ"
+    },
+    "alerts": {
+      "newBookingTitle": "ახალი ჯავშანი შემოვიდა",
+      "newBookingDesc": "{customer} — {bookingNumber}",
+      "viewPending": "დაუდასტურებლების ნახვა",
+      "dismiss": "დახურვა",
+      "soundOn": "ხმოვანი სიგნალი: ჩართული",
+      "soundOff": "ხმოვანი სიგნალი: გამორთული",
+      "pendingBookings": "{count} დაუდასტურებელი ჯავშანი",
+      "pendingLessons": "{count} დაუდასტურებელი გაკვეთილი",
+      "overdueReturns": "{count} ვადაგადაცილებული დაბრუნება",
+      "unassignedLessons": "{count} უინსტრუქტორო გაკვეთილი",
+      "attentionNeeded": "ყურადღებას საჭიროებს"
+    },
+    "bulk": {
+      "confirm": "დადასტურება",
+      "markPickedUp": "გაცემულია",
+      "markReturned": "დაბრუნებულია",
+      "complete": "დასრულება",
+      "cancel": "გაუქმება",
+      "delete": "წაშლა",
+      "deleteConfirmBookings": "ნამდვილად გსურთ მონიშნული {count} ჯავშნის წაშლა?",
+      "deleteConfirmLessons": "ნამდვილად გსურთ მონიშნული {count} გაკვეთილის წაშლა?",
+      "updatedSuccess": "განახლდა {count} ჩანაწერი",
+      "deletedSuccess": "წაიშალა {count} ჩანაწერი",
+      "skippedLessons": " ({skipped} გაკვეთილი გამოტოვებულია — მხოლოდ გაქირავების სტატუსი)",
+      "processing": "მუშავდება..."
     }
   },
   "lessons": {
@@ -625,7 +685,8 @@
     "close": "დახურვა",
     "cancellationInfo": "ჯავშნის გაუქმების შემთხვევაში მოგვწერეთ",
     "cancellationPhone": "+995 57761 41 51",
-    "cancellationOr": "ამ ნომერზე ან დაგვირეკეთ"
+    "cancellationOr": "ამ ნომერზე ან დაგვირეკეთ",
+    "bookingNumber": "ჯავშნის ნომერი"
   },
   "about": {
     "title": "ჩვენს შესახებ",

@@ -7,6 +7,7 @@ import { BookingStatus, ProductSize, LessonStatus, LessonLevel, LessonLanguage, 
 import { ProductType } from '@/app/generated/prisma/enums'
 import { z } from 'zod'
 import type { AdminSortOption } from '@/lib/date-range'
+import type { LessonClashInfo } from '@/lib/lesson-clashes'
 
 // Types
 type AdminStats = {
@@ -16,25 +17,109 @@ type AdminStats = {
   totalProducts: number
   todayGuests?: number
   tomorrowGuests?: number
+  todayPickupsCount?: number
+  todayReturnsCount?: number
+  todayLessonsCount?: number
+  todayRevenue?: number
+  weekRevenue?: number
+}
+
+type AdminAlerts = {
+  pendingBookings: number
+  pendingLessons: number
+  overdueReturns: number
+  unassignedLessons: number
+}
+
+type TodayPickupItem = {
+  id: string
+  bookingNumber: string
+  customer: string
+  phoneNumber: string
+  equipment: string
+  startDate: string
+  endDate: string
+  startTime?: string | null
+  status: string
+  totalPrice: number
+}
+
+type TodayReturnItem = {
+  id: string
+  bookingNumber: string
+  customer: string
+  phoneNumber: string
+  equipment: string
+  startDate: string
+  endDate: string
+  status: string
+  totalPrice: number
+  isOverdue: boolean
+}
+
+type TodayLessonItem = {
+  id: string
+  bookingNumber: string
+  customer: string
+  phoneNumber: string
+  lessonType: string
+  level: string
+  language: string
+  numberOfPeople: number
+  duration: number
+  startTime: string
+  endTime: string
+  teacherId?: string | null
+  teacherName?: string | null
+  status: string
+  totalPrice: number
+  clashes?: LessonClashInfo[]
 }
 
 type AdminBooking = {
   id: string
+  bookingNumber?: string
+  type?: string
   customer: string
   email?: string
+  phoneNumber?: string
   equipment: string
   startDate: string
   endDate: string
+  totalPrice?: number
   status: string
 }
 
 type AdminOverview = {
   stats: AdminStats
+  alerts?: AdminAlerts
+  todayWork?: {
+    date: string
+    pickups: TodayPickupItem[]
+    returns: TodayReturnItem[]
+    lessons: TodayLessonItem[]
+  }
   bookings: AdminBooking[]
+}
+
+type AdminNotificationData = {
+  pendingBookings: number
+  pendingLessons: number
+  pendingTotal: number
+  overdueReturns: number
+  unassignedLessons: number
+  latestPending: {
+    id: string
+    bookingNumber: string
+    type: 'booking' | 'lesson'
+    customer: string
+    createdAt: string
+  } | null
 }
 
 type Booking = {
   id: string
+  bookingNumber?: string
   customer: string
   firstName: string
   lastName: string
@@ -91,6 +176,7 @@ type Teacher = {
 
 type Lesson = {
   id: string
+  bookingNumber?: string
   customer: string
   teacherId?: string | null
   teacher?: { id: string; firstname: string; lastname: string } | null
@@ -108,6 +194,8 @@ type Lesson = {
   language: string
   status: string
   totalPrice: number
+  clashes?: LessonClashInfo[]
+  busyTeachers?: Record<string, LessonClashInfo[]>
   createdAt: string
   updatedAt: string
 }
@@ -336,6 +424,7 @@ const AdminPage = () => {
     }
     bookings: Array<{
       id: string
+      bookingNumber?: string
       type: 'booking'
       customer: string
       firstName: string
@@ -352,6 +441,7 @@ const AdminPage = () => {
     }>
     lessons: Array<{
       id: string
+      bookingNumber?: string
       type: 'lesson'
       customer: string
       firstName: string
@@ -374,6 +464,41 @@ const AdminPage = () => {
     }>
   } | null>(null)
   const [guestsCalendarDayLoading, setGuestsCalendarDayLoading] = useState(false)
+
+  // Live notifications & sound alerts state
+  const [notifications, setNotifications] = useState<AdminNotificationData | null>(null)
+  const [newBookingBanner, setNewBookingBanner] = useState<{
+    bookingNumber: string
+    customer: string
+    type: 'booking' | 'lesson'
+  } | null>(null)
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true
+    const stored = window.localStorage.getItem('admin_alert_sound')
+    return stored === null ? true : stored === 'true'
+  })
+  const lastSeenPendingRef = useRef<{ id: string | null; count: number; initialized: boolean }>({
+    id: null,
+    count: 0,
+    initialized: false,
+  })
+  const soundEnabledRef = useRef(soundEnabled)
+  useEffect(() => {
+    soundEnabledRef.current = soundEnabled
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem('admin_alert_sound', String(soundEnabled))
+    }
+  }, [soundEnabled])
+
+  // Bulk actions & instructor clash modal state
+  const [bulkLoading, setBulkLoading] = useState(false)
+  const [selectedBookingTypes, setSelectedBookingTypes] = useState<Record<string, 'booking' | 'lesson'>>({})
+  const [teacherClashModal, setTeacherClashModal] = useState<{
+    lessonId: string
+    teacherId: string
+    teacherName: string
+    clashes: LessonClashInfo[]
+  } | null>(null)
 
   // Lesson Pricing state
   const [lessonPricing, setLessonPricing] = useState<Array<{ id: string; numberOfPeople: number; duration: number; price: number }>>([])
@@ -487,25 +612,26 @@ const AdminPage = () => {
   }, [editingBooking, bookingFormData.productId, bookingFormData.startDate, bookingFormData.endDate, availableProducts])
 
   // Fetch dashboard data
+  const fetchOverview = useCallback(async (silent = false) => {
+    try {
+      if (!silent) setDashboardLoading(true)
+      const response = await fetch('/api/admin/overview', { cache: 'no-store' })
+      if (!response.ok) throw new Error('Failed to load admin data')
+      const json = await response.json()
+      setDashboardData(json)
+    } catch (err) {
+      console.error(err)
+      if (!silent) showError(err instanceof Error ? err.message : 'Failed to load dashboard data')
+    } finally {
+      if (!silent) setDashboardLoading(false)
+    }
+  }, [showError])
+
   useEffect(() => {
     if (activeTab === 'dashboard') {
-      const fetchData = async () => {
-        try {
-          setDashboardLoading(true)
-          const response = await fetch('/api/admin/overview', { cache: 'no-store' })
-          if (!response.ok) throw new Error('Failed to load admin data')
-          const json = await response.json()
-          setDashboardData(json)
-        } catch (err) {
-          console.error(err)
-          showError(err instanceof Error ? err.message : 'Failed to load dashboard data')
-        } finally {
-          setDashboardLoading(false)
-        }
-      }
-      fetchData()
+      fetchOverview()
     }
-  }, [activeTab, showError])
+  }, [activeTab, fetchOverview])
 
   // Fetch available products for booking form
   useEffect(() => {
@@ -746,6 +872,7 @@ const AdminPage = () => {
           summary: json.summary,
           bookings: (json.bookings || []).map((b: any) => ({
             id: b.id,
+            bookingNumber: b.bookingNumber,
             type: 'booking' as const,
             customer: b.customer,
             firstName: b.firstName,
@@ -762,6 +889,7 @@ const AdminPage = () => {
           })),
           lessons: (json.lessons || []).map((l: any) => ({
             id: l.id,
+            bookingNumber: l.bookingNumber,
             type: 'lesson' as const,
             customer: l.customer,
             firstName: l.firstName,
@@ -854,6 +982,97 @@ const AdminPage = () => {
     }
   }
 
+  const playNotificationChime = useCallback(() => {
+    try {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+      if (!AudioCtx) return
+      const ctx = new AudioCtx()
+      const playTone = (freq: number, startOffset: number, duration: number) => {
+        const osc = ctx.createOscillator()
+        const gain = ctx.createGain()
+        osc.type = 'sine'
+        osc.frequency.setValueAtTime(freq, ctx.currentTime + startOffset)
+        gain.gain.setValueAtTime(0.001, ctx.currentTime + startOffset)
+        gain.gain.exponentialRampToValueAtTime(0.12, ctx.currentTime + startOffset + 0.02)
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + startOffset + duration)
+        osc.connect(gain)
+        gain.connect(ctx.destination)
+        osc.start(ctx.currentTime + startOffset)
+        osc.stop(ctx.currentTime + startOffset + duration)
+      }
+      playTone(587.33, 0, 0.16)
+      playTone(880, 0.14, 0.24)
+      setTimeout(() => {
+        ctx.close().catch(() => {})
+      }, 600)
+    } catch {
+      // Autoplay or audio context may be blocked by browser policy
+    }
+  }, [])
+
+  const fetchNotifications = useCallback(
+    async (isPoll = false) => {
+      try {
+        const response = await fetch('/api/admin/notifications', { cache: 'no-store' })
+        if (!response.ok) return
+        const data = (await response.json()) as AdminNotificationData
+        setNotifications(data)
+
+        const latestId = data.latestPending?.id ?? null
+        const prev = lastSeenPendingRef.current
+        if (isPoll && prev.initialized) {
+          const hasNewLatest = Boolean(latestId && latestId !== prev.id)
+          const hasMorePending = data.pendingTotal > prev.count
+          if ((hasNewLatest || hasMorePending) && data.latestPending) {
+            setNewBookingBanner({
+              bookingNumber: data.latestPending.bookingNumber,
+              customer: data.latestPending.customer,
+              type: data.latestPending.type,
+            })
+            if (soundEnabledRef.current) {
+              playNotificationChime()
+            }
+            if (activeTab === 'dashboard') {
+              fetchOverview(true)
+            } else if (activeTab === 'bookings') {
+              fetchBookings()
+            } else if (activeTab === 'lessons') {
+              fetchLessons()
+            }
+          }
+        }
+        lastSeenPendingRef.current = {
+          id: latestId,
+          count: data.pendingTotal,
+          initialized: true,
+        }
+      } catch (err) {
+        console.error('Failed to poll notifications', err)
+      }
+    },
+    [activeTab, fetchBookings, fetchLessons, fetchOverview, playNotificationChime],
+  )
+
+  useEffect(() => {
+    fetchNotifications(false)
+    const timer = setInterval(() => {
+      fetchNotifications(true)
+    }, 30000)
+    return () => clearInterval(timer)
+  }, [fetchNotifications])
+
+  // Clear selection when filter/page changes
+  useEffect(() => {
+    setSelectedBookingIds(new Set())
+    setSelectedBookingTypes({})
+  }, [bookingsFilter, bookingsDateFrom, bookingsDateTo, bookingsSearch, bookingsSort, bookingsPage])
+
+  useEffect(() => {
+    setSelectedLessonIds(new Set())
+  }, [lessonsFilter, lessonsDateFrom, lessonsDateTo, lessonsSearch, lessonsSort, lessonsPage])
+
   // Booking handlers
   const handleBookingStatusChange = async (id: string, newStatus: string, type?: string) => {
     try {
@@ -864,17 +1083,13 @@ const AdminPage = () => {
         body: JSON.stringify({ status: newStatus }),
       })
       if (!response.ok) throw new Error('Failed to update booking')
-      fetchBookings()
-      if (activeTab === 'dashboard') {
-        const overviewResponse = await fetch('/api/admin/overview', { cache: 'no-store' })
-        if (overviewResponse.ok) {
-          const json = await overviewResponse.json()
-          setDashboardData(json)
-        }
-      }
+      showSuccess(t('bookings.updateSuccess'))
+      if (activeTab === 'bookings') fetchBookings()
+      if (activeTab === 'dashboard') fetchOverview(true)
+      fetchNotifications(false)
     } catch (err) {
       console.error(err)
-      alert('Failed to update booking status')
+      showError(err instanceof Error ? err.message : 'Failed to update booking status')
     }
   }
 
@@ -884,18 +1099,64 @@ const AdminPage = () => {
       const endpoint = type === 'lesson' ? `/api/admin/lessons/${id}` : `/api/admin/bookings/${id}`
       const response = await fetch(endpoint, { method: 'DELETE' })
       if (!response.ok) throw new Error('Failed to delete booking')
-      fetchBookings()
-      // Refresh dashboard data if on dashboard tab
-      if (activeTab === 'dashboard') {
-        const dashboardResponse = await fetch('/api/admin/overview', { cache: 'no-store' })
-        if (dashboardResponse.ok) {
-          const json = await dashboardResponse.json()
-          setDashboardData(json)
-        }
-      }
+      setSelectedBookingIds((prev) => {
+        const next = new Set(prev)
+        next.delete(id)
+        return next
+      })
+      if (activeTab === 'bookings') fetchBookings()
+      if (activeTab === 'dashboard') fetchOverview(true)
+      fetchNotifications(false)
     } catch (err) {
       console.error(err)
-      alert('Failed to delete booking')
+      showError(err instanceof Error ? err.message : 'Failed to delete booking')
+    }
+  }
+
+  const handleBulkBookingsAction = async (action: 'status' | 'delete', status?: string) => {
+    if (selectedBookingIds.size === 0 || bulkLoading) return
+    if (
+      action === 'delete' &&
+      !confirm(t('bulk.deleteConfirmBookings', { count: selectedBookingIds.size }))
+    ) {
+      return
+    }
+    setBulkLoading(true)
+    try {
+      const items = Array.from(selectedBookingIds).map((id) => ({
+        id,
+        type:
+          selectedBookingTypes[id] ||
+          (bookings.find((b) => b.id === id)?.type === 'lesson' ? 'lesson' : 'booking'),
+      }))
+      const response = await fetch('/api/admin/bookings/bulk', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, status, items }),
+      })
+      const json = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(json.message || 'Bulk action failed')
+
+      setSelectedBookingIds(new Set())
+      setSelectedBookingTypes({})
+      if (action === 'delete') {
+        showSuccess(t('bulk.deletedSuccess', { count: json.deletedCount ?? items.length }))
+      } else {
+        const baseMsg = t('bulk.updatedSuccess', { count: json.updatedCount ?? 0 })
+        const skippedMsg =
+          json.skippedCount && json.skippedCount > 0
+            ? t('bulk.skippedLessons', { skipped: json.skippedCount })
+            : ''
+        showSuccess(`${baseMsg}${skippedMsg}`)
+      }
+      fetchBookings()
+      if (activeTab === 'dashboard') fetchOverview(true)
+      fetchNotifications(false)
+    } catch (err) {
+      console.error(err)
+      showError(err instanceof Error ? err.message : 'Bulk action failed')
+    } finally {
+      setBulkLoading(false)
     }
   }
 
@@ -908,7 +1169,10 @@ const AdminPage = () => {
         body: JSON.stringify({ status: newStatus }),
       })
       if (!response.ok) throw new Error('Failed to update lesson')
+      showSuccess(t('bookings.updateSuccess'))
       fetchLessons()
+      if (activeTab === 'dashboard') fetchOverview(true)
+      fetchNotifications(false)
     } catch (err) {
       console.error(err)
       showError(err instanceof Error ? err.message : 'Failed to update lesson status')
@@ -920,11 +1184,54 @@ const AdminPage = () => {
     try {
       const response = await fetch(`/api/admin/lessons/${id}`, { method: 'DELETE' })
       if (!response.ok) throw new Error('Failed to delete lesson')
+      setSelectedLessonIds((prev) => {
+        const next = new Set(prev)
+        next.delete(id)
+        return next
+      })
       fetchLessons()
+      if (activeTab === 'dashboard') fetchOverview(true)
+      fetchNotifications(false)
       showSuccess(t('lessons.deleteSuccess') || 'Lesson deleted successfully')
     } catch (err) {
       console.error(err)
       showError(err instanceof Error ? err.message : 'Failed to delete lesson')
+    }
+  }
+
+  const handleBulkLessonsAction = async (action: 'status' | 'delete', status?: string) => {
+    if (selectedLessonIds.size === 0 || bulkLoading) return
+    if (
+      action === 'delete' &&
+      !confirm(t('bulk.deleteConfirmLessons', { count: selectedLessonIds.size }))
+    ) {
+      return
+    }
+    setBulkLoading(true)
+    try {
+      const ids = Array.from(selectedLessonIds)
+      const response = await fetch('/api/admin/lessons/bulk', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, status, ids }),
+      })
+      const json = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(json.message || 'Bulk action failed')
+
+      setSelectedLessonIds(new Set())
+      if (action === 'delete') {
+        showSuccess(t('bulk.deletedSuccess', { count: json.deletedCount ?? ids.length }))
+      } else {
+        showSuccess(t('bulk.updatedSuccess', { count: json.updatedCount ?? ids.length }))
+      }
+      fetchLessons()
+      if (activeTab === 'dashboard') fetchOverview(true)
+      fetchNotifications(false)
+    } catch (err) {
+      console.error(err)
+      showError(err instanceof Error ? err.message : 'Bulk action failed')
+    } finally {
+      setBulkLoading(false)
     }
   }
 
@@ -1057,12 +1364,9 @@ const AdminPage = () => {
       resetBookingForm()
       fetchBookings()
       if (activeTab === 'dashboard') {
-        const overviewResponse = await fetch('/api/admin/overview', { cache: 'no-store' })
-        if (overviewResponse.ok) {
-          const json = await overviewResponse.json()
-          setDashboardData(json)
-        }
+        fetchOverview(true)
       }
+      fetchNotifications(false)
     } catch (err) {
       if (err instanceof z.ZodError) {
         const errors: Record<string, string> = {}
@@ -1285,19 +1589,36 @@ const AdminPage = () => {
     }
   }
 
-  const handleLessonTeacherChange = async (lessonId: string, teacherId: string | null) => {
+  const handleLessonTeacherChange = async (
+    lessonId: string,
+    teacherId: string | null,
+    forceAssign = false,
+  ) => {
     try {
       const response = await fetch(`/api/admin/lessons/${lessonId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ teacherId: teacherId || null }),
+        body: JSON.stringify({ teacherId: teacherId || null, forceAssign }),
       })
-      if (!response.ok) {
-        const err = await response.json()
-        throw new Error(err.message || 'Failed to update instructor')
+      const json = await response.json().catch(() => ({}))
+      if (response.status === 409 && json.code === 'TEACHER_CLASH' && teacherId) {
+        const teacherObj = teachers.find((item) => item.id === teacherId)
+        setTeacherClashModal({
+          lessonId,
+          teacherId,
+          teacherName: teacherObj ? `${teacherObj.firstname} ${teacherObj.lastname}` : '',
+          clashes: Array.isArray(json.clashes) ? json.clashes : [],
+        })
+        return
       }
+      if (!response.ok) {
+        throw new Error(json.message || 'Failed to update instructor')
+      }
+      setTeacherClashModal(null)
       showSuccess(t('lessons.instructorUpdated') || 'Instructor updated')
       fetchLessons()
+      if (activeTab === 'dashboard') fetchOverview(true)
+      fetchNotifications(false)
     } catch (err) {
       showError(err instanceof Error ? err.message : 'Failed to update instructor')
     }
@@ -1360,7 +1681,11 @@ const AdminPage = () => {
 
   const statusBadgeClass = (status: string) => {
     if (status === 'CONFIRMED') return 'bg-[#08964c] text-white'
+    if (status === 'PICKED_UP') return 'bg-sky-600 text-white'
+    if (status === 'RETURNED') return 'bg-teal-600 text-white'
+    if (status === 'COMPLETED') return 'bg-emerald-100 text-emerald-900'
     if (status === 'PENDING') return 'bg-amber-500 text-white'
+    if (status === 'NO_SHOW') return 'bg-slate-200 text-slate-800'
     if (status === 'CANCELLED') return 'bg-red-100 text-red-800'
     return 'bg-gray-100 text-gray-800'
   }
@@ -1378,7 +1703,7 @@ const AdminPage = () => {
   ]
 
   const renderDashboard = () => {
-    const stats = [
+    const allTimeStats = [
       { labelKey: 'stats.totalBookings', value: dashboardData?.stats.totalBookings ?? 0 },
       { labelKey: 'stats.activeRentals', value: dashboardData?.stats.activeRentals ?? 0 },
       {
@@ -1391,67 +1716,441 @@ const AdminPage = () => {
       { labelKey: 'stats.equipment', value: dashboardData?.stats.totalProducts ?? 0 },
     ]
 
+    const alerts = dashboardData?.alerts ?? {
+      pendingBookings: notifications?.pendingBookings ?? 0,
+      pendingLessons: notifications?.pendingLessons ?? 0,
+      overdueReturns: notifications?.overdueReturns ?? 0,
+      unassignedLessons: notifications?.unassignedLessons ?? 0,
+    }
+    const hasAlerts =
+      alerts.pendingBookings > 0 ||
+      alerts.pendingLessons > 0 ||
+      alerts.overdueReturns > 0 ||
+      alerts.unassignedLessons > 0
+
+    const pickups = dashboardData?.todayWork?.pickups ?? []
+    const returns = dashboardData?.todayWork?.returns ?? []
+    const todayLessons = dashboardData?.todayWork?.lessons ?? []
     const recentBookings = dashboardData?.bookings ?? []
 
     return (
       <>
         <div className="mb-6 md:mb-8">
-          <h1 className="text-xl md:text-2xl lg:text-3xl font-bold text-gray-900 mb-2">{t('dashboard.title')}</h1>
+          <h1 className="text-xl md:text-2xl lg:text-3xl font-bold text-gray-900 mb-1">{t('dashboard.title')}</h1>
           <p className="text-sm md:text-base text-gray-600">{t('dashboard.subtitle')}</p>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 md:gap-6 mb-6 md:mb-8">
-          {stats.map((stat, index) => (
-            <div
-              key={index}
-              className="bg-white rounded-xl shadow-sm p-6 border border-gray-100 hover:shadow-md transition-shadow"
-            >
-              <div className="flex items-center justify-between mb-4">
-                <div className="text-[16px] text-black">{t(stat.labelKey)}</div>
-                {dashboardLoading && <div className="h-2 w-12 bg-gray-100 rounded animate-pulse" />}
-              </div>
-              <div className="text-[16px] font-bold text-black mb-1">
-                {dashboardLoading ? '—' : String(stat.value)}
-              </div>
-            </div>
-          ))}
-        </div>
+        {/* Attention Needed Strip */}
+        {hasAlerts && (
+          <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 md:p-4 mb-6 flex flex-wrap items-center gap-2 md:gap-3">
+            <span className="text-xs md:text-sm font-semibold text-amber-900 mr-1">
+              {t('alerts.attentionNeeded')}:
+            </span>
+            {alerts.pendingBookings > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setBookingsFilter('PENDING')
+                  setBookingsPage(1)
+                  setActiveTab('bookings')
+                }}
+                className="px-3 py-1 rounded-full text-xs font-semibold bg-amber-500 text-white hover:bg-amber-600 transition-colors"
+              >
+                {t('alerts.pendingBookings', { count: alerts.pendingBookings })}
+              </button>
+            )}
+            {alerts.pendingLessons > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setLessonsFilter('PENDING')
+                  setLessonsPage(1)
+                  setActiveTab('lessons')
+                }}
+                className="px-3 py-1 rounded-full text-xs font-semibold bg-amber-500 text-white hover:bg-amber-600 transition-colors"
+              >
+                {t('alerts.pendingLessons', { count: alerts.pendingLessons })}
+              </button>
+            )}
+            {alerts.overdueReturns > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setBookingsFilter('PICKED_UP')
+                  setBookingsPage(1)
+                  setActiveTab('bookings')
+                }}
+                className="px-3 py-1 rounded-full text-xs font-semibold bg-red-600 text-white hover:bg-red-700 transition-colors"
+              >
+                {t('alerts.overdueReturns', { count: alerts.overdueReturns })}
+              </button>
+            )}
+            {alerts.unassignedLessons > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setLessonsFilter('all')
+                  setLessonsPage(1)
+                  setActiveTab('lessons')
+                }}
+                className="px-3 py-1 rounded-full text-xs font-semibold bg-white border border-amber-400 text-amber-900 hover:bg-amber-100 transition-colors"
+              >
+                {t('alerts.unassignedLessons', { count: alerts.unassignedLessons })}
+              </button>
+            )}
+          </div>
+        )}
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 md:gap-6 mb-6 md:mb-8">
-          <div className="bg-white rounded-xl shadow-sm p-6 border border-gray-100 hover:shadow-md transition-shadow">
-            <div className="text-[16px] text-black mb-1">{t('stats.todayGuests')}</div>
-            <div className="text-[16px] font-bold text-black">
+        {/* Today's Primary KPI Cards */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 md:gap-6 mb-6">
+          <div className="bg-white rounded-xl shadow-sm p-5 border border-gray-100 hover:shadow-md transition-shadow">
+            <div className="text-sm text-gray-600 mb-2">{t('stats.todayGuests')}</div>
+            <div className="text-2xl font-bold text-black">
               {dashboardLoading ? '—' : (dashboardData?.stats.todayGuests ?? 0)}
             </div>
+            <div className="text-xs text-gray-500 mt-1">
+              {t('dashboard.tomorrowLabel')}:{' '}
+              <span className="font-semibold text-black">
+                {dashboardLoading ? '—' : (dashboardData?.stats.tomorrowGuests ?? 0)}
+              </span>
+            </div>
           </div>
-          <div className="bg-white rounded-xl shadow-sm p-6 border border-gray-100 hover:shadow-md transition-shadow">
-            <div className="text-[16px] text-black mb-1">{t('stats.tomorrowGuests')}</div>
-            <div className="text-[16px] font-bold text-black">
-              {dashboardLoading ? '—' : (dashboardData?.stats.tomorrowGuests ?? 0)}
+
+          <div className="bg-white rounded-xl shadow-sm p-5 border border-gray-100 hover:shadow-md transition-shadow">
+            <div className="text-sm text-gray-600 mb-2">{t('dashboard.todayPickups')}</div>
+            <div className="text-2xl font-bold text-[#08964c]">
+              {dashboardLoading ? '—' : (dashboardData?.stats.todayPickupsCount ?? 0)}
+            </div>
+            <div className="text-xs text-gray-500 mt-1">
+              {t('dashboard.todayLessons')}:{' '}
+              <span className="font-semibold text-black">
+                {dashboardLoading ? '—' : (dashboardData?.stats.todayLessonsCount ?? 0)}
+              </span>
+            </div>
+          </div>
+
+          <div className="bg-white rounded-xl shadow-sm p-5 border border-gray-100 hover:shadow-md transition-shadow">
+            <div className="text-sm text-gray-600 mb-2">{t('dashboard.todayReturns')}</div>
+            <div className="flex items-center gap-2">
+              <span className="text-2xl font-bold text-black">
+                {dashboardLoading ? '—' : (dashboardData?.stats.todayReturnsCount ?? 0)}
+              </span>
+              {!dashboardLoading && alerts.overdueReturns > 0 && (
+                <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-red-100 text-red-700">
+                  {alerts.overdueReturns} {t('dashboard.overdue')}
+                </span>
+              )}
+            </div>
+            <div className="text-xs text-gray-500 mt-1">
+              {t('stats.activeRentals')}:{' '}
+              <span className="font-semibold text-black">
+                {dashboardLoading ? '—' : (dashboardData?.stats.activeRentals ?? 0)}
+              </span>
+            </div>
+          </div>
+
+          <div className="bg-white rounded-xl shadow-sm p-5 border border-gray-100 hover:shadow-md transition-shadow">
+            <div className="text-sm text-gray-600 mb-2">{t('dashboard.todayRevenue')}</div>
+            <div className="text-2xl font-bold text-[#08964c]">
+              {dashboardLoading ? '—' : formatCurrency(dashboardData?.stats.todayRevenue ?? 0)}
+            </div>
+            <div className="text-xs text-gray-500 mt-1">
+              {t('dashboard.weekRevenue')}:{' '}
+              <span className="font-semibold text-black">
+                {dashboardLoading ? '—' : formatCurrency(dashboardData?.stats.weekRevenue ?? 0)}
+              </span>
             </div>
           </div>
         </div>
 
+        {/* Today's Operational Queues */}
+        <div className="grid grid-cols-1 xl:grid-cols-3 gap-4 md:gap-6 mb-6">
+          {/* Today's Pickups */}
+          <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 md:p-5 flex flex-col">
+            <div className="flex items-center justify-between mb-3 pb-2 border-b border-gray-100">
+              <h2 className="text-sm md:text-base font-bold text-black">{t('dashboard.todayPickups')}</h2>
+              <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-[#08964c]">
+                {pickups.length}
+              </span>
+            </div>
+            {dashboardLoading ? (
+              <div className="text-sm text-gray-500 py-4">{t('bookings.loading')}</div>
+            ) : pickups.length === 0 ? (
+              <div className="text-sm text-gray-500 py-4">{t('dashboard.noPickups')}</div>
+            ) : (
+              <div className="space-y-3 max-h-96 overflow-y-auto pr-1">
+                {pickups.map((item) => (
+                  <div key={item.id} className="border border-gray-200 rounded-lg p-3 bg-gray-50/60">
+                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                      <span className="inline-block font-mono text-xs font-semibold px-2 py-0.5 rounded bg-emerald-50 text-[#08964c] border border-emerald-200">
+                        {item.bookingNumber}
+                      </span>
+                      <span className={`inline-block px-2 py-0.5 rounded-full text-xs font-medium ${statusBadgeClass(item.status)}`}>
+                        {t(`bookings.status.${item.status.toLowerCase()}`)}
+                      </span>
+                    </div>
+                    <div className="font-semibold text-sm text-black">{item.customer}</div>
+                    {item.phoneNumber && (
+                      <a href={`tel:${item.phoneNumber}`} className="text-xs text-[#08964c] hover:underline block mt-0.5">
+                        {item.phoneNumber}
+                      </a>
+                    )}
+                    <div className="text-xs text-gray-600 mt-1 line-clamp-2">{item.equipment}</div>
+                    <div className="flex items-center justify-between gap-2 mt-2.5 pt-2 border-t border-gray-200">
+                      <span className="text-xs font-bold text-black">{formatCurrency(item.totalPrice)}</span>
+                      {item.status === 'PENDING' && (
+                        <button
+                          type="button"
+                          onClick={() => handleBookingStatusChange(item.id, 'CONFIRMED', 'booking')}
+                          className="px-2.5 py-1 rounded-md text-xs font-semibold bg-[#08964c] text-white hover:bg-[#067a3e] transition-colors"
+                        >
+                          {t('dashboard.confirm')}
+                        </button>
+                      )}
+                      {item.status === 'CONFIRMED' && (
+                        <button
+                          type="button"
+                          onClick={() => handleBookingStatusChange(item.id, 'PICKED_UP', 'booking')}
+                          className="px-2.5 py-1 rounded-md text-xs font-semibold bg-sky-600 text-white hover:bg-sky-700 transition-colors"
+                        >
+                          {t('dashboard.markPickedUp')}
+                        </button>
+                      )}
+                      {item.status === 'PICKED_UP' && (
+                        <span className="text-xs font-medium text-sky-700">✓ {t('dashboard.pickedUpDone')}</span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Today's Returns */}
+          <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 md:p-5 flex flex-col">
+            <div className="flex items-center justify-between mb-3 pb-2 border-b border-gray-100">
+              <h2 className="text-sm md:text-base font-bold text-black">{t('dashboard.todayReturns')}</h2>
+              <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-[#08964c]">
+                {returns.length}
+              </span>
+            </div>
+            {dashboardLoading ? (
+              <div className="text-sm text-gray-500 py-4">{t('bookings.loading')}</div>
+            ) : returns.length === 0 ? (
+              <div className="text-sm text-gray-500 py-4">{t('dashboard.noReturns')}</div>
+            ) : (
+              <div className="space-y-3 max-h-96 overflow-y-auto pr-1">
+                {returns.map((item) => (
+                  <div
+                    key={item.id}
+                    className={`border rounded-lg p-3 ${
+                      item.isOverdue ? 'border-red-300 bg-red-50/50' : 'border-gray-200 bg-gray-50/60'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                      <div className="flex items-center gap-1.5">
+                        <span className="inline-block font-mono text-xs font-semibold px-2 py-0.5 rounded bg-emerald-50 text-[#08964c] border border-emerald-200">
+                          {item.bookingNumber}
+                        </span>
+                        {item.isOverdue && (
+                          <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-red-600 text-white">
+                            {t('dashboard.overdue')}
+                          </span>
+                        )}
+                      </div>
+                      <span className={`inline-block px-2 py-0.5 rounded-full text-xs font-medium ${statusBadgeClass(item.status)}`}>
+                        {t(`bookings.status.${item.status.toLowerCase()}`)}
+                      </span>
+                    </div>
+                    <div className="font-semibold text-sm text-black">{item.customer}</div>
+                    {item.phoneNumber && (
+                      <a href={`tel:${item.phoneNumber}`} className="text-xs text-[#08964c] hover:underline block mt-0.5">
+                        {item.phoneNumber}
+                      </a>
+                    )}
+                    <div className="text-xs text-gray-600 mt-1 line-clamp-2">{item.equipment}</div>
+                    <div className="flex items-center justify-between gap-2 mt-2.5 pt-2 border-t border-gray-200">
+                      <span className="text-xs text-gray-500">{formatDate(item.endDate)}</span>
+                      {(item.status === 'PICKED_UP' || item.status === 'CONFIRMED') && (
+                        <button
+                          type="button"
+                          onClick={() => handleBookingStatusChange(item.id, 'RETURNED', 'booking')}
+                          className="px-2.5 py-1 rounded-md text-xs font-semibold bg-[#08964c] text-white hover:bg-[#067a3e] transition-colors"
+                        >
+                          {t('dashboard.markReturned')}
+                        </button>
+                      )}
+                      {item.status === 'RETURNED' && (
+                        <span className="text-xs font-medium text-[#08964c]">✓ {t('dashboard.returnedDone')}</span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Today's Lessons */}
+          <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 md:p-5 flex flex-col">
+            <div className="flex items-center justify-between mb-3 pb-2 border-b border-gray-100">
+              <h2 className="text-sm md:text-base font-bold text-black">{t('dashboard.todayLessons')}</h2>
+              <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-[#08964c]">
+                {todayLessons.length}
+              </span>
+            </div>
+            {dashboardLoading ? (
+              <div className="text-sm text-gray-500 py-4">{t('lessons.loading')}</div>
+            ) : todayLessons.length === 0 ? (
+              <div className="text-sm text-gray-500 py-4">{t('dashboard.noLessons')}</div>
+            ) : (
+              <div className="space-y-3 max-h-96 overflow-y-auto pr-1">
+                {todayLessons.map((item) => (
+                  <div
+                    key={item.id}
+                    className={`border rounded-lg p-3 ${
+                      item.clashes && item.clashes.length > 0
+                        ? 'border-red-300 bg-red-50/50'
+                        : 'border-gray-200 bg-gray-50/60'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                      <div className="flex items-center gap-1.5">
+                        <span className="inline-block font-mono text-xs font-semibold px-2 py-0.5 rounded bg-emerald-50 text-[#08964c] border border-emerald-200">
+                          {item.bookingNumber}
+                        </span>
+                        <span className="text-xs font-semibold text-gray-800">
+                          {item.startTime}–{item.endTime}
+                        </span>
+                      </div>
+                      <span className={`inline-block px-2 py-0.5 rounded-full text-xs font-medium ${statusBadgeClass(item.status)}`}>
+                        {t(`lessons.status.${item.status.toLowerCase()}`)}
+                      </span>
+                    </div>
+                    <div className="font-semibold text-sm text-black">{item.customer}</div>
+                    <div className="text-xs text-gray-600 mt-0.5">
+                      {item.lessonType === 'SKI' ? t('lessons.type.ski') : t('lessons.type.snowboard')} ·{' '}
+                      {item.numberOfPeople} {item.numberOfPeople === 1 ? t('lessons.person') : t('lessons.people')}
+                    </div>
+                    <div className="flex items-center flex-wrap gap-1.5 mt-2 pt-2 border-t border-gray-200">
+                      {item.teacherName ? (
+                        <span className="text-xs font-medium text-gray-800">{item.teacherName}</span>
+                      ) : (
+                        <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-800">
+                          {t('dashboard.unassigned')}
+                        </span>
+                      )}
+                      {item.clashes && item.clashes.length > 0 && (
+                        <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-red-100 text-red-700 border border-red-200">
+                          ⚠ {t('lessons.clash.badge')}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Compact All-Time Totals */}
+        <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 mb-6">
+          <div className="text-xs font-semibold uppercase tracking-wider text-gray-500 mb-3">
+            {t('dashboard.allTimeOverview')}
+          </div>
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            {allTimeStats.map((stat, index) => (
+              <div key={index} className="border-l-2 border-[#08964c] pl-3">
+                <div className="text-xs text-gray-500">{t(stat.labelKey)}</div>
+                <div className="text-base md:text-lg font-bold text-black">
+                  {dashboardLoading ? '—' : String(stat.value)}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Recent Bookings */}
         <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 md:p-6">
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 mb-4 md:mb-6">
             <h2 className="text-sm md:text-base font-bold text-black">{t('bookings.recent')}</h2>
             <button
               onClick={() => setActiveTab('bookings')}
-              className="text-sm md:text-base text-red-600 hover:text-red-700 font-medium whitespace-nowrap"
+              className="text-sm md:text-base text-[#08964c] hover:text-[#067a3e] font-medium whitespace-nowrap"
             >
               {t('bookings.viewAll')} →
             </button>
           </div>
 
-          <div className="overflow-x-auto -mx-4 md:mx-0">
+          {/* Mobile cards */}
+          <div className="md:hidden space-y-3">
+            {dashboardLoading && <div className="py-3 text-sm text-black">{t('bookings.loading')}</div>}
+            {!dashboardLoading && recentBookings.length === 0 && (
+              <div className="py-3 text-sm text-black">{t('bookings.empty')}</div>
+            )}
+            {!dashboardLoading &&
+              recentBookings.map((booking) => {
+                const statusKey = booking.status.toLowerCase()
+                const bookingType = booking.type || 'booking'
+                return (
+                  <div key={booking.id} className="border border-gray-200 rounded-xl p-3 bg-white space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {booking.bookingNumber && (
+                          <span className="font-mono text-xs font-semibold px-2 py-0.5 rounded bg-emerald-50 text-[#08964c] border border-emerald-200">
+                            {booking.bookingNumber}
+                          </span>
+                        )}
+                        {bookingType === 'lesson' && (
+                          <span className="text-xs text-[#08964c] font-semibold bg-emerald-50 px-2 py-0.5 rounded">
+                            Lesson
+                          </span>
+                        )}
+                      </div>
+                      <span
+                        className={`inline-block px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap ${statusBadgeClass(booking.status)}`}
+                      >
+                        {t(`bookings.status.${statusKey}`)}
+                      </span>
+                    </div>
+                    <div className="font-semibold text-sm text-black">{booking.customer}</div>
+                    <div className="text-xs text-gray-600">{booking.equipment}</div>
+                    <div className="flex items-center justify-between text-xs text-gray-600">
+                      <span>{formatDate(booking.startDate)}</span>
+                      <span className="font-bold text-[#08964c]">{formatCurrency(booking.totalPrice || 0)}</span>
+                    </div>
+                    <div className="flex items-center justify-between pt-2 border-t border-gray-100">
+                      {booking.phoneNumber ? (
+                        <a href={`tel:${booking.phoneNumber}`} className="text-xs text-[#08964c] font-medium">
+                          {booking.phoneNumber}
+                        </a>
+                      ) : (
+                        <span />
+                      )}
+                      <button
+                        onClick={() => handleDeleteBooking(booking.id, bookingType)}
+                        className="text-red-600 hover:text-red-700 text-xs font-medium"
+                      >
+                        {t('bookings.delete')}
+                      </button>
+                    </div>
+                  </div>
+                )
+              })}
+          </div>
+
+          {/* Desktop table */}
+          <div className="hidden md:block overflow-x-auto">
             <div className="inline-block min-w-full align-middle">
               <table className="min-w-full divide-y divide-gray-200">
                 <thead className="bg-gray-50">
                   <tr>
                     <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase tracking-wider">
+                      {t('bookings.table.bookingNumber')}
+                    </th>
+                    <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase tracking-wider">
                       {t('bookings.table.customer')}
                     </th>
-                    <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase tracking-wider hidden sm:table-cell">
+                    <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase tracking-wider">
                       {t('bookings.table.equipment')}
                     </th>
                     <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase tracking-wider">
@@ -1463,7 +2162,7 @@ const AdminPage = () => {
                     <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase tracking-wider hidden xl:table-cell">
                       {t('bookings.table.email')}
                     </th>
-                    <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase tracking-wider hidden md:table-cell">
+                    <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase tracking-wider">
                       {t('bookings.table.price')}
                     </th>
                     <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase tracking-wider">
@@ -1474,64 +2173,77 @@ const AdminPage = () => {
                     </th>
                   </tr>
                 </thead>
-              <tbody>
-                {dashboardLoading && (
-                  <tr className="border-b border-gray-100">
-                    <td className="py-3 px-4 text-[16px] text-black" colSpan={8}>
-                      {t('bookings.loading')}
-                    </td>
-                  </tr>
-                )}
-                {!dashboardLoading && recentBookings.length === 0 && (
-                  <tr className="border-b border-gray-100">
-                    <td className="py-3 px-4 text-[16px] text-black" colSpan={8}>
-                      {t('bookings.empty')}
-                    </td>
-                  </tr>
-                )}
-                {!dashboardLoading &&
-                  recentBookings.map((booking) => {
-                    const statusKey = booking.status.toLowerCase()
-                    const bookingType = (booking as any).type || 'booking'
-                    return (
-                      <tr key={booking.id} className="bg-white border-b border-gray-100 hover:bg-gray-50">
-                        <td className="px-3 py-3 text-xs md:text-sm text-black">
-                          <div className="font-medium">{booking.customer}</div>
-                          <div className="text-gray-500 sm:hidden mt-1">{booking.equipment}</div>
-                          <div className="text-gray-500 lg:hidden mt-1">{(booking as any).phoneNumber || '—'}</div>
-                          <div className="text-gray-500 xl:hidden mt-1">{(booking as any).email || '—'}</div>
-                          <div className="text-gray-500 md:hidden mt-1">{formatCurrency((booking as any).totalPrice || 0)}</div>
-                          {bookingType === 'lesson' && (
-                            <div className="text-xs text-orange-600 mt-1 font-semibold">Lesson</div>
-                          )}
-                        </td>
-                        <td className="px-3 py-3 text-xs md:text-sm text-black hidden sm:table-cell">{booking.equipment}</td>
-                        <td className="px-3 py-3 text-xs md:text-sm text-black whitespace-nowrap">{formatDate(booking.startDate)}</td>
-                        <td className="px-3 py-3 text-xs md:text-sm text-black hidden lg:table-cell whitespace-nowrap">{(booking as any).phoneNumber || '—'}</td>
-                        <td className="px-3 py-3 text-xs md:text-sm text-black hidden xl:table-cell whitespace-nowrap">{(booking as any).email || '—'}</td>
-                        <td className="px-3 py-3 text-xs md:text-sm text-black hidden md:table-cell whitespace-nowrap">{formatCurrency((booking as any).totalPrice || 0)}</td>
-                        <td className="px-3 py-3">
-                          <span
-                            className={`inline-block px-2 py-1 rounded-full text-xs font-medium whitespace-nowrap ${statusBadgeClass(booking.status)}`}
-                          >
-                            {t(`bookings.status.${statusKey}`)}
-                          </span>
-                        </td>
-                        <td className="px-3 py-3">
-                          <button
-                            onClick={() => handleDeleteBooking(booking.id, bookingType)}
-                            className="text-red-600 hover:text-red-700 text-xs md:text-sm whitespace-nowrap"
-                          >
-                            {t('bookings.delete')}
-                          </button>
-                        </td>
-                      </tr>
-                    )
-                  })}
-              </tbody>
-            </table>
+                <tbody>
+                  {dashboardLoading && (
+                    <tr className="border-b border-gray-100">
+                      <td className="py-3 px-4 text-[16px] text-black" colSpan={9}>
+                        {t('bookings.loading')}
+                      </td>
+                    </tr>
+                  )}
+                  {!dashboardLoading && recentBookings.length === 0 && (
+                    <tr className="border-b border-gray-100">
+                      <td className="py-3 px-4 text-[16px] text-black" colSpan={9}>
+                        {t('bookings.empty')}
+                      </td>
+                    </tr>
+                  )}
+                  {!dashboardLoading &&
+                    recentBookings.map((booking) => {
+                      const statusKey = booking.status.toLowerCase()
+                      const bookingType = booking.type || 'booking'
+                      return (
+                        <tr key={booking.id} className="bg-white border-b border-gray-100 hover:bg-gray-50">
+                          <td className="px-3 py-3 text-xs md:text-sm whitespace-nowrap">
+                            {booking.bookingNumber ? (
+                              <span className="font-mono text-xs font-semibold px-2 py-0.5 rounded bg-emerald-50 text-[#08964c] border border-emerald-200">
+                                {booking.bookingNumber}
+                              </span>
+                            ) : (
+                              '—'
+                            )}
+                          </td>
+                          <td className="px-3 py-3 text-xs md:text-sm text-black">
+                            <div className="font-medium">{booking.customer}</div>
+                            {bookingType === 'lesson' && (
+                              <div className="text-xs text-[#08964c] mt-0.5 font-semibold">Lesson</div>
+                            )}
+                          </td>
+                          <td className="px-3 py-3 text-xs md:text-sm text-black">{booking.equipment}</td>
+                          <td className="px-3 py-3 text-xs md:text-sm text-black whitespace-nowrap">
+                            {formatDate(booking.startDate)}
+                          </td>
+                          <td className="px-3 py-3 text-xs md:text-sm text-black hidden lg:table-cell whitespace-nowrap">
+                            {booking.phoneNumber || '—'}
+                          </td>
+                          <td className="px-3 py-3 text-xs md:text-sm text-black hidden xl:table-cell whitespace-nowrap">
+                            {booking.email || '—'}
+                          </td>
+                          <td className="px-3 py-3 text-xs md:text-sm text-black whitespace-nowrap">
+                            {formatCurrency(booking.totalPrice || 0)}
+                          </td>
+                          <td className="px-3 py-3">
+                            <span
+                              className={`inline-block px-2 py-1 rounded-full text-xs font-medium whitespace-nowrap ${statusBadgeClass(booking.status)}`}
+                            >
+                              {t(`bookings.status.${statusKey}`)}
+                            </span>
+                          </td>
+                          <td className="px-3 py-3">
+                            <button
+                              onClick={() => handleDeleteBooking(booking.id, bookingType)}
+                              className="text-red-600 hover:text-red-700 text-xs md:text-sm whitespace-nowrap"
+                            >
+                              {t('bookings.delete')}
+                            </button>
+                          </td>
+                        </tr>
+                      )
+                    })}
+                </tbody>
+              </table>
+            </div>
           </div>
-        </div>
         </div>
       </>
     )
@@ -1552,7 +2264,14 @@ const AdminPage = () => {
             >
               <div className="p-4 sm:p-6">
                 <div className="flex items-center justify-between mb-4 pb-3 border-b border-gray-200">
-                  <h2 className="text-lg md:text-xl font-bold text-black">{t('bookings.detailsTitle')}</h2>
+                  <div className="flex items-center gap-2.5 flex-wrap">
+                    <h2 className="text-lg md:text-xl font-bold text-black">{t('bookings.detailsTitle')}</h2>
+                    {viewingBooking.bookingNumber && (
+                      <span className="font-mono text-xs md:text-sm font-semibold px-2.5 py-0.5 rounded bg-emerald-50 text-[#08964c] border border-emerald-200">
+                        {viewingBooking.bookingNumber}
+                      </span>
+                    )}
+                  </div>
                   <button
                     type="button"
                     onClick={() => setViewingBooking(null)}
@@ -1565,6 +2284,12 @@ const AdminPage = () => {
                   </button>
                 </div>
                 <dl className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+                  {viewingBooking.bookingNumber && (
+                    <div className="sm:col-span-2">
+                      <dt className="text-gray-500">{t('bookings.form.bookingNumber')}</dt>
+                      <dd className="font-mono font-semibold text-[#08964c] mt-0.5">{viewingBooking.bookingNumber}</dd>
+                    </div>
+                  )}
                   <div>
                     <dt className="text-gray-500">{t('bookings.table.customer')}</dt>
                     <dd className="font-medium text-black mt-0.5">{viewingBooking.customer}</dd>
@@ -1657,7 +2382,9 @@ const AdminPage = () => {
               <div className="p-4 sm:p-6">
                 <div className="flex items-center justify-between mb-4 md:mb-6">
                   <h2 className="text-lg md:text-xl lg:text-2xl font-bold text-black">
-                    {editingBooking ? t('bookings.edit') : t('bookings.add')}
+                    {editingBooking
+                      ? `${t('bookings.edit')}${editingBooking.bookingNumber ? ` · ${editingBooking.bookingNumber}` : ''}`
+                      : t('bookings.add')}
                   </h2>
                   <button
                     type="button"
@@ -1850,8 +2577,11 @@ const AdminPage = () => {
                       >
                         <option value="PENDING">{t('bookings.status.pending')}</option>
                         <option value="CONFIRMED">{t('bookings.status.confirmed')}</option>
-                        <option value="CANCELLED">{t('bookings.status.cancelled')}</option>
+                        <option value="PICKED_UP">{t('bookings.status.picked_up')}</option>
+                        <option value="RETURNED">{t('bookings.status.returned')}</option>
                         <option value="COMPLETED">{t('bookings.status.completed')}</option>
+                        <option value="CANCELLED">{t('bookings.status.cancelled')}</option>
+                        <option value="NO_SHOW">{t('bookings.status.no_show')}</option>
                       </select>
                     </div>
                   </div>
@@ -1899,7 +2629,7 @@ const AdminPage = () => {
                     <button
                       type="submit"
                       disabled={submittingBooking}
-                      className="w-full sm:w-auto bg-red-600 text-white px-6 py-2 rounded-lg hover:bg-red-700 disabled:opacity-50 transition-colors text-sm md:text-base"
+                      className="w-full sm:w-auto bg-[#08964c] text-white px-6 py-2 rounded-lg hover:bg-[#067a3e] disabled:opacity-50 transition-colors text-sm md:text-base font-medium"
                     >
                       {submittingBooking ? t('bookings.form.submitting') : t('bookings.form.save')}
                     </button>
@@ -1933,7 +2663,7 @@ const AdminPage = () => {
                   resetBookingForm()
                   setShowBookingForm(true)
                 }}
-                className="w-full sm:w-auto bg-red-600 hover:bg-red-700 text-white px-4 md:px-5 py-2 rounded-lg transition-colors text-sm md:text-base font-medium"
+                className="w-full sm:w-auto bg-[#08964c] hover:bg-[#067a3e] text-white px-4 md:px-5 py-2 rounded-lg transition-colors text-sm md:text-base font-medium"
               >
                 {t('bookings.add')}
               </button>
@@ -2013,8 +2743,11 @@ const AdminPage = () => {
                 <option value="all">{t('bookings.all')}</option>
                 <option value="PENDING">{t('bookings.status.pending')}</option>
                 <option value="CONFIRMED">{t('bookings.status.confirmed')}</option>
-                <option value="CANCELLED">{t('bookings.status.cancelled')}</option>
+                <option value="PICKED_UP">{t('bookings.status.picked_up')}</option>
+                <option value="RETURNED">{t('bookings.status.returned')}</option>
                 <option value="COMPLETED">{t('bookings.status.completed')}</option>
+                <option value="CANCELLED">{t('bookings.status.cancelled')}</option>
+                <option value="NO_SHOW">{t('bookings.status.no_show')}</option>
               </select>
             </div>
             <div className="flex flex-col gap-1">
@@ -2089,7 +2822,7 @@ const AdminPage = () => {
                     setBookingsSearch('')
                     setBookingsPage(1)
                   }}
-                  className="text-sm px-3 py-2 rounded-lg border border-orange-300 text-orange-600 hover:bg-[#08964c] font-medium whitespace-nowrap"
+                  className="text-sm px-3 py-2 rounded-lg border border-[#08964c] text-[#08964c] hover:bg-emerald-50 font-medium whitespace-nowrap"
                 >
                   {t('bookings.resetFilters')}
                 </button>
@@ -2127,20 +2860,225 @@ const AdminPage = () => {
 
         <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 md:p-6">
           {selectedBookingIds.size > 0 && (
-            <div className="flex flex-wrap items-center gap-3 mb-4 py-2 px-3 rounded-lg bg-[#08964c] border border-orange-200">
-              <span className="text-sm font-medium text-black">
-                {t('selectedCount', { count: selectedBookingIds.size })}
-              </span>
-              <button
-                type="button"
-                onClick={() => setSelectedBookingIds(new Set())}
-                className="text-sm text-orange-600 hover:text-orange-700 font-medium"
-              >
-                {t('clearSelection')}
-              </button>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-4 py-2.5 px-3 rounded-lg bg-emerald-50 border border-emerald-200">
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-semibold text-emerald-950">
+                  {t('selectedCount', { count: selectedBookingIds.size })}
+                </span>
+                <button
+                  type="button"
+                  disabled={bulkLoading}
+                  onClick={() => {
+                    setSelectedBookingIds(new Set())
+                    setSelectedBookingTypes({})
+                  }}
+                  className="text-xs text-emerald-800 hover:text-emerald-950 underline font-medium"
+                >
+                  {t('clearSelection')}
+                </button>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={bulkLoading}
+                  onClick={() => handleBulkBookingsAction('status', 'CONFIRMED')}
+                  className="px-2.5 py-1 rounded-md text-xs font-semibold bg-[#08964c] text-white hover:bg-[#067a3e] disabled:opacity-50"
+                >
+                  {t('bulk.confirm')}
+                </button>
+                <button
+                  type="button"
+                  disabled={bulkLoading}
+                  onClick={() => handleBulkBookingsAction('status', 'PICKED_UP')}
+                  className="px-2.5 py-1 rounded-md text-xs font-semibold bg-sky-600 text-white hover:bg-sky-700 disabled:opacity-50"
+                >
+                  {t('bulk.markPickedUp')}
+                </button>
+                <button
+                  type="button"
+                  disabled={bulkLoading}
+                  onClick={() => handleBulkBookingsAction('status', 'RETURNED')}
+                  className="px-2.5 py-1 rounded-md text-xs font-semibold bg-teal-600 text-white hover:bg-teal-700 disabled:opacity-50"
+                >
+                  {t('bulk.markReturned')}
+                </button>
+                <button
+                  type="button"
+                  disabled={bulkLoading}
+                  onClick={() => handleBulkBookingsAction('status', 'COMPLETED')}
+                  className="px-2.5 py-1 rounded-md text-xs font-semibold bg-white border border-gray-300 text-black hover:bg-gray-100 disabled:opacity-50"
+                >
+                  {t('bulk.complete')}
+                </button>
+                <button
+                  type="button"
+                  disabled={bulkLoading}
+                  onClick={() => handleBulkBookingsAction('status', 'CANCELLED')}
+                  className="px-2.5 py-1 rounded-md text-xs font-semibold bg-white border border-red-200 text-red-700 hover:bg-red-50 disabled:opacity-50"
+                >
+                  {t('bulk.cancel')}
+                </button>
+                <button
+                  type="button"
+                  disabled={bulkLoading}
+                  onClick={() => handleBulkBookingsAction('delete')}
+                  className="px-2.5 py-1 rounded-md text-xs font-semibold bg-red-600 text-white hover:bg-red-700 disabled:opacity-50"
+                >
+                  {bulkLoading ? t('bulk.processing') : t('bulk.delete')}
+                </button>
+              </div>
             </div>
           )}
-          <div className="overflow-x-auto -mx-4 md:mx-0">
+
+          {/* Mobile Card List */}
+          <div className="md:hidden space-y-3">
+            {sortedBookings.length > 0 && (
+              <div className="flex items-center justify-between px-1 pb-1">
+                <label className="flex items-center gap-2 text-xs font-medium text-gray-700">
+                  <input
+                    type="checkbox"
+                    checked={sortedBookings.length > 0 && sortedBookings.every((b) => selectedBookingIds.has(b.id))}
+                    onChange={(e) => {
+                      const next = new Set(selectedBookingIds)
+                      const nextTypes = { ...selectedBookingTypes }
+                      if (e.target.checked) {
+                        sortedBookings.forEach((b) => {
+                          next.add(b.id)
+                          nextTypes[b.id] = b.type === 'lesson' ? 'lesson' : 'booking'
+                        })
+                      } else {
+                        sortedBookings.forEach((b) => {
+                          next.delete(b.id)
+                          delete nextTypes[b.id]
+                        })
+                      }
+                      setSelectedBookingIds(next)
+                      setSelectedBookingTypes(nextTypes)
+                    }}
+                    className="rounded border-gray-300 accent-[#08964c] text-[#08964c] focus:ring-[#08964c]"
+                  />
+                  {t('selectAll')}
+                </label>
+              </div>
+            )}
+            {bookingsLoading && <div className="py-4 text-sm text-black">{t('bookings.loading')}</div>}
+            {!bookingsLoading && sortedBookings.length === 0 && (
+              <div className="py-4 text-sm text-black">{t('bookings.empty')}</div>
+            )}
+            {!bookingsLoading &&
+              sortedBookings.map((booking) => {
+                const bookingType = booking.type || 'booking'
+                const isSelected = selectedBookingIds.has(booking.id)
+                return (
+                  <div
+                    key={booking.id}
+                    className={`border rounded-xl p-3.5 space-y-2.5 ${
+                      isSelected ? 'bg-emerald-50 border-emerald-300' : 'bg-white border-gray-200'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={(e) => {
+                            const next = new Set(selectedBookingIds)
+                            const nextTypes = { ...selectedBookingTypes }
+                            if (e.target.checked) {
+                              next.add(booking.id)
+                              nextTypes[booking.id] = bookingType === 'lesson' ? 'lesson' : 'booking'
+                            } else {
+                              next.delete(booking.id)
+                              delete nextTypes[booking.id]
+                            }
+                            setSelectedBookingIds(next)
+                            setSelectedBookingTypes(nextTypes)
+                          }}
+                          className="rounded border-gray-300 accent-[#08964c] text-[#08964c] focus:ring-[#08964c]"
+                        />
+                        {booking.bookingNumber && (
+                          <span className="font-mono text-xs font-semibold px-2 py-0.5 rounded bg-emerald-50 text-[#08964c] border border-emerald-200">
+                            {booking.bookingNumber}
+                          </span>
+                        )}
+                        {bookingType === 'lesson' && (
+                          <span className="text-xs text-[#08964c] font-semibold bg-emerald-50 px-2 py-0.5 rounded">
+                            Lesson
+                          </span>
+                        )}
+                      </div>
+                      <select
+                        value={booking.status}
+                        onChange={(e) => handleBookingStatusChange(booking.id, e.target.value, bookingType)}
+                        className={`text-xs font-medium px-2.5 py-1 rounded-full border-0 ${statusBadgeClass(booking.status)}`}
+                      >
+                        <option value="PENDING" className="bg-white text-black">{t('bookings.status.pending')}</option>
+                        <option value="CONFIRMED" className="bg-white text-black">{t('bookings.status.confirmed')}</option>
+                        {bookingType !== 'lesson' && (
+                          <>
+                            <option value="PICKED_UP" className="bg-white text-black">{t('bookings.status.picked_up')}</option>
+                            <option value="RETURNED" className="bg-white text-black">{t('bookings.status.returned')}</option>
+                          </>
+                        )}
+                        <option value="COMPLETED" className="bg-white text-black">{t('bookings.status.completed')}</option>
+                        <option value="CANCELLED" className="bg-white text-black">{t('bookings.status.cancelled')}</option>
+                        {bookingType !== 'lesson' && (
+                          <option value="NO_SHOW" className="bg-white text-black">{t('bookings.status.no_show')}</option>
+                        )}
+                      </select>
+                    </div>
+
+                    <div>
+                      <div className="font-semibold text-sm text-black">{booking.customer}</div>
+                      <div className="text-xs text-gray-600 mt-0.5">{booking.equipment}</div>
+                    </div>
+
+                    <div className="flex items-center justify-between text-xs text-gray-600">
+                      <span>{formatDate(booking.startDate)} - {formatDate(booking.endDate)}</span>
+                      <span className="font-bold text-sm text-[#08964c]">{formatCurrency(booking.totalPrice)}</span>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-gray-100">
+                      {booking.phoneNumber ? (
+                        <a href={`tel:${booking.phoneNumber}`} className="text-xs text-[#08964c] font-medium">
+                          {booking.phoneNumber}
+                        </a>
+                      ) : (
+                        <span className="text-xs text-gray-400">—</span>
+                      )}
+                      <div className="flex items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={() => setViewingBooking(booking)}
+                          className="text-xs font-medium text-gray-700 hover:text-black"
+                        >
+                          {t('bookings.view')}
+                        </button>
+                        {bookingType !== 'lesson' && (
+                          <button
+                            type="button"
+                            onClick={() => handleEditBooking(booking)}
+                            className="text-xs font-medium text-[#08964c] hover:text-[#067a3e]"
+                          >
+                            {t('equipment.edit')}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteBooking(booking.id, bookingType)}
+                          className="text-xs font-medium text-red-600 hover:text-red-700"
+                        >
+                          {t('bookings.delete')}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )
+              })}
+          </div>
+
+          {/* Desktop Table */}
+          <div className="hidden md:block overflow-x-auto">
             <div className="inline-block min-w-full align-middle">
               <table className="min-w-full divide-y divide-gray-200">
                 <thead className="bg-gray-50">
@@ -2151,16 +3089,27 @@ const AdminPage = () => {
                         checked={sortedBookings.length > 0 && sortedBookings.every((b) => selectedBookingIds.has(b.id))}
                         onChange={(e) => {
                           const next = new Set(selectedBookingIds)
+                          const nextTypes = { ...selectedBookingTypes }
                           if (e.target.checked) {
-                            sortedBookings.forEach((b) => next.add(b.id))
+                            sortedBookings.forEach((b) => {
+                              next.add(b.id)
+                              nextTypes[b.id] = b.type === 'lesson' ? 'lesson' : 'booking'
+                            })
                           } else {
-                            sortedBookings.forEach((b) => next.delete(b.id))
+                            sortedBookings.forEach((b) => {
+                              next.delete(b.id)
+                              delete nextTypes[b.id]
+                            })
                           }
                           setSelectedBookingIds(next)
+                          setSelectedBookingTypes(nextTypes)
                         }}
-                        className="rounded border-gray-300 text-orange-600 focus:ring-orange-500"
+                        className="rounded border-gray-300 accent-[#08964c] text-[#08964c] focus:ring-[#08964c]"
                         title={t('selectAll')}
                       />
+                    </th>
+                    <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase tracking-wider whitespace-nowrap">
+                      {t('bookings.table.bookingNumber')}
                     </th>
                     <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase tracking-wider">
                       {t('bookings.table.customer')}
@@ -2168,7 +3117,7 @@ const AdminPage = () => {
                     <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase tracking-wider hidden lg:table-cell">
                       {t('bookings.table.equipment')}
                     </th>
-                    <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase tracking-wider hidden md:table-cell">
+                    <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase tracking-wider">
                       {t('bookings.table.date')}
                     </th>
                     <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase tracking-wider hidden lg:table-cell">
@@ -2191,27 +3140,26 @@ const AdminPage = () => {
               <tbody>
                 {bookingsLoading && (
                   <tr className="border-b border-gray-100">
-                    <td className="py-3 px-4 text-[16px] text-black" colSpan={9}>
+                    <td className="py-3 px-4 text-[16px] text-black" colSpan={10}>
                       {t('bookings.loading')}
                     </td>
                   </tr>
                 )}
                 {!bookingsLoading && sortedBookings.length === 0 && (
                   <tr className="border-b border-gray-100">
-                    <td className="py-3 px-4 text-[16px] text-black" colSpan={9}>
+                    <td className="py-3 px-4 text-[16px] text-black" colSpan={10}>
                       {t('bookings.empty')}
                     </td>
                   </tr>
                 )}
                 {!bookingsLoading &&
                   sortedBookings.map((booking) => {
-                    const statusKey = booking.status.toLowerCase()
-                    const bookingType = (booking as any).type || 'booking'
+                    const bookingType = booking.type || 'booking'
                     const isSelected = selectedBookingIds.has(booking.id)
                     return (
                       <tr
                         key={booking.id}
-                        className={`border-b border-gray-100 hover:bg-gray-50 ${isSelected ? 'bg-[#08964c]' : 'bg-white'}`}
+                        className={`border-b border-gray-100 hover:bg-gray-50 ${isSelected ? 'bg-emerald-50' : 'bg-white'}`}
                       >
                         <td className="px-2 py-3">
                           <input
@@ -2219,43 +3167,61 @@ const AdminPage = () => {
                             checked={isSelected}
                             onChange={(e) => {
                               const next = new Set(selectedBookingIds)
-                              if (e.target.checked) next.add(booking.id)
-                              else next.delete(booking.id)
+                              const nextTypes = { ...selectedBookingTypes }
+                              if (e.target.checked) {
+                                next.add(booking.id)
+                                nextTypes[booking.id] = bookingType === 'lesson' ? 'lesson' : 'booking'
+                              } else {
+                                next.delete(booking.id)
+                                delete nextTypes[booking.id]
+                              }
                               setSelectedBookingIds(next)
+                              setSelectedBookingTypes(nextTypes)
                             }}
-                            className="rounded border-gray-300 text-orange-600 focus:ring-orange-500"
+                            className="rounded border-gray-300 accent-[#08964c] text-[#08964c] focus:ring-[#08964c]"
                           />
+                        </td>
+                        <td className="px-3 py-3 text-xs md:text-sm whitespace-nowrap">
+                          {booking.bookingNumber ? (
+                            <span className="font-mono text-xs font-semibold px-2 py-0.5 rounded bg-emerald-50 text-[#08964c] border border-emerald-200">
+                              {booking.bookingNumber}
+                            </span>
+                          ) : (
+                            '—'
+                          )}
                         </td>
                         <td className="px-3 py-3 text-xs md:text-sm text-black">
                           <div className="font-medium">{booking.customer}</div>
-                          <div className="text-gray-500 lg:hidden mt-1 text-xs">{booking.equipment}</div>
-                          <div className="text-gray-500 md:hidden mt-1 text-xs">
-                            {formatDate(booking.startDate)} - {formatDate(booking.endDate)}
-                          </div>
-                          <div className="text-gray-500 lg:hidden mt-1 text-xs">{booking.phoneNumber || '—'}</div>
-                          <div className="text-gray-500 xl:hidden mt-1 text-xs">{booking.email || '—'}</div>
-                          <div className="text-gray-500 lg:hidden mt-1 text-xs">{formatCurrency(booking.totalPrice)}</div>
                           {bookingType === 'lesson' && (
-                            <div className="text-xs text-orange-600 mt-1 font-semibold">Lesson</div>
+                            <div className="text-xs text-[#08964c] mt-0.5 font-semibold">Lesson</div>
                           )}
                         </td>
                         <td className="px-3 py-3 text-xs md:text-sm text-black hidden lg:table-cell">{booking.equipment}</td>
-                        <td className="px-3 py-3 text-xs md:text-sm text-black hidden md:table-cell whitespace-nowrap">
+                        <td className="px-3 py-3 text-xs md:text-sm text-black whitespace-nowrap">
                           {formatDate(booking.startDate)} - {formatDate(booking.endDate)}
                         </td>
                         <td className="px-3 py-3 text-xs md:text-sm text-black hidden lg:table-cell whitespace-nowrap">{booking.phoneNumber || '—'}</td>
                         <td className="px-3 py-3 text-xs md:text-sm text-black hidden xl:table-cell whitespace-nowrap">{booking.email || '—'}</td>
-                        <td className="px-3 py-3 text-xs md:text-sm text-black hidden lg:table-cell">{formatCurrency(booking.totalPrice)}</td>
+                        <td className="px-3 py-3 text-xs md:text-sm text-black hidden lg:table-cell whitespace-nowrap">{formatCurrency(booking.totalPrice)}</td>
                         <td className="px-3 py-3">
                           <select
                             value={booking.status}
                             onChange={(e) => handleBookingStatusChange(booking.id, e.target.value, bookingType)}
                             className={`text-xs md:text-sm font-medium px-2 md:px-3 py-1 rounded-full border-0 w-full sm:w-auto ${statusBadgeClass(booking.status)}`}
                           >
-                            <option value="PENDING">{t('bookings.status.pending')}</option>
-                            <option value="CONFIRMED">{t('bookings.status.confirmed')}</option>
-                            <option value="CANCELLED">{t('bookings.status.cancelled')}</option>
-                            <option value="COMPLETED">{t('bookings.status.completed')}</option>
+                            <option value="PENDING" className="bg-white text-black">{t('bookings.status.pending')}</option>
+                            <option value="CONFIRMED" className="bg-white text-black">{t('bookings.status.confirmed')}</option>
+                            {bookingType !== 'lesson' && (
+                              <>
+                                <option value="PICKED_UP" className="bg-white text-black">{t('bookings.status.picked_up')}</option>
+                                <option value="RETURNED" className="bg-white text-black">{t('bookings.status.returned')}</option>
+                              </>
+                            )}
+                            <option value="COMPLETED" className="bg-white text-black">{t('bookings.status.completed')}</option>
+                            <option value="CANCELLED" className="bg-white text-black">{t('bookings.status.cancelled')}</option>
+                            {bookingType !== 'lesson' && (
+                              <option value="NO_SHOW" className="bg-white text-black">{t('bookings.status.no_show')}</option>
+                            )}
                           </select>
                         </td>
                         <td className="px-3 py-3">
@@ -2271,7 +3237,7 @@ const AdminPage = () => {
                               <button
                                 type="button"
                                 onClick={() => handleEditBooking(booking)}
-                                className="text-orange-600 hover:text-orange-700 text-xs md:text-sm whitespace-nowrap font-medium"
+                                className="text-[#08964c] hover:text-[#067a3e] text-xs md:text-sm whitespace-nowrap font-medium"
                               >
                                 {t('equipment.edit')}
                               </button>
@@ -2472,7 +3438,7 @@ const AdminPage = () => {
                           id="standard"
                           checked={equipmentFormData.standard || false}
                           onChange={(e) => setEquipmentFormData({ ...equipmentFormData, standard: e.target.checked })}
-                          className="w-4 h-4 text-orange-600 border-gray-300 rounded focus:ring-orange-500"
+                          className="w-4 h-4 accent-[#08964c] text-[#08964c] border-gray-300 rounded focus:ring-[#08964c]"
                         />
                         <label htmlFor="standard" className="ml-2 text-[16px] text-black">
                           {t('equipment.form.standard')}
@@ -2484,7 +3450,7 @@ const AdminPage = () => {
                           id="professional"
                           checked={equipmentFormData.professional || false}
                           onChange={(e) => setEquipmentFormData({ ...equipmentFormData, professional: e.target.checked })}
-                          className="w-4 h-4 text-orange-600 border-gray-300 rounded focus:ring-orange-500"
+                          className="w-4 h-4 accent-[#08964c] text-[#08964c] border-gray-300 rounded focus:ring-[#08964c]"
                         />
                         <label htmlFor="professional" className="ml-2 text-[16px] text-black">
                           {t('equipment.form.professional')}
@@ -2527,7 +3493,7 @@ const AdminPage = () => {
                   <div className="flex flex-col sm:flex-row gap-3 pt-4">
                     <button
                       type="submit"
-                      className="w-full sm:w-auto bg-red-600 text-white px-6 py-2 rounded-lg hover:bg-red-700 transition-colors text-sm md:text-base"
+                      className="w-full sm:w-auto bg-[#08964c] text-white px-6 py-2 rounded-lg hover:bg-[#067a3e] transition-colors text-sm md:text-base font-medium"
                     >
                       {t('equipment.form.save')}
                     </button>
@@ -2568,7 +3534,7 @@ const AdminPage = () => {
                 setEditingEquipment(null)
                 setShowEquipmentForm(true)
               }}
-              className="w-full sm:w-auto bg-red-600 text-white px-4 py-2 rounded-lg hover:bg-red-700 transition-colors text-sm md:text-base"
+              className="w-full sm:w-auto bg-[#08964c] text-white px-4 py-2 rounded-lg hover:bg-[#067a3e] transition-colors text-sm md:text-base font-medium"
             >
               {t('equipment.add')}
             </button>
@@ -2603,7 +3569,52 @@ const AdminPage = () => {
         </div>
 
         <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 md:p-6">
-          <div className="overflow-x-auto -mx-4 md:mx-0">
+          {/* Mobile Cards */}
+          <div className="md:hidden space-y-3">
+            {equipmentLoading && <div className="py-3 text-sm text-black">{t('equipment.loading')}</div>}
+            {!equipmentLoading && equipment.length === 0 && (
+              <div className="py-3 text-sm text-black">{t('equipment.empty')}</div>
+            )}
+            {!equipmentLoading &&
+              equipment.map((item) => (
+                <div key={item.id} className="border border-gray-200 rounded-xl p-3.5 bg-white space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="font-semibold text-sm text-black">
+                      {t(`equipment.types.${item.type}`)}
+                      {item.type === ProductType.ADULT_CLOTH && item.size && (
+                        <span className="ml-1.5 text-gray-500">({item.size})</span>
+                      )}
+                    </div>
+                    <span className="font-bold text-sm text-[#08964c] whitespace-nowrap">{formatCurrency(item.price)}</span>
+                  </div>
+                  {(item.standard || item.professional) && (
+                    <div className="text-xs text-gray-600">
+                      {item.standard && item.professional ? 'Standard, Professional' : item.standard ? 'Standard' : 'Professional'}
+                    </div>
+                  )}
+                  {item.description && <div className="text-xs text-gray-600">{item.description}</div>}
+                  <div className="flex items-center justify-between pt-2 border-t border-gray-100">
+                    <span className="text-xs text-gray-500">{t('equipment.table.bookings')}: {item.bookingsCount}</span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={() => handleEditEquipment(item)}
+                        className="text-xs font-medium px-3 py-1.5 rounded-lg bg-[#08964c] text-white hover:bg-[#067a3e]"
+                      >
+                        {t('equipment.edit')}
+                      </button>
+                      <button
+                        onClick={() => handleDeleteEquipment(item.id)}
+                        className="text-xs font-medium text-red-600 hover:text-red-700 px-2 py-1.5"
+                      >
+                        {t('equipment.delete')}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+          </div>
+
+          <div className="hidden md:block overflow-x-auto">
             <div className="inline-block min-w-full align-middle">
               <table className="min-w-full divide-y divide-gray-200">
                 <thead className="bg-gray-50">
@@ -2709,6 +3720,60 @@ const AdminPage = () => {
   const renderLessons = () => {
     return (
       <>
+        {/* Instructor Clash Confirmation Modal */}
+        {teacherClashModal && (
+          <div
+            className="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center p-4"
+            onClick={() => setTeacherClashModal(null)}
+          >
+            <div
+              className="bg-white rounded-xl shadow-xl max-w-md w-full p-5 sm:p-6"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center gap-2 text-amber-700 mb-2">
+                <span className="text-lg">⚠</span>
+                <h2 className="text-lg font-bold text-black">{t('lessons.clash.modalTitle')}</h2>
+              </div>
+              <p className="text-sm text-gray-700 mb-3">
+                {t('lessons.clash.modalDescription', { teacher: teacherClashModal.teacherName })}
+              </p>
+              <ul className="space-y-2 mb-5 max-h-48 overflow-y-auto">
+                {teacherClashModal.clashes.map((c) => (
+                  <li key={c.id} className="border border-red-200 bg-red-50 rounded-lg px-3 py-2 text-xs sm:text-sm text-black">
+                    <div className="flex items-center justify-between gap-2 font-semibold">
+                      <span>{c.customer}</span>
+                      {c.bookingNumber && (
+                        <span className="font-mono text-xs text-red-700">{c.bookingNumber}</span>
+                      )}
+                    </div>
+                    <div className="text-red-700 text-xs mt-0.5">
+                      {c.startTime}–{c.endTime} ({c.duration}h)
+                    </div>
+                  </li>
+                ))}
+              </ul>
+              <div className="flex flex-col sm:flex-row gap-2 justify-end">
+                <button
+                  type="button"
+                  onClick={() => setTeacherClashModal(null)}
+                  className="px-4 py-2 rounded-lg border border-gray-300 text-black hover:bg-gray-50 text-sm font-medium"
+                >
+                  {t('lessons.clash.cancel')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleLessonTeacherChange(teacherClashModal.lessonId, teacherClashModal.teacherId, true)
+                  }
+                  className="px-4 py-2 rounded-lg bg-[#08964c] text-white hover:bg-[#067a3e] text-sm font-medium"
+                >
+                  {t('lessons.clash.assignAnyway')}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         <div className="mb-6 md:mb-8">
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
             <div>
@@ -2836,7 +3901,7 @@ const AdminPage = () => {
                     setLessonsSearch('')
                     setLessonsPage(1)
                   }}
-                  className="text-sm px-3 py-2 rounded-lg border border-orange-300 text-orange-600 hover:bg-[#08964c] font-medium whitespace-nowrap"
+                  className="text-sm px-3 py-2 rounded-lg border border-[#08964c] text-[#08964c] hover:bg-emerald-50 font-medium whitespace-nowrap"
                 >
                   {t('lessons.resetFilters')}
                 </button>
@@ -2874,20 +3939,199 @@ const AdminPage = () => {
 
         <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 md:p-6">
           {selectedLessonIds.size > 0 && (
-            <div className="flex flex-wrap items-center gap-3 mb-4 py-2 px-3 rounded-lg bg-[#08964c] border border-orange-200">
-              <span className="text-sm font-medium text-black">
-                {t('selectedCount', { count: selectedLessonIds.size })}
-              </span>
-              <button
-                type="button"
-                onClick={() => setSelectedLessonIds(new Set())}
-                className="text-sm text-orange-600 hover:text-orange-700 font-medium"
-              >
-                {t('clearSelection')}
-              </button>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-4 py-2.5 px-3 rounded-lg bg-emerald-50 border border-emerald-200">
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-semibold text-emerald-950">
+                  {t('selectedCount', { count: selectedLessonIds.size })}
+                </span>
+                <button
+                  type="button"
+                  disabled={bulkLoading}
+                  onClick={() => setSelectedLessonIds(new Set())}
+                  className="text-xs text-emerald-800 hover:text-emerald-950 underline font-medium"
+                >
+                  {t('clearSelection')}
+                </button>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={bulkLoading}
+                  onClick={() => handleBulkLessonsAction('status', 'CONFIRMED')}
+                  className="px-2.5 py-1 rounded-md text-xs font-semibold bg-[#08964c] text-white hover:bg-[#067a3e] disabled:opacity-50"
+                >
+                  {t('bulk.confirm')}
+                </button>
+                <button
+                  type="button"
+                  disabled={bulkLoading}
+                  onClick={() => handleBulkLessonsAction('status', 'COMPLETED')}
+                  className="px-2.5 py-1 rounded-md text-xs font-semibold bg-white border border-gray-300 text-black hover:bg-gray-100 disabled:opacity-50"
+                >
+                  {t('bulk.complete')}
+                </button>
+                <button
+                  type="button"
+                  disabled={bulkLoading}
+                  onClick={() => handleBulkLessonsAction('status', 'CANCELLED')}
+                  className="px-2.5 py-1 rounded-md text-xs font-semibold bg-white border border-red-200 text-red-700 hover:bg-red-50 disabled:opacity-50"
+                >
+                  {t('bulk.cancel')}
+                </button>
+                <button
+                  type="button"
+                  disabled={bulkLoading}
+                  onClick={() => handleBulkLessonsAction('delete')}
+                  className="px-2.5 py-1 rounded-md text-xs font-semibold bg-red-600 text-white hover:bg-red-700 disabled:opacity-50"
+                >
+                  {bulkLoading ? t('bulk.processing') : t('bulk.delete')}
+                </button>
+              </div>
             </div>
           )}
-          <div className="overflow-x-auto -mx-4 md:mx-0">
+
+          {/* Mobile Card List */}
+          <div className="md:hidden space-y-3">
+            {sortedLessons.length > 0 && (
+              <div className="flex items-center justify-between px-1 pb-1">
+                <label className="flex items-center gap-2 text-xs font-medium text-gray-700">
+                  <input
+                    type="checkbox"
+                    checked={sortedLessons.length > 0 && sortedLessons.every((l) => selectedLessonIds.has(l.id))}
+                    onChange={(e) => {
+                      const next = new Set(selectedLessonIds)
+                      if (e.target.checked) {
+                        sortedLessons.forEach((l) => next.add(l.id))
+                      } else {
+                        sortedLessons.forEach((l) => next.delete(l.id))
+                      }
+                      setSelectedLessonIds(next)
+                    }}
+                    className="rounded border-gray-300 accent-[#08964c] text-[#08964c] focus:ring-[#08964c]"
+                  />
+                  {t('selectAll')}
+                </label>
+              </div>
+            )}
+            {lessonsLoading && <div className="py-4 text-sm text-black">{t('lessons.loading')}</div>}
+            {!lessonsLoading && sortedLessons.length === 0 && (
+              <div className="py-4 text-sm text-black">{t('lessons.empty')}</div>
+            )}
+            {!lessonsLoading &&
+              sortedLessons.map((lesson) => {
+                const isSelected = selectedLessonIds.has(lesson.id)
+                const hasClashes = Boolean(lesson.clashes && lesson.clashes.length > 0)
+                return (
+                  <div
+                    key={lesson.id}
+                    className={`border rounded-xl p-3.5 space-y-2.5 ${
+                      hasClashes
+                        ? 'bg-red-50/40 border-red-300'
+                        : isSelected
+                          ? 'bg-emerald-50 border-emerald-300'
+                          : 'bg-white border-gray-200'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={(e) => {
+                            const next = new Set(selectedLessonIds)
+                            if (e.target.checked) next.add(lesson.id)
+                            else next.delete(lesson.id)
+                            setSelectedLessonIds(next)
+                          }}
+                          className="rounded border-gray-300 accent-[#08964c] text-[#08964c] focus:ring-[#08964c]"
+                        />
+                        {lesson.bookingNumber && (
+                          <span className="font-mono text-xs font-semibold px-2 py-0.5 rounded bg-emerald-50 text-[#08964c] border border-emerald-200">
+                            {lesson.bookingNumber}
+                          </span>
+                        )}
+                      </div>
+                      <select
+                        value={lesson.status}
+                        onChange={(e) => handleLessonStatusChange(lesson.id, e.target.value)}
+                        className={`text-xs font-medium px-2.5 py-1 rounded-full border-0 ${statusBadgeClass(lesson.status)}`}
+                      >
+                        <option value="PENDING" className="bg-white text-black">{t('lessons.status.pending')}</option>
+                        <option value="CONFIRMED" className="bg-white text-black">{t('lessons.status.confirmed')}</option>
+                        <option value="CANCELLED" className="bg-white text-black">{t('lessons.status.cancelled')}</option>
+                        <option value="COMPLETED" className="bg-white text-black">{t('lessons.status.completed')}</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <div className="font-semibold text-sm text-black">{lesson.customer}</div>
+                      <div className="text-xs text-gray-600 mt-0.5">
+                        {lesson.lessonType === 'SKI' ? t('lessons.type.ski') : t('lessons.type.snowboard')} ·{' '}
+                        {t(`lessons.level.${lesson.level.toLowerCase()}`)} ·{' '}
+                        {t(`lessons.language.${lesson.language.toLowerCase()}`)}
+                      </div>
+                      <div className="text-xs text-gray-600 mt-0.5">
+                        {formatDate(lesson.date)} · {lesson.startTime} · {lesson.numberOfPeople}{' '}
+                        {lesson.numberOfPeople === 1 ? t('lessons.person') : t('lessons.people')} · {lesson.duration}{' '}
+                        {lesson.duration === 1 ? t('lessons.hour') : t('lessons.hours')}
+                      </div>
+                    </div>
+
+                    <div>
+                      <select
+                        value={lesson.teacherId ?? ''}
+                        onChange={(e) => handleLessonTeacherChange(lesson.id, e.target.value || null)}
+                        className="w-full border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs text-black bg-white"
+                        title={t('lessons.assignInstructor')}
+                      >
+                        <option value="">— {t('lessons.noInstructor')}</option>
+                        {teachers.map((teacher) => {
+                          const busy = lesson.busyTeachers?.[teacher.id]
+                          const busySuffix =
+                            busy && busy.length > 0
+                              ? ` (⚠ ${t('lessons.clash.busyWith', { time: `${busy[0].startTime}–${busy[0].endTime}` })})`
+                              : ''
+                          return (
+                            <option key={teacher.id} value={teacher.id}>
+                              {teacher.firstname} {teacher.lastname}{busySuffix}
+                            </option>
+                          )
+                        })}
+                      </select>
+                      {hasClashes && (
+                        <div className="mt-1.5 px-2 py-1 rounded bg-red-50 border border-red-200 text-[11px] font-medium text-red-700">
+                          ⚠{' '}
+                          {t('lessons.clash.warningBanner', {
+                            items: lesson.clashes!
+                              .map((c) => `${c.bookingNumber || c.customer} (${c.startTime}–${c.endTime})`)
+                              .join(', '),
+                          })}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex items-center justify-between pt-2 border-t border-gray-100">
+                      <div className="flex items-center gap-3">
+                        {lesson.phoneNumber && (
+                          <a href={`tel:${lesson.phoneNumber}`} className="text-xs text-[#08964c] font-medium">
+                            {lesson.phoneNumber}
+                          </a>
+                        )}
+                        <span className="font-bold text-sm text-[#08964c]">{formatCurrency(lesson.totalPrice)}</span>
+                      </div>
+                      <button
+                        onClick={() => handleDeleteLesson(lesson.id)}
+                        className="text-red-600 hover:text-red-700 text-xs font-medium"
+                      >
+                        {t('lessons.delete')}
+                      </button>
+                    </div>
+                  </div>
+                )
+              })}
+          </div>
+
+          <div className="hidden md:block overflow-x-auto">
             <div className="inline-block min-w-full align-middle">
               <table className="min-w-full divide-y divide-gray-200">
                 <thead className="bg-gray-50">
@@ -2905,9 +4149,12 @@ const AdminPage = () => {
                           }
                           setSelectedLessonIds(next)
                         }}
-                        className="rounded border-gray-300 text-orange-600 focus:ring-orange-500"
+                        className="rounded border-gray-300 accent-[#08964c] text-[#08964c] focus:ring-[#08964c]"
                         title={t('selectAll')}
                       />
+                    </th>
+                    <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase tracking-wider whitespace-nowrap">
+                      {t('lessons.table.bookingNumber')}
                     </th>
                     <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase tracking-wider">
                       {t('lessons.table.customer')}
@@ -2918,7 +4165,7 @@ const AdminPage = () => {
                     <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase tracking-wider">
                       {t('lessons.table.instructor')}
                     </th>
-                    <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase tracking-wider hidden md:table-cell">
+                    <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase tracking-wider">
                       {t('lessons.table.date')}
                     </th>
                     <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase tracking-wider hidden lg:table-cell">
@@ -2941,26 +4188,28 @@ const AdminPage = () => {
                 <tbody>
                   {lessonsLoading && (
                     <tr className="border-b border-gray-100">
-                      <td className="py-3 px-4 text-[16px] text-black" colSpan={10}>
+                      <td className="py-3 px-4 text-[16px] text-black" colSpan={11}>
                         {t('lessons.loading')}
                       </td>
                     </tr>
                   )}
                   {!lessonsLoading && sortedLessons.length === 0 && (
                     <tr className="border-b border-gray-100">
-                      <td className="py-3 px-4 text-[16px] text-black" colSpan={10}>
+                      <td className="py-3 px-4 text-[16px] text-black" colSpan={11}>
                         {t('lessons.empty')}
                       </td>
                     </tr>
                   )}
                   {!lessonsLoading &&
                     sortedLessons.map((lesson) => {
-                      const statusKey = lesson.status.toLowerCase()
                       const isSelected = selectedLessonIds.has(lesson.id)
+                      const hasClashes = Boolean(lesson.clashes && lesson.clashes.length > 0)
                       return (
                         <tr
                           key={lesson.id}
-                          className={`border-b border-gray-100 hover:bg-gray-50 ${isSelected ? 'bg-[#08964c]' : 'bg-white'}`}
+                          className={`border-b border-gray-100 hover:bg-gray-50 ${
+                            hasClashes ? 'bg-red-50/40' : isSelected ? 'bg-emerald-50' : 'bg-white'
+                          }`}
                         >
                           <td className="px-2 py-3">
                             <input
@@ -2972,24 +4221,20 @@ const AdminPage = () => {
                                 else next.delete(lesson.id)
                                 setSelectedLessonIds(next)
                               }}
-                              className="rounded border-gray-300 text-orange-600 focus:ring-orange-500"
+                              className="rounded border-gray-300 accent-[#08964c] text-[#08964c] focus:ring-[#08964c]"
                             />
+                          </td>
+                          <td className="px-3 py-3 text-xs md:text-sm whitespace-nowrap">
+                            {lesson.bookingNumber ? (
+                              <span className="font-mono text-xs font-semibold px-2 py-0.5 rounded bg-emerald-50 text-[#08964c] border border-emerald-200">
+                                {lesson.bookingNumber}
+                              </span>
+                            ) : (
+                              '—'
+                            )}
                           </td>
                           <td className="px-3 py-3 text-xs md:text-sm text-black">
                             <div className="font-medium">{lesson.customer}</div>
-                            <div className="text-gray-500 lg:hidden mt-1 text-xs">
-                              {lesson.lessonType === 'SKI' ? t('lessons.type.ski') : t('lessons.type.snowboard')}
-                            </div>
-                            <div className="text-gray-500 md:hidden mt-1 text-xs">
-                              {formatDate(lesson.date)} {lesson.startTime}
-                            </div>
-                            <div className="text-gray-500 xl:hidden mt-1 text-xs">
-                              {lesson.numberOfPeople} {lesson.numberOfPeople === 1 ? t('lessons.person') : t('lessons.people')}, {lesson.duration} {lesson.duration === 1 ? t('lessons.hour') : t('lessons.hours')}
-                            </div>
-                            <div className="text-gray-500 xl:hidden mt-1 text-xs">
-                              {t(`lessons.level.${lesson.level.toLowerCase()}`)}, {t(`lessons.language.${lesson.language.toLowerCase()}`)}
-                            </div>
-                            <div className="text-gray-500 lg:hidden mt-1 text-xs">{formatCurrency(lesson.totalPrice)}</div>
                           </td>
                           <td className="px-3 py-3 text-xs md:text-sm text-black hidden lg:table-cell">
                             <div className="font-medium">
@@ -3006,18 +4251,37 @@ const AdminPage = () => {
                             <select
                               value={lesson.teacherId ?? ''}
                               onChange={(e) => handleLessonTeacherChange(lesson.id, e.target.value || null)}
-                              className="w-full max-w-[180px] border border-gray-300 rounded px-2 py-1 text-xs text-black bg-white"
+                              className={`w-full max-w-[200px] border rounded px-2 py-1 text-xs text-black bg-white ${
+                                hasClashes ? 'border-red-400' : 'border-gray-300'
+                              }`}
                               title={t('lessons.assignInstructor')}
                             >
                               <option value="">— {t('lessons.noInstructor')}</option>
-                              {teachers.map((teacher) => (
-                                <option key={teacher.id} value={teacher.id}>
-                                  {teacher.firstname} {teacher.lastname}
-                                </option>
-                              ))}
+                              {teachers.map((teacher) => {
+                                const busy = lesson.busyTeachers?.[teacher.id]
+                                const busySuffix =
+                                  busy && busy.length > 0
+                                    ? ` (⚠ ${t('lessons.clash.busyWith', { time: `${busy[0].startTime}–${busy[0].endTime}` })})`
+                                    : ''
+                                return (
+                                  <option key={teacher.id} value={teacher.id}>
+                                    {teacher.firstname} {teacher.lastname}{busySuffix}
+                                  </option>
+                                )
+                              })}
                             </select>
+                            {hasClashes && (
+                              <div className="mt-1 px-2 py-0.5 rounded bg-red-50 border border-red-200 text-[11px] font-medium text-red-700 max-w-[220px]">
+                                ⚠{' '}
+                                {t('lessons.clash.warningBanner', {
+                                  items: lesson.clashes!
+                                    .map((c) => `${c.bookingNumber || c.customer} (${c.startTime}–${c.endTime})`)
+                                    .join(', '),
+                                })}
+                              </div>
+                            )}
                           </td>
-                          <td className="px-3 py-3 text-xs md:text-sm text-black hidden md:table-cell whitespace-nowrap">
+                          <td className="px-3 py-3 text-xs md:text-sm text-black whitespace-nowrap">
                             {formatDate(lesson.date)}
                           </td>
                           <td className="px-3 py-3 text-xs md:text-sm text-black hidden lg:table-cell whitespace-nowrap">
@@ -3040,10 +4304,10 @@ const AdminPage = () => {
                               onChange={(e) => handleLessonStatusChange(lesson.id, e.target.value)}
                               className={`text-xs md:text-sm font-medium px-2 md:px-3 py-1 rounded-full border-0 w-full sm:w-auto ${statusBadgeClass(lesson.status)}`}
                             >
-                              <option value="PENDING">{t('lessons.status.pending')}</option>
-                              <option value="CONFIRMED">{t('lessons.status.confirmed')}</option>
-                              <option value="CANCELLED">{t('lessons.status.cancelled')}</option>
-                              <option value="COMPLETED">{t('lessons.status.completed')}</option>
+                              <option value="PENDING" className="bg-white text-black">{t('lessons.status.pending')}</option>
+                              <option value="CONFIRMED" className="bg-white text-black">{t('lessons.status.confirmed')}</option>
+                              <option value="CANCELLED" className="bg-white text-black">{t('lessons.status.cancelled')}</option>
+                              <option value="COMPLETED" className="bg-white text-black">{t('lessons.status.completed')}</option>
                             </select>
                           </td>
                           <td className="px-3 py-3">
@@ -3152,7 +4416,46 @@ const AdminPage = () => {
         </div>
 
         <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 md:p-6">
-          <div className="overflow-x-auto -mx-4 md:mx-0">
+          {/* Mobile Cards */}
+          <div className="md:hidden space-y-3">
+            {customersLoading && <div className="py-3 text-sm text-black">{t('customers.loading')}</div>}
+            {!customersLoading && customers.length === 0 && (
+              <div className="py-3 text-sm text-black">{t('customers.empty')}</div>
+            )}
+            {!customersLoading &&
+              customers.map((customer, index) => (
+                <div key={index} className="border border-gray-200 rounded-xl p-3.5 bg-white space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="font-semibold text-sm text-black">
+                      {customer.firstName} {customer.lastName}
+                    </div>
+                    <span className="font-bold text-sm text-[#08964c] whitespace-nowrap">
+                      {formatCurrency(customer.totalSpent)}
+                    </span>
+                  </div>
+                  <div className="flex flex-col gap-1 text-xs">
+                    {customer.email && (
+                      <a href={`mailto:${customer.email}`} className="text-gray-700 hover:text-[#08964c] break-all">
+                        {customer.email}
+                      </a>
+                    )}
+                    {customer.phoneNumber && (
+                      <a href={`tel:${customer.phoneNumber}`} className="text-[#08964c] font-medium">
+                        {customer.phoneNumber}
+                      </a>
+                    )}
+                  </div>
+                  <div className="flex items-center justify-between pt-2 border-t border-gray-100 text-xs text-gray-500">
+                    <span>
+                      {t('customers.table.bookings')}: <strong className="text-black">{customer.bookingsCount}</strong>
+                    </span>
+                    <span>{customer.lastBooking ? formatDate(customer.lastBooking) : '—'}</span>
+                  </div>
+                </div>
+              ))}
+          </div>
+
+          <div className="hidden md:block overflow-x-auto">
             <div className="inline-block min-w-full align-middle">
               <table className="min-w-full divide-y divide-gray-200">
                 <thead className="bg-gray-50">
@@ -3438,8 +4741,10 @@ const AdminPage = () => {
                   return (
                     <div
                       key={dateKey}
-                      className={`aspect-square border border-gray-200 rounded-lg p-1 flex flex-col items-center justify-center cursor-pointer ${
-                        guestsCalendarSelectedDate === dateKey ? 'bg-orange-100 border-orange-400' : 'bg-gray-50'
+                      className={`aspect-square border rounded-lg p-1 flex flex-col items-center justify-center cursor-pointer ${
+                        guestsCalendarSelectedDate === dateKey
+                          ? 'bg-emerald-100 border-[#08964c]'
+                          : 'bg-gray-50 border-gray-200'
                       }`}
                       onClick={() => fetchGuestsCalendarDayDetails(dateKey)}
                     >
@@ -3508,7 +4813,14 @@ const AdminPage = () => {
                               key={b.id}
                               className="border border-gray-200 rounded-lg px-3 py-2 text-xs md:text-sm text-black bg-gray-50"
                             >
-                              <div className="font-semibold">{b.customer}</div>
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-semibold">{b.customer}</span>
+                                {b.bookingNumber && (
+                                  <span className="font-mono text-[11px] font-semibold px-1.5 py-0.5 rounded bg-emerald-50 text-[#08964c] border border-emerald-200">
+                                    {b.bookingNumber}
+                                  </span>
+                                )}
+                              </div>
                               <div className="text-gray-600 mt-0.5">{b.equipment}</div>
                               {b.numberOfPeople !== null && (
                                 <div className="text-gray-600 mt-0.5">
@@ -3540,7 +4852,14 @@ const AdminPage = () => {
                               key={l.id}
                               className="border border-gray-200 rounded-lg px-3 py-2 text-xs md:text-sm text-black bg-gray-50"
                             >
-                              <div className="font-semibold">{l.customer}</div>
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-semibold">{l.customer}</span>
+                                {l.bookingNumber && (
+                                  <span className="font-mono text-[11px] font-semibold px-1.5 py-0.5 rounded bg-emerald-50 text-[#08964c] border border-emerald-200">
+                                    {l.bookingNumber}
+                                  </span>
+                                )}
+                              </div>
                               <div className="text-gray-600 mt-0.5">{l.description}</div>
                               <div className="text-gray-600 mt-0.5">
                                 დრო: {l.startTime} • {l.duration}h
@@ -3617,7 +4936,7 @@ const AdminPage = () => {
               </div>
             </div>
 
-            <button className="bg-red-600 text-white px-6 py-2 rounded-lg hover:bg-red-700 transition-colors">
+            <button className="bg-[#08964c] text-white px-6 py-2 rounded-lg hover:bg-[#067a3e] transition-colors font-medium">
               {t('settings.save')}
             </button>
           </div>
@@ -3718,7 +5037,7 @@ const AdminPage = () => {
                   <div className="flex flex-col sm:flex-row gap-3 pt-4">
                     <button
                       type="submit"
-                      className="w-full sm:w-auto bg-red-600 text-white px-6 py-2 rounded-lg hover:bg-red-700 transition-colors text-sm md:text-base"
+                      className="w-full sm:w-auto bg-[#08964c] text-white px-6 py-2 rounded-lg hover:bg-[#067a3e] transition-colors text-sm md:text-base font-medium"
                     >
                       {t('lessonPricing.save')}
                     </button>
@@ -3753,7 +5072,7 @@ const AdminPage = () => {
                 setLessonPricingFormData({ numberOfPeople: '', duration: '', price: '' })
                 setShowLessonPricingForm(true)
               }}
-              className="w-full sm:w-auto bg-red-600 text-white px-4 py-2 rounded-lg hover:bg-red-700 transition-colors text-sm md:text-base"
+              className="w-full sm:w-auto bg-[#08964c] text-white px-4 py-2 rounded-lg hover:bg-[#067a3e] transition-colors text-sm md:text-base font-medium"
             >
               {t('lessonPricing.add')}
             </button>
@@ -4048,7 +5367,7 @@ const AdminPage = () => {
 
         {pricesLoading ? (
           <div className="text-center py-20">
-            <div className="inline-block animate-spin rounded-full h-12 w-12 border-b-2 border-orange-500"></div>
+            <div className="inline-block animate-spin rounded-full h-12 w-12 border-b-2 border-[#08964c]"></div>
             <p className="mt-4 text-black text-[16px]">{t('prices.loading')}</p>
           </div>
         ) : (
@@ -4181,34 +5500,68 @@ const AdminPage = () => {
       >
         <div className="p-4 sm:p-6 flex-1 overflow-y-auto">
           <Link href="/" className="flex items-center space-x-2 mb-6 md:mb-8">
-            <span className="text-xl sm:text-2xl font-bold text-red-600">SkiRental</span>
+            <span className="text-xl sm:text-2xl font-bold text-[#08964c]">SkiRental</span>
             <span className="text-sm sm:text-base text-black hidden sm:inline">{t('adminLabel')}</span>
           </Link>
 
           <nav className="space-y-2">
-            {menuItems.map((item) => (
-              <button
-                key={item.id}
-                onClick={() => {
-                  setActiveTab(item.id)
-                  setSidebarOpen(false)
-                }}
-                className={`w-full flex items-center px-4 py-3 rounded-lg transition-colors ${
-                  activeTab === item.id
-                    ? 'bg-[#08964c] text-white'
-                    : 'text-black '
-                }`}
-              >
-                <span className="font-medium">{t(item.labelKey)}</span>
-              </button>
-            ))}
+            {menuItems.map((item) => {
+              let badgeCount = 0
+              let badgeClass = 'bg-red-600 text-white'
+              if (item.id === 'bookings') {
+                badgeCount = notifications?.pendingBookings ?? 0
+              } else if (item.id === 'lessons') {
+                badgeCount = notifications?.pendingLessons ?? 0
+              } else if (item.id === 'dashboard') {
+                badgeCount = (notifications?.overdueReturns ?? 0) + (notifications?.unassignedLessons ?? 0)
+                badgeClass = (notifications?.overdueReturns ?? 0) > 0 ? 'bg-red-600 text-white' : 'bg-amber-500 text-white'
+              }
+
+              return (
+                <button
+                  key={item.id}
+                  onClick={() => {
+                    setActiveTab(item.id)
+                    setSidebarOpen(false)
+                  }}
+                  className={`w-full flex items-center justify-between px-4 py-3 rounded-lg transition-colors ${
+                    activeTab === item.id
+                      ? 'bg-[#08964c] text-white'
+                      : 'text-gray-700 hover:bg-emerald-50 hover:text-[#08964c]'
+                  }`}
+                >
+                  <span className="font-medium text-[14px]">{t(item.labelKey)}</span>
+                  {badgeCount > 0 && (
+                    <span
+                      className={`ml-2 px-2 py-0.5 rounded-full text-xs font-bold ${
+                        activeTab === item.id ? 'bg-white text-[#08964c]' : badgeClass
+                      }`}
+                    >
+                      {badgeCount}
+                    </span>
+                  )}
+                </button>
+              )
+            })}
           </nav>
         </div>
 
         <div className="p-4 sm:p-6 border-t border-gray-200 space-y-3">
+          <button
+            type="button"
+            onClick={() => setSoundEnabled((prev) => !prev)}
+            className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium border transition-colors ${
+              soundEnabled
+                ? 'bg-emerald-50 text-[#08964c] border-emerald-200 hover:bg-emerald-100'
+                : 'bg-gray-50 text-gray-600 border-gray-200 hover:bg-gray-100'
+            }`}
+          >
+            <span>{soundEnabled ? t('alerts.soundOn') : t('alerts.soundOff')}</span>
+            <span>{soundEnabled ? '🔔' : '🔕'}</span>
+          </button>
           <Link
             href="/"
-            className="flex items-center space-x-2 text-[16px] text-black hover:text-red-600 transition-colors"
+            className="flex items-center space-x-2 text-[16px] text-black hover:text-[#08964c] transition-colors"
           >
             <span>←</span>
             <span>{t('backToSite')}</span>
@@ -4225,7 +5578,72 @@ const AdminPage = () => {
       </aside>
 
       {/* Main Content */}
-      <main className="md:ml-56 lg:ml-64 p-3 sm:p-4 md:p-6 lg:p-8 pt-14 sm:pt-16 md:pt-8">{renderContent()}</main>
+      <main className="md:ml-56 lg:ml-64 p-3 sm:p-4 md:p-6 lg:p-8 pt-14 sm:pt-16 md:pt-8">
+        {newBookingBanner && (
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#08964c] bg-emerald-50 px-4 py-3 shadow-sm">
+            <div className="flex items-center gap-3">
+              <span className="inline-block h-2.5 w-2.5 rounded-full bg-[#08964c] animate-pulse" />
+              <div>
+                <div className="text-sm font-bold text-emerald-950">{t('alerts.newBookingTitle')}</div>
+                <div className="text-xs sm:text-sm text-emerald-900">
+                  {t('alerts.newBookingDesc', {
+                    customer: newBookingBanner.customer,
+                    bookingNumber: newBookingBanner.bookingNumber,
+                  })}
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  if (newBookingBanner.type === 'lesson') {
+                    setLessonsFilter('PENDING')
+                    setLessonsPage(1)
+                    setActiveTab('lessons')
+                  } else {
+                    setBookingsFilter('PENDING')
+                    setBookingsPage(1)
+                    setActiveTab('bookings')
+                  }
+                  setNewBookingBanner(null)
+                }}
+                className="px-3 py-1.5 rounded-lg bg-[#08964c] text-white text-xs font-semibold hover:bg-[#067a3e]"
+              >
+                {t('alerts.viewPending')}
+              </button>
+              <button
+                type="button"
+                onClick={() => setNewBookingBanner(null)}
+                className="px-2 py-1 text-xs font-medium text-emerald-900 hover:text-black"
+                aria-label={t('alerts.dismiss')}
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+        )}
+
+        {success && (
+          <div className="mb-4 flex items-center justify-between gap-2 rounded-lg bg-[#08964c] px-4 py-3 text-sm font-medium text-white shadow-sm">
+            <span>{success}</span>
+            <button type="button" onClick={() => setSuccess(null)} className="text-white/80 hover:text-white">
+              ✕
+            </button>
+          </div>
+        )}
+
+        {error && (
+          <div className="mb-4 flex items-center justify-between gap-2 rounded-lg bg-red-600 px-4 py-3 text-sm font-medium text-white shadow-sm">
+            <span>{error}</span>
+            <button type="button" onClick={() => setError(null)} className="text-white/80 hover:text-white">
+              ✕
+            </button>
+          </div>
+        )}
+
+        {renderContent()}
+      </main>
     </div>
   )
 }

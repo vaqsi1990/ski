@@ -1,0 +1,170 @@
+import { NextResponse } from 'next/server'
+import prisma from '@/lib/prisma'
+import { BookingStatus, LessonStatus } from '@/app/generated/prisma/enums'
+import {
+  lessonRecipientsFromJson,
+  sendLessonBookingEmail,
+  sendRentalBookingEmail,
+} from '@/lib/booking-email'
+
+export const dynamic = 'force-dynamic'
+
+const MAX_BULK_ITEMS = 100
+
+type BulkItemInput = {
+  id: string
+  type?: 'booking' | 'lesson'
+}
+
+export async function POST(request: Request) {
+  try {
+    const body = await request.json()
+    const action = body?.action as string | undefined
+    const status = body?.status as string | undefined
+    const rawItems = Array.isArray(body?.items) ? (body.items as BulkItemInput[]) : []
+
+    const validItems = rawItems
+      .filter((item) => item && typeof item.id === 'string' && item.id.trim() !== '')
+      .slice(0, MAX_BULK_ITEMS)
+
+    if (validItems.length === 0) {
+      return NextResponse.json({ message: 'No items selected' }, { status: 400 })
+    }
+
+    const bookingIds = Array.from(
+      new Set(validItems.filter((item) => item.type !== 'lesson').map((item) => item.id)),
+    )
+    const lessonIds = Array.from(
+      new Set(validItems.filter((item) => item.type === 'lesson').map((item) => item.id)),
+    )
+
+    if (action === 'delete') {
+      const [deletedBookings, deletedLessons] = await prisma.$transaction([
+        bookingIds.length > 0
+          ? prisma.booking.deleteMany({ where: { id: { in: bookingIds } } })
+          : prisma.booking.deleteMany({ where: { id: { in: [] } } }),
+        lessonIds.length > 0
+          ? prisma.lesson.deleteMany({ where: { id: { in: lessonIds } } })
+          : prisma.lesson.deleteMany({ where: { id: { in: [] } } }),
+      ])
+
+      return NextResponse.json({
+        deletedCount: deletedBookings.count + deletedLessons.count,
+      })
+    }
+
+    if (action === 'status') {
+      if (!status || !Object.values(BookingStatus).includes(status as BookingStatus)) {
+        return NextResponse.json({ message: 'Invalid status' }, { status: 400 })
+      }
+
+      const targetBookingStatus = status as BookingStatus
+      const isLessonStatus = Object.values(LessonStatus).includes(status as LessonStatus)
+
+      let updatedCount = 0
+      let skippedCount = 0
+
+      if (bookingIds.length > 0) {
+        const bookingsToNotify =
+          targetBookingStatus === BookingStatus.CONFIRMED
+            ? await prisma.booking.findMany({
+                where: {
+                  id: { in: bookingIds },
+                  status: { not: BookingStatus.CONFIRMED },
+                },
+                include: { products: { include: { product: true } } },
+              })
+            : []
+
+        const updatedBookings = await prisma.booking.updateMany({
+          where: { id: { in: bookingIds } },
+          data: { status: targetBookingStatus },
+        })
+        updatedCount += updatedBookings.count
+
+        if (bookingsToNotify.length > 0) {
+          await Promise.allSettled(
+            bookingsToNotify.map((booking) =>
+              sendRentalBookingEmail({
+                locale: booking.locale,
+                to: booking.email,
+                firstName: booking.firstName,
+                lastName: booking.lastName,
+                phoneNumber: booking.phoneNumber,
+                bookingId: booking.bookingNumber || booking.id,
+                status: BookingStatus.CONFIRMED,
+                startDate: booking.startDate,
+                endDate: booking.endDate,
+                startTime: booking.startTime,
+                duration: booking.duration,
+                numberOfPeople: booking.numberOfPeople,
+                totalPrice: booking.totalPrice,
+                products: booking.products.map((bp) => bp.product),
+              }),
+            ),
+          )
+        }
+      }
+
+      if (lessonIds.length > 0) {
+        if (isLessonStatus) {
+          const targetLessonStatus = status as LessonStatus
+          const lessonsToNotify =
+            targetLessonStatus === LessonStatus.CONFIRMED
+              ? await prisma.lesson.findMany({
+                  where: {
+                    id: { in: lessonIds },
+                    status: { not: LessonStatus.CONFIRMED },
+                  },
+                  include: { teacher: true },
+                })
+              : []
+
+          const updatedLessons = await prisma.lesson.updateMany({
+            where: { id: { in: lessonIds } },
+            data: { status: targetLessonStatus },
+          })
+          updatedCount += updatedLessons.count
+
+          if (lessonsToNotify.length > 0) {
+            await Promise.allSettled(
+              lessonsToNotify.map((lesson) =>
+                sendLessonBookingEmail({
+                  locale: lesson.locale,
+                  bookingId: lesson.bookingNumber || lesson.id,
+                  status: LessonStatus.CONFIRMED,
+                  recipients: lessonRecipientsFromJson(lesson.participants, {
+                    firstName: lesson.firstName,
+                    lastName: lesson.lastName,
+                    email: lesson.email,
+                    phoneNumber: lesson.phoneNumber,
+                  }),
+                  lessonType: lesson.lessonType,
+                  level: lesson.level,
+                  language: lesson.language,
+                  date: lesson.date,
+                  startTime: lesson.startTime,
+                  duration: lesson.duration,
+                  numberOfPeople: lesson.numberOfPeople,
+                  totalPrice: lesson.totalPrice,
+                  teacherName: lesson.teacher
+                    ? `${lesson.teacher.firstname} ${lesson.teacher.lastname}`
+                    : null,
+                }),
+              ),
+            )
+          }
+        } else {
+          skippedCount = lessonIds.length
+        }
+      }
+
+      return NextResponse.json({ updatedCount, skippedCount })
+    }
+
+    return NextResponse.json({ message: 'Invalid bulk action' }, { status: 400 })
+  } catch (error) {
+    console.error('Failed to process bulk booking action', error)
+    return NextResponse.json({ message: 'Failed to process bulk booking action' }, { status: 500 })
+  }
+}

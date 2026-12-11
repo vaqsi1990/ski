@@ -32,13 +32,13 @@ export async function GET(request: Request) {
       bookingsByMonth,
       topProducts,
     ] = await Promise.all([
-      // Total revenue (all confirmed and completed bookings)
+      // Total revenue (all confirmed, picked up, returned, and completed bookings)
       prisma.booking.aggregate({
         _sum: { totalPrice: true },
         where: {
           ...dateFilter,
           status: {
-            in: [BookingStatus.CONFIRMED, BookingStatus.COMPLETED],
+            in: [BookingStatus.CONFIRMED, BookingStatus.PICKED_UP, BookingStatus.RETURNED, BookingStatus.COMPLETED],
           },
         },
       }),
