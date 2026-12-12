@@ -5,6 +5,7 @@ import {
   lessonRecipientsFromJson,
   sendLessonBookingEmail,
   sendRentalBookingEmail,
+  sendReviewRequestEmail,
 } from '@/lib/booking-email'
 
 export const dynamic = 'force-dynamic'
@@ -76,6 +77,18 @@ export async function POST(request: Request) {
               })
             : []
 
+        const bookingsForReview =
+          targetBookingStatus === BookingStatus.RETURNED ||
+          targetBookingStatus === BookingStatus.COMPLETED
+            ? await prisma.booking.findMany({
+                where: {
+                  id: { in: bookingIds },
+                  reviewEmailSentAt: null,
+                  status: { notIn: [BookingStatus.RETURNED, BookingStatus.COMPLETED] },
+                },
+              })
+            : []
+
         const updatedBookings = await prisma.booking.updateMany({
           where: { id: { in: bookingIds } },
           data: { status: targetBookingStatus },
@@ -91,6 +104,8 @@ export async function POST(request: Request) {
                 firstName: booking.firstName,
                 lastName: booking.lastName,
                 phoneNumber: booking.phoneNumber,
+                personalId: booking.personalId,
+                participants: booking.participants,
                 bookingId: booking.bookingNumber || booking.id,
                 status: BookingStatus.CONFIRMED,
                 startDate: booking.startDate,
@@ -99,10 +114,33 @@ export async function POST(request: Request) {
                 duration: booking.duration,
                 numberOfPeople: booking.numberOfPeople,
                 totalPrice: booking.totalPrice,
-                products: booking.products.map((bp) => bp.product),
+                products: booking.products.map((bp) => ({ ...bp.product, quantity: bp.quantity })),
               }),
             ),
           )
+        }
+
+        if (bookingsForReview.length > 0) {
+          const sentIds: string[] = []
+          await Promise.allSettled(
+            bookingsForReview.map(async (b) => {
+              const sent = await sendReviewRequestEmail({
+                locale: b.locale,
+                to: b.email,
+                firstName: b.firstName,
+                lastName: b.lastName,
+                bookingId: b.bookingNumber || b.id,
+                kind: 'booking',
+              })
+              if (sent) sentIds.push(b.id)
+            }),
+          )
+          if (sentIds.length > 0) {
+            await prisma.booking.updateMany({
+              where: { id: { in: sentIds } },
+              data: { reviewEmailSentAt: new Date() },
+            })
+          }
         }
       }
 
@@ -117,6 +155,17 @@ export async function POST(request: Request) {
                     status: { not: LessonStatus.CONFIRMED },
                   },
                   include: { teacher: true },
+                })
+              : []
+
+          const lessonsForReview =
+            targetLessonStatus === LessonStatus.COMPLETED
+              ? await prisma.lesson.findMany({
+                  where: {
+                    id: { in: lessonIds },
+                    reviewEmailSentAt: null,
+                    status: { not: LessonStatus.COMPLETED },
+                  },
                 })
               : []
 
@@ -153,6 +202,29 @@ export async function POST(request: Request) {
                 }),
               ),
             )
+          }
+
+          if (lessonsForReview.length > 0) {
+            const sentIds: string[] = []
+            await Promise.allSettled(
+              lessonsForReview.map(async (l) => {
+                const sent = await sendReviewRequestEmail({
+                  locale: l.locale,
+                  to: l.email,
+                  firstName: l.firstName,
+                  lastName: l.lastName,
+                  bookingId: l.bookingNumber || l.id,
+                  kind: 'lesson',
+                })
+                if (sent) sentIds.push(l.id)
+              }),
+            )
+            if (sentIds.length > 0) {
+              await prisma.lesson.updateMany({
+                where: { id: { in: sentIds } },
+                data: { reviewEmailSentAt: new Date() },
+              })
+            }
           }
         } else {
           skippedCount = lessonIds.length

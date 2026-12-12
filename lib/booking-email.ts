@@ -91,6 +91,43 @@ export type RentalProduct = {
   description?: string | null
   standard?: boolean | null
   professional?: boolean | null
+  quantity?: number | null
+}
+
+export type BookingParticipant = {
+  firstName: string
+  lastName: string
+  email: string
+  phoneNumber: string
+  personalId: string
+}
+
+export function bookingParticipantsFromJson(
+  value: unknown,
+  fallback: BookingParticipant,
+): BookingParticipant[] {
+  if (!Array.isArray(value)) return [fallback]
+
+  const participants: BookingParticipant[] = []
+  for (const item of value) {
+    if (!item || typeof item !== 'object') continue
+    const person = item as Record<string, unknown>
+    const firstName = typeof person.firstName === 'string' ? person.firstName.trim() : ''
+    const lastName = typeof person.lastName === 'string' ? person.lastName.trim() : ''
+    const email = typeof person.email === 'string' ? person.email.trim() : ''
+    const phoneNumber = typeof person.phoneNumber === 'string' ? person.phoneNumber.trim() : ''
+    const personalId = typeof person.personalId === 'string' ? person.personalId.trim() : ''
+    if (!email && !firstName && !lastName) continue
+    participants.push({
+      firstName,
+      lastName,
+      email,
+      phoneNumber,
+      personalId,
+    })
+  }
+
+  return participants.length > 0 ? participants : [fallback]
 }
 
 export type RentalEmailInput = {
@@ -99,6 +136,8 @@ export type RentalEmailInput = {
   firstName: string
   lastName: string
   phoneNumber: string
+  personalId?: string | null
+  participants?: unknown
   bookingId: string
   status: string
   startDate: Date
@@ -277,7 +316,8 @@ function formatProduct(locale: AppLocale, product: RentalProduct) {
     product.professional ? text.professional : '',
   ].filter(Boolean)
   if (badges.length > 0) name += ` (${badges.join(', ')})`
-  return name
+  const prefix = product.quantity && product.quantity > 1 ? `${product.quantity}× ` : ''
+  return `${prefix}${name}`
 }
 
 function durationLabel(locale: AppLocale, hours: number) {
@@ -425,7 +465,11 @@ async function notifyShop(toCustomer: string, subject: string, html: string, tex
   }
 }
 
-function rentalDetails(input: RentalEmailInput, locale: AppLocale): Detail[] {
+function rentalDetails(
+  input: RentalEmailInput,
+  locale: AppLocale,
+  recipient?: BookingParticipant,
+): Detail[] {
   const text = copy[locale]
   const site = labels(locale)
   const equipment = input.products.map((product) => formatProduct(locale, product)).join(', ') || '—'
@@ -434,11 +478,24 @@ function rentalDetails(input: RentalEmailInput, locale: AppLocale): Detail[] {
     ? formatDate(input.startDate, locale)
     : `${formatDate(input.startDate, locale)} – ${formatDate(input.endDate, locale)}`
   const people = Number.parseInt(input.numberOfPeople || '', 10)
+  const primaryFallback: BookingParticipant = {
+    firstName: input.firstName,
+    lastName: input.lastName,
+    email: input.to,
+    phoneNumber: input.phoneNumber,
+    personalId: input.personalId || '',
+  }
+  const activeRecipient = recipient ?? primaryFallback
+  const allParticipants = bookingParticipantsFromJson(input.participants, primaryFallback)
+  const participantNames = allParticipants
+    .map((p) => `${p.firstName} ${p.lastName}`.trim())
+    .filter(Boolean)
+
   const details: Detail[] = [
     { label: text.reference, value: input.bookingId },
-    { label: text.fullName, value: `${input.firstName} ${input.lastName}`.trim() },
-    { label: site.phone, value: input.phoneNumber },
-    { label: site.email, value: input.to },
+    { label: text.fullName, value: `${activeRecipient.firstName} ${activeRecipient.lastName}`.trim() },
+    { label: site.phone, value: activeRecipient.phoneNumber || input.phoneNumber },
+    { label: site.email, value: activeRecipient.email || input.to },
     { label: site.equipment, value: equipment },
     { label: site.dates, value: dates },
     { label: text.days, value: daysLabel(locale, rentalDays(input.startDate, input.endDate)) },
@@ -452,6 +509,9 @@ function rentalDetails(input: RentalEmailInput, locale: AppLocale): Detail[] {
     details.push({ label: site.people, value: peopleLabel(locale, people) })
   } else if (Number.isFinite(people) && people > 1) {
     details.push({ label: site.people, value: peopleLabel(locale, people) })
+  }
+  if (allParticipants.length > 1 && participantNames.length > 1) {
+    details.push({ label: site.participant, value: participantNames.join(', ') })
   }
 
   details.push(
@@ -468,31 +528,74 @@ export async function sendRentalBookingEmail(input: RentalEmailInput) {
     const locale = normalizeLocale(input.locale)
     const text = copy[locale]
     const equipment = input.products.map((product) => formatProduct(locale, product)).join(', ') || '—'
-    const customerName = `${input.firstName} ${input.lastName}`.trim()
-    const customer = renderEmail({
-      locale,
-      preheader: text.bookingIntro,
-      title: text.greeting(customerName || text.hello),
-      intro: text.bookingIntro,
-      details: rentalDetails(input, locale),
-      note: statusNote(locale, input.status),
-    })
+    const primaryFallback: BookingParticipant = {
+      firstName: input.firstName,
+      lastName: input.lastName,
+      email: input.to,
+      phoneNumber: input.phoneNumber,
+      personalId: input.personalId || '',
+    }
+    const allParticipants = bookingParticipantsFromJson(input.participants, primaryFallback)
 
-    const sent = await deliver(
-      input.to.trim(),
-      text.bookingSubject(equipment),
-      customer.html,
-      customer.text
-    )
+    const uniqueRecipients = new Map<string, BookingParticipant>()
+    for (const participant of allParticipants) {
+      const email = participant.email.trim()
+      if (!email) continue
+      const key = email.toLowerCase()
+      if (!uniqueRecipients.has(key)) {
+        uniqueRecipients.set(key, { ...participant, email })
+      }
+    }
+    if (uniqueRecipients.size === 0 && input.to.trim()) {
+      uniqueRecipients.set(input.to.trim().toLowerCase(), {
+        ...primaryFallback,
+        email: input.to.trim(),
+      })
+    }
+
+    let sentAny = false
+    for (const recipient of uniqueRecipients.values()) {
+      const recipientName = `${recipient.firstName} ${recipient.lastName}`.trim()
+      const customer = renderEmail({
+        locale,
+        preheader: text.bookingIntro,
+        title: text.greeting(recipientName || text.hello),
+        intro: text.bookingIntro,
+        details: rentalDetails(input, locale, recipient),
+        note: statusNote(locale, input.status),
+      })
+
+      const sent = await deliver(
+        recipient.email,
+        text.bookingSubject(equipment),
+        customer.html,
+        customer.text
+      )
+      if (sent) sentAny = true
+    }
 
     const staffLocale: AppLocale = 'ka'
     const staffEquipment = input.products.map((product) => formatProduct(staffLocale, product)).join(', ') || '—'
+    const customerName = `${input.firstName} ${input.lastName}`.trim()
+    const staffDetails = rentalDetails(input, staffLocale, primaryFallback)
+    if (allParticipants.length > 1) {
+      const staffGuests = allParticipants
+        .map((p) => {
+          const name = `${p.firstName} ${p.lastName}`.trim()
+          return [name, p.email, p.phoneNumber, p.personalId].filter(Boolean).join(' — ')
+        })
+        .filter(Boolean)
+      if (staffGuests.length > 0) {
+        staffDetails.push({ label: copy.ka.fullName, value: staffGuests.join('; ') })
+      }
+    }
+
     const staff = renderEmail({
       locale: staffLocale,
       preheader: copy.ka.staffIntro,
       title: copy.ka.staffIntro,
       intro: copy.ka.staffIntro,
-      details: rentalDetails(input, staffLocale),
+      details: staffDetails,
       note: null,
     })
     await notifyShop(
@@ -502,7 +605,7 @@ export async function sendRentalBookingEmail(input: RentalEmailInput) {
       staff.text
     )
 
-    return sent
+    return sentAny
   } catch (error) {
     console.error('[email] Failed to send rental confirmation', error)
     return false
@@ -606,6 +709,100 @@ export async function sendLessonBookingEmail(input: LessonEmailInput) {
     return allSent
   } catch (error) {
     console.error('[email] Failed to send lesson confirmation', error)
+    return false
+  }
+}
+
+const GOOGLE_REVIEW_URL =
+  'https://search.google.com/local/writereview?placeid=ChIJ8QjsMwApRUARUr6vGFO17_E'
+
+const reviewCopy = {
+  ka: {
+    subject: 'გმადლობთ სტუმრობისთვის — Ski Rent Fanatic გუდაური',
+    intro: (ref: string) =>
+      `იმედი გვაქვს, ისიამოვნეთ სრიალით გუდაურში! თქვენი ჯავშანი (${ref}) დასრულებულია.`,
+    ask: 'თუ კმაყოფილი დარჩით ჩვენი აღჭურვილობითა და სერვისით, ძალიან გაგვიხარდება თქვენი მოკლე შეფასება Google-ზე — ეს მხოლოდ 30 წამს წაგართმევთ.',
+    cta: 'დატოვეთ შეფასება Google-ზე',
+  },
+  en: {
+    subject: 'Thank you for riding with us — Ski Rent Fanatic Gudauri',
+    intro: (ref: string) =>
+      `We hope you had a great time on the slopes in Gudauri! Your booking (${ref}) is now complete.`,
+    ask: 'If you enjoyed our gear and service, we would really appreciate a quick 30-second review on Google Maps.',
+    cta: 'Leave a Google Review',
+  },
+  ru: {
+    subject: 'Спасибо за визит — Ski Rent Fanatic Гудаури',
+    intro: (ref: string) =>
+      `Надеемся, вы отлично покатались в Гудаури! Ваше бронирование (${ref}) завершено.`,
+    ask: 'Если вам понравились наше снаряжение и сервис, будем очень благодарны за короткий отзыв на Google Картах — это займет всего 30 секунд.',
+    cta: 'Оставить отзыв в Google',
+  },
+} as const
+
+export async function sendReviewRequestEmail(input: {
+  locale?: unknown
+  to: string
+  firstName: string
+  lastName: string
+  bookingId: string
+  kind: 'booking' | 'lesson'
+}): Promise<boolean> {
+  try {
+    const locale = normalizeLocale(input.locale)
+    const text = copy[locale]
+    const rev = reviewCopy[locale]
+    const siteLabels = labels(locale)
+    const customerName = `${input.firstName} ${input.lastName}`.trim()
+    const greeting = customerName ? text.greeting(customerName) : text.hello
+
+    const html = `<!DOCTYPE html>
+<html lang="${locale}">
+  <body style="margin:0;padding:0;background:#fcfcfb;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#fcfcfb;padding:24px 12px;">
+      <tr>
+        <td align="center">
+          <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e5e7eb;">
+            <tr>
+              <td style="background:#08964c;padding:22px 28px;">
+                <div style="color:#ffffff;font-family:Arial,Helvetica,sans-serif;font-size:13px;letter-spacing:0.08em;text-transform:uppercase;">Ski Rent Fanatic</div>
+                <div style="color:#ffffff;font-family:Arial,Helvetica,sans-serif;font-size:22px;font-weight:700;margin-top:6px;">${escapeHtml(greeting)}</div>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:28px;font-family:Arial,Helvetica,sans-serif;color:#111111;">
+                <p style="margin:0 0 14px;font-size:16px;line-height:1.6;">${escapeHtml(rev.intro(input.bookingId))}</p>
+                <p style="margin:0 0 24px;font-size:15px;line-height:1.6;color:#374151;">${escapeHtml(rev.ask)}</p>
+                <div style="margin:0 0 24px;">
+                  <a href="${GOOGLE_REVIEW_URL}" target="_blank" rel="noopener noreferrer" style="display:inline-block;background:#08964c;color:#ffffff;font-weight:700;font-size:15px;text-decoration:none;padding:13px 24px;border-radius:10px;">${escapeHtml(rev.cta)}</a>
+                </div>
+                <p style="margin:0;font-size:13px;line-height:1.6;color:#6b7280;">
+                  ${escapeHtml(siteLabels.location)}<br />
+                  <a href="${SITE_URL}" style="color:#08964c;text-decoration:none;">skirentfanatic.ge</a>
+                </p>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>`
+
+    const plain = [
+      greeting,
+      '',
+      rev.intro(input.bookingId),
+      rev.ask,
+      '',
+      `${rev.cta}: ${GOOGLE_REVIEW_URL}`,
+      '',
+      text.footer,
+    ].join('\n')
+
+    return await deliver(input.to.trim(), rev.subject, html, plain)
+  } catch (error) {
+    console.error('[email] Failed to send review request', error)
     return false
   }
 }

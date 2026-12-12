@@ -35,6 +35,24 @@ const nextConfig: NextConfig = {
           },
         ],
       },
+      {
+        source: '/ski.mp4',
+        headers: [
+          {
+            key: 'Cache-Control',
+            value: 'public, max-age=604800, stale-while-revalidate=86400',
+          },
+        ],
+      },
+      {
+        source: '/images/ski-poster.jpg',
+        headers: [
+          {
+            key: 'Cache-Control',
+            value: 'public, max-age=604800, stale-while-revalidate=86400',
+          },
+        ],
+      },
     ];
   },
 };

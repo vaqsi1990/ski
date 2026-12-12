@@ -1,106 +1,524 @@
 import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
-import { BookingStatus } from '@/app/generated/prisma/enums'
-import { normalizeLocale } from '@/lib/booking-email'
+import {
+  BookingStatus,
+  LessonLanguage,
+  LessonLevel,
+  LessonStatus,
+  LessonType,
+} from '@/app/generated/prisma/enums'
+import type { Prisma } from '@/app/generated/prisma/client'
+import { lessonRecipientsFromJson, normalizeLocale } from '@/lib/booking-email'
+import {
+  businessDayEnd,
+  businessDayStart,
+  formatTbilisiYmd,
+  getTodayTbilisiYmd,
+  isYmd,
+  utcDayEnd,
+  utcDayStart,
+} from '@/lib/date-range'
+import { doTimeRangesOverlap } from '@/lib/lesson-clashes'
+import { checkRateLimit, isHoneypotTriggered } from '@/lib/rate-limit'
 
 export const dynamic = 'force-dynamic'
 
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const VEHICLE_TYPES = new Set(['QUAD_BIKE', 'BAG', 'BURAN', 'WRANGLER_JEEP'])
+const INACTIVE_BOOKING_STATUSES = [
+  BookingStatus.CANCELLED,
+  BookingStatus.RETURNED,
+  BookingStatus.COMPLETED,
+  BookingStatus.NO_SHOW,
+]
+
+const DEFAULT_LESSON_PRICING: Record<number, Record<number, number>> = {
+  1: { 1: 120, 2: 200, 3: 270 },
+  2: { 1: 200, 2: 360, 3: 480 },
+  3: { 1: 270, 2: 480, 3: 720 },
+  4: { 1: 400, 2: 640, 3: 960 },
+}
+
+class BookingHttpError extends Error {
+  status: number
+  code?: string
+  extra?: Record<string, unknown>
+
+  constructor(
+    status: number,
+    message: string,
+    code?: string,
+    extra?: Record<string, unknown>,
+  ) {
+    super(message)
+    this.status = status
+    this.code = code
+    this.extra = extra
+  }
+}
+
+function parseInputYmd(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  const trimmed = value.trim()
+  if (!trimmed) return null
+  if (isYmd(trimmed)) return trimmed
+  const d = new Date(trimmed)
+  if (Number.isNaN(d.getTime())) return null
+  return formatTbilisiYmd(d)
+}
+
+function normalizeItems(body: Record<string, unknown>): Array<{ productId: string; quantity: number }> {
+  const merged = new Map<string, number>()
+
+  if (Array.isArray(body.items)) {
+    for (const raw of body.items) {
+      if (!raw || typeof raw !== 'object') continue
+      const row = raw as Record<string, unknown>
+      const productId = typeof row.productId === 'string' ? row.productId.trim() : ''
+      if (!productId) continue
+      const qtyRaw = Number(row.quantity)
+      const qty = Number.isFinite(qtyRaw) ? Math.min(20, Math.max(1, Math.floor(qtyRaw))) : 1
+      merged.set(productId, Math.min(20, (merged.get(productId) ?? 0) + qty))
+    }
+  }
+
+  if (merged.size === 0) {
+    const legacyIds = Array.isArray(body.productIds)
+      ? body.productIds
+      : typeof body.productId === 'string' && body.productId.trim()
+        ? [body.productId]
+        : []
+
+    for (const rawId of legacyIds) {
+      if (typeof rawId !== 'string') continue
+      const id = rawId.trim()
+      if (!id) continue
+      merged.set(id, Math.min(20, (merged.get(id) ?? 0) + 1))
+    }
+  }
+
+  return Array.from(merged.entries()).map(([productId, quantity]) => ({
+    productId,
+    quantity,
+  }))
+}
+
+function inclusiveDayCount(startYmd: string, endYmd: string): number {
+  const [sy, sm, sd] = startYmd.split('-').map(Number)
+  const [ey, em, ed] = endYmd.split('-').map(Number)
+  const diff = Date.UTC(ey, em - 1, ed) - Date.UTC(sy, sm - 1, sd)
+  return Math.floor(diff / 86400000) + 1
+}
+
 export async function POST(request: Request) {
   try {
-    const body = await request.json()
-    const {
-      productIds, // Changed from productId to productIds (array)
-      firstName,
-      lastName,
-      phoneNumber,
-      email,
-      personalId,
-      numberOfPeople,
-      startDate,
-      endDate,
-      startTime,
-      duration,
-      totalPrice,
-      locale,
-    } = body
+    const rate = checkRateLimit(request, 'bookings', 10, 10 * 60 * 1000)
+    if (!rate.allowed) {
+      return NextResponse.json(
+        {
+          code: 'RATE_LIMITED',
+          message: 'Too many booking requests. Please wait a few minutes and try again.',
+        },
+        { status: 429, headers: { 'Retry-After': String(rate.retryAfterSec) } },
+      )
+    }
 
-    // Support both old format (single productId) and new format (productIds array)
-    const productIdArray = productIds || (body.productId ? [body.productId] : [])
+    const body = (await request.json()) as Record<string, unknown>
 
-    if (!productIdArray || productIdArray.length === 0 || !firstName || !lastName || !phoneNumber || !email || !personalId || !startDate || !endDate || !totalPrice) {
+    if (isHoneypotTriggered(body)) {
+      return NextResponse.json({ message: 'Invalid submission' }, { status: 400 })
+    }
+
+    const items = normalizeItems(body)
+    const parsedPeopleRaw = parseInt(String(body.numberOfPeople ?? '1'), 10)
+    const guestCount = Number.isFinite(parsedPeopleRaw)
+      ? Math.min(10, Math.max(1, parsedPeopleRaw))
+      : 1
+    const numberOfPeople = String(guestCount)
+
+    const rawFirstName = typeof body.firstName === 'string' ? body.firstName.trim() : ''
+    const rawLastName = typeof body.lastName === 'string' ? body.lastName.trim() : ''
+    const rawPhoneNumber = typeof body.phoneNumber === 'string' ? body.phoneNumber.trim() : ''
+    const rawEmail = typeof body.email === 'string' ? body.email.trim() : ''
+    const rawPersonalId = typeof body.personalId === 'string' ? body.personalId.trim() : ''
+    const startTime = typeof body.startTime === 'string' ? body.startTime.trim() : ''
+    const durationRaw = body.duration !== undefined && body.duration !== '' ? Number(body.duration) : null
+    const locale = normalizeLocale(body.locale)
+
+    type ParticipantInput = {
+      firstName: string
+      lastName: string
+      email: string
+      phoneNumber: string
+      personalId: string
+    }
+
+    let normalizedParticipants: ParticipantInput[] = []
+    if (Array.isArray(body.participants) && body.participants.length > 0) {
+      normalizedParticipants = body.participants
+        .filter((entry): entry is Record<string, unknown> => Boolean(entry) && typeof entry === 'object')
+        .map((entry) => ({
+          firstName: typeof entry.firstName === 'string' ? entry.firstName.trim() : '',
+          lastName: typeof entry.lastName === 'string' ? entry.lastName.trim() : '',
+          email: typeof entry.email === 'string' ? entry.email.trim() : '',
+          phoneNumber: typeof entry.phoneNumber === 'string' ? entry.phoneNumber.trim() : '',
+          personalId: typeof entry.personalId === 'string' ? entry.personalId.trim() : '',
+        }))
+    } else if (guestCount === 1) {
+      normalizedParticipants = [
+        {
+          firstName: rawFirstName,
+          lastName: rawLastName,
+          email: rawEmail,
+          phoneNumber: rawPhoneNumber,
+          personalId: rawPersonalId,
+        },
+      ]
+    }
+
+    if (items.length === 0) {
       return NextResponse.json({ message: 'Missing required fields' }, { status: 400 })
     }
 
-    // Default numberOfPeople to '1' if not provided
-    const finalNumberOfPeople = numberOfPeople || '1'
+    if (normalizedParticipants.length < guestCount) {
+      return NextResponse.json(
+        { message: `Please provide valid contact details for all ${guestCount} guests` },
+        { status: 400 },
+      )
+    }
 
-    // Validate dates
-    const start = new Date(startDate)
-    const end = new Date(endDate)
-    
-    // Normalize dates to compare only the date part (ignore time)
-    const startDateOnly = new Date(start.getFullYear(), start.getMonth(), start.getDate())
-    const endDateOnly = new Date(end.getFullYear(), end.getMonth(), end.getDate())
-    
-    if (endDateOnly < startDateOnly) {
+    const guestsToSave = normalizedParticipants.slice(0, guestCount)
+    for (const guest of guestsToSave) {
+      if (
+        !guest.firstName ||
+        !guest.lastName ||
+        !guest.phoneNumber ||
+        guest.phoneNumber.replace(/\D/g, '').length < 6 ||
+        !EMAIL_RE.test(guest.email) ||
+        !guest.personalId
+      ) {
+        return NextResponse.json(
+          { message: `Please provide valid contact details for all ${guestCount} guests` },
+          { status: 400 },
+        )
+      }
+    }
+
+    const primary = guestsToSave[0]
+    const firstName = primary.firstName
+    const lastName = primary.lastName
+    const phoneNumber = primary.phoneNumber
+    const email = primary.email
+    const personalId = primary.personalId
+
+    const startYmd = parseInputYmd(body.startDate)
+    const endYmd = parseInputYmd(body.endDate)
+    if (!startYmd || !endYmd) {
+      return NextResponse.json({ message: 'Valid startDate and endDate are required' }, { status: 400 })
+    }
+
+    const todayYmd = getTodayTbilisiYmd()
+    if (startYmd < todayYmd) {
+      return NextResponse.json({ message: 'Start date cannot be in the past' }, { status: 400 })
+    }
+
+    if (endYmd < startYmd) {
       return NextResponse.json({ message: 'End date must be on or after start date' }, { status: 400 })
     }
-    
-    // Validate booking period (max 2 weeks / 14 days)
-    // Calculate days including both start and end dates (same-day = 1 day)
-    const diffTime = endDateOnly.getTime() - startDateOnly.getTime()
-    const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24)) + 1
-    if (diffDays > 14) {
-      return NextResponse.json({ message: 'Booking period cannot exceed 2 weeks (14 days)' }, { status: 400 })
+
+    const days = inclusiveDayCount(startYmd, endYmd)
+    if (days < 1 || days > 14) {
+      return NextResponse.json(
+        { message: 'Booking period cannot exceed 2 weeks (14 days)' },
+        { status: 400 },
+      )
     }
 
-    // Check if all products exist
-    const products = await prisma.product.findMany({
-      where: { id: { in: productIdArray } },
-    })
+    const startDate = businessDayStart(startYmd)!
+    const endDate = businessDayStart(endYmd)!
+    const rangeEnd = businessDayEnd(endYmd)!
 
-    if (products.length !== productIdArray.length) {
-      return NextResponse.json({ message: 'One or more products not found' }, { status: 404 })
+    // Optional bundled lesson validation before transaction
+    let lessonInput: {
+      lessonType: LessonType
+      level: LessonLevel
+      language: LessonLanguage
+      dateYmd: string
+      lessonDate: Date
+      startTime: string
+      duration: number
+      numberOfPeople: number
+    } | null = null
+
+    if (body.lesson && typeof body.lesson === 'object') {
+      const l = body.lesson as Record<string, unknown>
+      const lessonType = String(l.lessonType || '') as LessonType
+      const level = String(l.level || '') as LessonLevel
+      const language = String(l.language || '') as LessonLanguage
+      const dateYmd = parseInputYmd(l.date)
+      const lessonStartTime = typeof l.startTime === 'string' ? l.startTime.trim() : ''
+      const lessonDuration = parseInt(String(l.duration || ''), 10)
+      const lessonPeople = parseInt(String(l.numberOfPeople || ''), 10)
+
+      if (
+        !Object.values(LessonType).includes(lessonType) ||
+        !Object.values(LessonLevel).includes(level) ||
+        !Object.values(LessonLanguage).includes(language) ||
+        !dateYmd
+      ) {
+        return NextResponse.json({ message: 'Invalid optional lesson details' }, { status: 400 })
+      }
+
+      if (dateYmd < todayYmd) {
+        return NextResponse.json({ message: 'Lesson date cannot be in the past' }, { status: 400 })
+      }
+
+      if (!Number.isInteger(lessonPeople) || lessonPeople < 1 || lessonPeople > 4) {
+        return NextResponse.json(
+          { message: 'Lesson participants must be between 1 and 4' },
+          { status: 400 },
+        )
+      }
+
+      if (![1, 2, 3].includes(lessonDuration)) {
+        return NextResponse.json({ message: 'Lesson duration must be 1, 2, or 3 hours' }, { status: 400 })
+      }
+
+      const [hour] = lessonStartTime.split(':').map(Number)
+      if (!/^\d{2}:\d{2}$/.test(lessonStartTime) || hour < 10 || hour > 15) {
+        return NextResponse.json(
+          { message: 'Lesson start time must be between 10:00 and 15:00' },
+          { status: 400 },
+        )
+      }
+
+      lessonInput = {
+        lessonType,
+        level,
+        language,
+        dateYmd,
+        lessonDate: utcDayStart(dateYmd)!,
+        startTime: lessonStartTime,
+        duration: lessonDuration,
+        numberOfPeople: lessonPeople,
+      }
     }
 
-    // Create booking with multiple products
-    const booking = await prisma.booking.create({
-      data: {
-        firstName,
-        lastName,
-        phoneNumber,
-        email,
-        personalId,
-        numberOfPeople: finalNumberOfPeople || null,
-        startDate: start,
-        endDate: end,
-        startTime: startTime || null,
-        duration: duration ? parseInt(duration) : null,
-        totalPrice: parseFloat(totalPrice),
-        status: BookingStatus.PENDING,
-        locale: normalizeLocale(locale),
-        products: {
-          create: productIdArray.map((productId: string) => ({
-            productId,
-          })),
-        },
-      },
-      include: {
-        products: {
-          include: {
-            product: true,
+    const result = await prisma.$transaction(async (tx) => {
+      const productIds = items.map((i) => i.productId)
+      const products = await tx.product.findMany({
+        where: { id: { in: productIds } },
+      })
+
+      if (products.length !== productIds.length) {
+        throw new BookingHttpError(404, 'One or more products not found', 'PRODUCT_NOT_FOUND')
+      }
+
+      const productMap = new Map(products.map((p) => [p.id, p]))
+      const hasVehicle = products.some((p) => VEHICLE_TYPES.has(p.type))
+
+      if (hasVehicle) {
+        const [hour] = startTime.split(':').map(Number)
+        if (!/^\d{2}:\d{2}$/.test(startTime) || hour < 10 || hour > 15) {
+          throw new BookingHttpError(
+            400,
+            'Vehicle start time must be between 10:00 and 15:00',
+            'INVALID_VEHICLE_TIME',
+          )
+        }
+      }
+
+      // Real stock availability check for products with tracked stock
+      const trackedIds = products.filter((p) => p.stock !== null).map((p) => p.id)
+      if (trackedIds.length > 0) {
+        const overlapping = await tx.booking.findMany({
+          where: {
+            status: { notIn: INACTIVE_BOOKING_STATUSES },
+            startDate: { lte: rangeEnd },
+            endDate: { gte: startDate },
+            products: {
+              some: { productId: { in: trackedIds } },
+            },
+          },
+          select: {
+            startTime: true,
+            products: {
+              where: { productId: { in: trackedIds } },
+              select: { productId: true, quantity: true },
+            },
+          },
+        })
+
+        for (const item of items) {
+          const product = productMap.get(item.productId)!
+          if (product.stock === null) continue
+          const isVehicle = VEHICLE_TYPES.has(product.type)
+
+          let bookedQty = 0
+          for (const existing of overlapping) {
+            if (isVehicle && existing.startTime && existing.startTime !== startTime) {
+              continue
+            }
+            for (const line of existing.products) {
+              if (line.productId === item.productId) {
+                bookedQty += line.quantity || 1
+              }
+            }
+          }
+
+          const remaining = Math.max(0, product.stock - bookedQty)
+          if (item.quantity > remaining) {
+            throw new BookingHttpError(
+              409,
+              `${product.type.replace(/_/g, ' ')} has only ${remaining} unit(s) available for the selected dates`,
+              'OUT_OF_STOCK',
+              { productId: product.id, remaining },
+            )
+          }
+        }
+      }
+
+      // Always calculate totalPrice strictly on the server
+      let dailyTotal = 0
+      for (const item of items) {
+        const product = productMap.get(item.productId)!
+        dailyTotal += product.price * item.quantity
+      }
+      const serverTotalPrice = Math.round(dailyTotal * days * 100) / 100
+
+      // Optional lesson creation + instructor availability check inside the same transaction
+      let createdLesson: Prisma.LessonGetPayload<Record<string, never>> | null = null
+      if (lessonInput) {
+        const [totalInstructors, dayLessons, pricingRow] = await Promise.all([
+          tx.teacher.count(),
+          tx.lesson.findMany({
+            where: {
+              date: {
+                gte: utcDayStart(lessonInput.dateYmd)!,
+                lte: utcDayEnd(lessonInput.dateYmd)!,
+              },
+              status: { not: LessonStatus.CANCELLED },
+            },
+            select: { startTime: true, duration: true },
+          }),
+          tx.lessonPricing.findUnique({
+            where: {
+              numberOfPeople_duration: {
+                numberOfPeople: lessonInput.numberOfPeople,
+                duration: lessonInput.duration,
+              },
+            },
+          }),
+        ])
+
+        if (totalInstructors > 0) {
+          const overlappingLessons = dayLessons.filter((existing) =>
+            doTimeRangesOverlap(
+              lessonInput!.startTime,
+              lessonInput!.duration,
+              existing.startTime,
+              existing.duration,
+            ),
+          ).length
+          if (overlappingLessons >= totalInstructors) {
+            throw new BookingHttpError(
+              409,
+              'No instructors available for the selected lesson date and time',
+              'NO_INSTRUCTOR_AVAILABLE',
+            )
+          }
+        }
+
+        const lessonPrice =
+          pricingRow?.price ??
+          DEFAULT_LESSON_PRICING[lessonInput.numberOfPeople]?.[lessonInput.duration]
+
+        if (!lessonPrice) {
+          throw new BookingHttpError(400, 'Invalid lesson pricing combination')
+        }
+
+        createdLesson = await tx.lesson.create({
+          data: {
+            numberOfPeople: lessonInput.numberOfPeople,
+            duration: lessonInput.duration,
+            level: lessonInput.level,
+            lessonType: lessonInput.lessonType,
+            date: lessonInput.lessonDate,
+            startTime: lessonInput.startTime,
+            language: lessonInput.language,
+            firstName,
+            lastName,
+            phoneNumber,
+            email,
+            personalId,
+            totalPrice: lessonPrice,
+            status: LessonStatus.PENDING,
+            locale,
+            participants: lessonRecipientsFromJson(
+              guestsToSave.slice(0, lessonInput.numberOfPeople),
+              {
+                firstName,
+                lastName,
+                email,
+                phoneNumber,
+              },
+            ) as Prisma.InputJsonValue,
+          },
+        })
+      }
+
+      const booking = await tx.booking.create({
+        data: {
+          firstName,
+          lastName,
+          phoneNumber,
+          email,
+          personalId,
+          participants: guestsToSave as Prisma.InputJsonValue,
+          numberOfPeople,
+          startDate,
+          endDate,
+          startTime: hasVehicle ? startTime : null,
+          duration: hasVehicle ? (durationRaw && Number.isFinite(durationRaw) ? durationRaw : 1) : null,
+          totalPrice: serverTotalPrice,
+          status: BookingStatus.PENDING,
+          locale,
+          products: {
+            create: items.map((item) => ({
+              productId: item.productId,
+              quantity: item.quantity,
+            })),
           },
         },
-      },
+        include: {
+          products: {
+            include: { product: true },
+          },
+        },
+      })
+
+      return { booking, createdLesson }
     })
 
+    const { booking, createdLesson } = result
     const equipmentList = booking.products
-      .map((bp) => `${bp.product.type}${bp.product.size ? ` (${bp.product.size})` : ''}`)
+      .map(
+        (bp) =>
+          `${bp.quantity > 1 ? `${bp.quantity}× ` : ''}${bp.product.type}${bp.product.size ? ` (${bp.product.size})` : ''}`,
+      )
       .join(', ')
+
+    const lessonTotalPrice = createdLesson?.totalPrice ?? 0
+    const grandTotal = Math.round((booking.totalPrice + lessonTotalPrice) * 100) / 100
 
     return NextResponse.json({
       id: booking.id,
       bookingNumber: booking.bookingNumber,
+      totalPrice: booking.totalPrice,
+      lessonId: createdLesson?.id ?? null,
+      lessonBookingNumber: createdLesson?.bookingNumber ?? null,
+      lessonTotalPrice,
+      grandTotal,
       message: 'Booking created successfully',
       booking: {
         id: booking.id,
@@ -112,10 +530,29 @@ export async function POST(request: Request) {
         totalPrice: booking.totalPrice,
         status: booking.status,
       },
+      lesson: createdLesson
+        ? {
+            id: createdLesson.id,
+            bookingNumber: createdLesson.bookingNumber,
+            totalPrice: createdLesson.totalPrice,
+            date: createdLesson.date,
+            startTime: createdLesson.startTime,
+            duration: createdLesson.duration,
+          }
+        : null,
     })
   } catch (error) {
+    if (error instanceof BookingHttpError) {
+      return NextResponse.json(
+        {
+          code: error.code,
+          message: error.message,
+          ...(error.extra || {}),
+        },
+        { status: error.status },
+      )
+    }
     console.error('Failed to create booking', error)
     return NextResponse.json({ message: 'Failed to create booking' }, { status: 500 })
   }
 }
-

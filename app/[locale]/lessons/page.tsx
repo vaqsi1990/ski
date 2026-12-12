@@ -70,11 +70,17 @@ const DEFAULT_PRICING: Record<number, Record<number, number>> = {
 
 const LessonsPage = () => {
   const t = useTranslations('lessons')
+  const tFlow = useTranslations('bookingFlow')
   const locale = useLocale()
   const router = useRouter()
 
   const [submitting, setSubmitting] = useState(false)
   const [errors, setErrors] = useState<Record<string, string>>({})
+  const [submitError, setSubmitError] = useState<string | null>(null)
+  const [honeypot, setHoneypot] = useState('')
+  const [slotAvailability, setSlotAvailability] = useState<
+    Record<string, { available: boolean; isPast: boolean }>
+  >({})
   const [success, setSuccess] = useState(false)
   const [showSuccessPopup, setShowSuccessPopup] = useState(false)
   const [lessonInfo, setLessonInfo] = useState<{
@@ -153,6 +159,32 @@ const LessonsPage = () => {
     timeSlots.push(`${hour.toString().padStart(2, '0')}:00`)
   }
 
+  // Fetch instructor slot availability when lesson date or duration changes
+  useEffect(() => {
+    if (!formData.date) {
+      setSlotAvailability({})
+      return
+    }
+    let active = true
+    const y = formData.date.getFullYear()
+    const m = String(formData.date.getMonth() + 1).padStart(2, '0')
+    const d = String(formData.date.getDate()).padStart(2, '0')
+    const qs = new URLSearchParams({
+      date: `${y}-${m}-${d}`,
+      duration: formData.duration || '1',
+    })
+    fetch(`/api/lessons/availability?${qs.toString()}`, { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (!active || !json) return
+        setSlotAvailability(json.slots || {})
+      })
+      .catch((err) => console.error('Failed to check lesson availability', err))
+    return () => {
+      active = false
+    }
+  }, [formData.date, formData.duration])
+
   // Auto-calculate price when numberOfPeople and duration change
   useEffect(() => {
     if (formData.numberOfPeople && formData.duration) {
@@ -171,6 +203,7 @@ const LessonsPage = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setErrors({})
+    setSubmitError(null)
     setSuccess(false)
     setSubmitting(true)
 
@@ -218,6 +251,7 @@ const LessonsPage = () => {
           phoneNumber: primaryParticipant.phoneNumber,
           personalId: primaryParticipant.personalId,
           participants: validated.participants,
+          website: honeypot,
           locale,
         }),
       })
@@ -261,7 +295,7 @@ const LessonsPage = () => {
         })
         setErrors(newErrors)
       } else {
-        alert(err instanceof Error ? err.message : 'Failed to create lesson booking')
+        setSubmitError(err instanceof Error ? err.message : 'Failed to create lesson booking')
       }
     } finally {
       setSubmitting(false)
@@ -549,11 +583,15 @@ const LessonsPage = () => {
                 }`}
               >
                 <option value="">{t('selectTime')}</option>
-                {timeSlots.map((time) => (
-                  <option key={time} value={time}>
-                    {time}
-                  </option>
-                ))}
+                {timeSlots.map((time) => {
+                  const slotInfo = slotAvailability[time]
+                  const disabled = slotInfo ? !slotInfo.available : false
+                  return (
+                    <option key={time} value={time} disabled={disabled}>
+                      {time} {disabled ? `(${tFlow('slotFull')})` : ''}
+                    </option>
+                  )
+                })}
               </select>
               {errors.startTime && (
                 <p className="text-red-500 text-[18px] mt-1">{errors.startTime}</p>
@@ -707,6 +745,24 @@ const LessonsPage = () => {
                   <span className="font-semibold">{t('totalPrice')}: </span>
                   <span className="text-[#08964c] font-bold">{formatCurrency(formData.totalPrice)}</span>
                 </div>
+              </div>
+            )}
+
+            <div className="sr-only" aria-hidden="true">
+              <label htmlFor="lesson-website">Website</label>
+              <input
+                id="lesson-website"
+                type="text"
+                tabIndex={-1}
+                autoComplete="off"
+                value={honeypot}
+                onChange={(e) => setHoneypot(e.target.value)}
+              />
+            </div>
+
+            {submitError && (
+              <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
+                {submitError}
               </div>
             )}
 

@@ -27,6 +27,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       size: product.size,
       standard: product.standard,
       professional: product.professional,
+      stock: product.stock,
       description: product.description,
       bookingsCount: product._count.bookingProducts,
       createdAt: product.createdAt,
@@ -49,6 +50,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       size?: ProductSize | null
       standard?: boolean
       professional?: boolean
+      stock?: number | null
       description?: string | null
     } = {}
 
@@ -70,6 +72,14 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     
     if (body.standard !== undefined) updateData.standard = body.standard === true
     if (body.professional !== undefined) updateData.professional = body.professional === true
+    if (body.stock !== undefined) {
+      if (body.stock === null || body.stock === '') {
+        updateData.stock = null
+      } else {
+        const parsedStock = parseInt(String(body.stock), 10)
+        updateData.stock = Number.isFinite(parsedStock) && parsedStock >= 0 ? parsedStock : null
+      }
+    }
     if (body.description !== undefined) updateData.description = body.description || null
 
     const product = await prisma.product.update({
@@ -89,6 +99,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       size: product.size,
       standard: product.standard,
       professional: product.professional,
+      stock: product.stock,
       description: product.description,
       bookingsCount: product._count.bookingProducts,
       createdAt: product.createdAt,

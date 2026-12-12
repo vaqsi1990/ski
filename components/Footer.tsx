@@ -114,6 +114,11 @@ export default function Footer() {
                   {t('service4')}
                 </Link>
               </li>
+              <li>
+                <Link href="/booking/status" className="text-neutral-400 transition-colors hover:text-white">
+                  {t('checkBooking')}
+                </Link>
+              </li>
             </ul>
           </div>
 

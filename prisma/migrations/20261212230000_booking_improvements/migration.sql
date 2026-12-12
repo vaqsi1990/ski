@@ -1,0 +1,4 @@
+ALTER TABLE "Product" ADD COLUMN "stock" INTEGER;
+ALTER TABLE "BookingProduct" ADD COLUMN "quantity" INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE "Booking" ADD COLUMN "reviewEmailSentAt" TIMESTAMP(6);
+ALTER TABLE "Lesson" ADD COLUMN "reviewEmailSentAt" TIMESTAMP(6);

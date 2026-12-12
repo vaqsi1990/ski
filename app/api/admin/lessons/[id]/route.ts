@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { LessonStatus } from '@/app/generated/prisma/enums'
-import { lessonRecipientsFromJson, sendLessonBookingEmail } from '@/lib/booking-email'
+import { lessonRecipientsFromJson, sendLessonBookingEmail, sendReviewRequestEmail } from '@/lib/booking-email'
 import { formatUtcYmd, utcDayEnd, utcDayStart } from '@/lib/date-range'
 import { findLessonClashesForTeacher } from '@/lib/lesson-clashes'
 
@@ -27,6 +27,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         id: true,
         bookingNumber: true,
         status: true,
+        reviewEmailSentAt: true,
         date: true,
         startTime: true,
         duration: true,
@@ -133,6 +134,27 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         totalPrice: lesson.totalPrice,
         teacherName: lesson.teacher ? `${lesson.teacher.firstname} ${lesson.teacher.lastname}` : null,
       })
+    }
+
+    if (
+      !existing.reviewEmailSentAt &&
+      existing.status !== LessonStatus.COMPLETED &&
+      lesson.status === LessonStatus.COMPLETED
+    ) {
+      const sentReview = await sendReviewRequestEmail({
+        locale: lesson.locale,
+        to: lesson.email,
+        firstName: lesson.firstName,
+        lastName: lesson.lastName,
+        bookingId: lesson.bookingNumber || lesson.id,
+        kind: 'lesson',
+      })
+      if (sentReview) {
+        await prisma.lesson.update({
+          where: { id: lesson.id },
+          data: { reviewEmailSentAt: new Date() },
+        })
+      }
     }
 
     return NextResponse.json({

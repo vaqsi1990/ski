@@ -4,6 +4,27 @@ import * as XLSX from 'xlsx'
 
 export const dynamic = 'force-dynamic'
 
+function formatAllGuestsForExport(participants: unknown): string {
+  if (!Array.isArray(participants) || participants.length <= 1) return ''
+  return participants
+    .filter((entry): entry is Record<string, unknown> => Boolean(entry) && typeof entry === 'object')
+    .map((person) => {
+      const name = `${typeof person.firstName === 'string' ? person.firstName.trim() : ''} ${
+        typeof person.lastName === 'string' ? person.lastName.trim() : ''
+      }`.trim()
+      const details = [
+        typeof person.email === 'string' ? person.email.trim() : '',
+        typeof person.phoneNumber === 'string' ? person.phoneNumber.trim() : '',
+        typeof person.personalId === 'string' ? person.personalId.trim() : '',
+      ]
+        .filter(Boolean)
+        .join(', ')
+      return details ? `${name || 'Guest'} (${details})` : name
+    })
+    .filter(Boolean)
+    .join('; ')
+}
+
 export async function GET() {
   try {
     // Fetch all bookings and lessons
@@ -37,6 +58,7 @@ export async function GET() {
         'Email': booking.email,
         'Phone': booking.phoneNumber,
         'Personal ID': booking.personalId || '',
+        'All Guests': formatAllGuestsForExport(booking.participants),
         'Equipment': equipmentList || '—',
         'Start Date': new Date(booking.startDate).toLocaleDateString(),
         'End Date': new Date(booking.endDate).toLocaleDateString(),
@@ -59,6 +81,7 @@ export async function GET() {
         'Email': lesson.email,
         'Phone': lesson.phoneNumber,
         'Personal ID': lesson.personalId || '',
+        'All Guests': formatAllGuestsForExport(lesson.participants),
         'Teacher': teacherName,
         'Equipment': equipment,
         'Start Date': new Date(lesson.date).toLocaleDateString(),

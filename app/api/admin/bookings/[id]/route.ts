@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { BookingStatus } from '@/app/generated/prisma/enums'
 import type { Prisma } from '@/app/generated/prisma/client'
-import { sendRentalBookingEmail } from '@/lib/booking-email'
+import { sendRentalBookingEmail, sendReviewRequestEmail } from '@/lib/booking-email'
 import { businessDayStart, isYmd } from '@/lib/date-range'
 
 export const dynamic = 'force-dynamic'
@@ -26,7 +26,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     }
 
     const equipmentList = booking.products
-      .map((bp) => `${bp.product.type.replace(/_/g, ' ')}${bp.product.size ? ` (${bp.product.size})` : ''}`)
+      .map(
+        (bp) =>
+          `${bp.quantity > 1 ? `${bp.quantity}× ` : ''}${bp.product.type.replace(/_/g, ' ')}${bp.product.size ? ` (${bp.product.size})` : ''}`,
+      )
       .join(', ')
 
     return NextResponse.json({
@@ -38,6 +41,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       email: booking.email,
       phoneNumber: booking.phoneNumber,
       personalId: booking.personalId,
+      participants: booking.participants ?? null,
       numberOfPeople: booking.numberOfPeople,
       startTime: booking.startTime,
       duration: booking.duration,
@@ -103,7 +107,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
     const existing = await prisma.booking.findUnique({
       where: { id },
-      select: { status: true },
+      select: { status: true, reviewEmailSentAt: true },
     })
 
     if (!existing) {
@@ -123,7 +127,10 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     })
 
     const equipmentList = booking.products
-      .map((bp) => `${bp.product.type.replace(/_/g, ' ')}${bp.product.size ? ` (${bp.product.size})` : ''}`)
+      .map(
+        (bp) =>
+          `${bp.quantity > 1 ? `${bp.quantity}× ` : ''}${bp.product.type.replace(/_/g, ' ')}${bp.product.size ? ` (${bp.product.size})` : ''}`,
+      )
       .join(', ')
 
     if (existing.status !== BookingStatus.CONFIRMED && booking.status === BookingStatus.CONFIRMED) {
@@ -133,6 +140,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         firstName: booking.firstName,
         lastName: booking.lastName,
         phoneNumber: booking.phoneNumber,
+        personalId: booking.personalId,
+        participants: booking.participants,
         bookingId: booking.bookingNumber || booking.id,
         status: booking.status,
         startDate: booking.startDate,
@@ -141,8 +150,30 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         duration: booking.duration,
         numberOfPeople: booking.numberOfPeople,
         totalPrice: booking.totalPrice,
-        products: booking.products.map((bp) => bp.product),
+        products: booking.products.map((bp) => ({ ...bp.product, quantity: bp.quantity })),
       })
+    }
+
+    const finishedStatuses: BookingStatus[] = [BookingStatus.RETURNED, BookingStatus.COMPLETED]
+    if (
+      !existing.reviewEmailSentAt &&
+      !finishedStatuses.includes(existing.status) &&
+      finishedStatuses.includes(booking.status)
+    ) {
+      const sentReview = await sendReviewRequestEmail({
+        locale: booking.locale,
+        to: booking.email,
+        firstName: booking.firstName,
+        lastName: booking.lastName,
+        bookingId: booking.bookingNumber || booking.id,
+        kind: 'booking',
+      })
+      if (sentReview) {
+        await prisma.booking.update({
+          where: { id: booking.id },
+          data: { reviewEmailSentAt: new Date() },
+        })
+      }
     }
 
     return NextResponse.json({
@@ -154,6 +185,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       email: booking.email,
       phoneNumber: booking.phoneNumber,
       personalId: booking.personalId,
+      participants: booking.participants ?? null,
       numberOfPeople: booking.numberOfPeople,
       startTime: booking.startTime,
       duration: booking.duration,

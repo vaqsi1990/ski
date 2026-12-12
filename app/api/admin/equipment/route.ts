@@ -40,6 +40,7 @@ export async function GET(request: Request) {
       size: product.size,
       standard: product.standard,
       professional: product.professional,
+      stock: product.stock,
       description: product.description,
       bookingsCount: product._count.bookingProducts,
       createdAt: product.createdAt,
@@ -64,7 +65,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const body = await request.json()
-    const { type, price, size, standard, professional, description } = body
+    const { type, price, size, standard, professional, stock, description } = body
 
     if (!type || price === undefined) {
       return NextResponse.json({ message: 'Missing required fields' }, { status: 400 })
@@ -76,6 +77,10 @@ export async function POST(request: Request) {
 
     const sizeRequiringTypes: ProductType[] = [ProductType.ADULT_CLOTH]
     const shouldHaveSize = (sizeRequiringTypes as readonly ProductType[]).includes(type)
+    const parsedStock =
+      stock === null || stock === undefined || stock === ''
+        ? null
+        : Math.max(0, parseInt(String(stock), 10))
 
     const product = await prisma.product.create({
       data: {
@@ -84,6 +89,7 @@ export async function POST(request: Request) {
         size: shouldHaveSize && size ? size : null,
         standard: standard === true,
         professional: professional === true,
+        stock: Number.isFinite(parsedStock) ? parsedStock : null,
         description: description || null,
       },
       include: {
@@ -100,6 +106,7 @@ export async function POST(request: Request) {
       size: product.size,
       standard: product.standard,
       professional: product.professional,
+      stock: product.stock,
       description: product.description,
       bookingsCount: product._count.bookingProducts,
       createdAt: product.createdAt,

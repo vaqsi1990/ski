@@ -53,6 +53,7 @@ export default async function Home({
 
   return (
     <main className="min-h-screen bg-[#fcfcfb]">
+      <link rel="preload" as="image" href="/images/ski-poster.jpg" fetchPriority="high" />
       <StructuredData locale={locale} type="home" scope="page" faqItems={faqItems} />
       <Hero />
       <Weather />

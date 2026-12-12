@@ -30,9 +30,6 @@ export default function Hero() {
       }
     };
 
-    if (video.readyState === 0) {
-      video.load();
-    }
     tryPlay();
 
     const onVisibilityChange = () => {
@@ -64,12 +61,6 @@ export default function Hero() {
 
   return (
     <section className="relative h-[78svh] min-h-[520px] max-h-[850px] w-full overflow-hidden bg-neutral-900 sm:h-[80vh] sm:min-h-[600px]">
-      <img
-        src="/images/hero.jpg"
-        alt=""
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center select-none"
-      />
       <video
         ref={videoRef}
         src="/ski.mp4"
@@ -78,7 +69,7 @@ export default function Hero() {
         muted
         playsInline
         preload="auto"
-        poster="/images/hero.jpg"
+        poster="/images/ski-poster.jpg"
         disablePictureInPicture
         controls={false}
         aria-label={t("alt")}
@@ -103,7 +94,7 @@ export default function Hero() {
 
           <div className="mt-7 flex flex-wrap gap-3">
             <Link
-              href="/items"
+              href="/booking"
               className="rounded-lg bg-[#08964c] px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#067a3e] sm:text-base"
             >
               {t("cta")}

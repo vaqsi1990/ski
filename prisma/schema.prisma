@@ -74,6 +74,7 @@ model Product {
   size        ProductSize?
   standard    Boolean      @default(false)
   professional Boolean    @default(false)
+  stock       Int?
   description String?     // Description for sets - what items are included
  
   bookingProducts BookingProduct[]
@@ -96,6 +97,8 @@ model Booking {
   duration       Int?          // Duration in hours (1, 2, or 3)
   status         BookingStatus @default(PENDING)
   locale         String?
+  reviewEmailSentAt DateTime? @db.Timestamp(6)
+  participants   Json?
   totalPrice     Float
   products       BookingProduct[]
   createdAt      DateTime      @default(now()) @db.Timestamp(6)
@@ -108,6 +111,7 @@ model BookingProduct {
   id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   bookingId String   @db.Uuid
   productId String   @db.Uuid
+  quantity  Int      @default(1)
   booking   Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
   product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
   createdAt DateTime @default(now()) @db.Timestamp(6)
@@ -143,6 +147,7 @@ model Lesson {
   personalId    String
   status        LessonStatus   @default(PENDING)
   locale        String?
+  reviewEmailSentAt DateTime? @db.Timestamp(6)
   participants  Json?
   totalPrice    Float          // Price based on numberOfPeople and duration
   createdAt     DateTime       @default(now()) @db.Timestamp(6)

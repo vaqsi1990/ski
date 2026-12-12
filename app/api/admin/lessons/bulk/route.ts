@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { LessonStatus } from '@/app/generated/prisma/enums'
-import { lessonRecipientsFromJson, sendLessonBookingEmail } from '@/lib/booking-email'
+import { lessonRecipientsFromJson, sendLessonBookingEmail, sendReviewRequestEmail } from '@/lib/booking-email'
 
 export const dynamic = 'force-dynamic'
 
@@ -48,6 +48,17 @@ export async function POST(request: Request) {
             })
           : []
 
+      const lessonsForReview =
+        targetStatus === LessonStatus.COMPLETED
+          ? await prisma.lesson.findMany({
+              where: {
+                id: { in: ids },
+                reviewEmailSentAt: null,
+                status: { not: LessonStatus.COMPLETED },
+              },
+            })
+          : []
+
       const updated = await prisma.lesson.updateMany({
         where: { id: { in: ids } },
         data: { status: targetStatus },
@@ -80,6 +91,29 @@ export async function POST(request: Request) {
             }),
           ),
         )
+      }
+
+      if (lessonsForReview.length > 0) {
+        const sentIds: string[] = []
+        await Promise.allSettled(
+          lessonsForReview.map(async (l) => {
+            const sent = await sendReviewRequestEmail({
+              locale: l.locale,
+              to: l.email,
+              firstName: l.firstName,
+              lastName: l.lastName,
+              bookingId: l.bookingNumber || l.id,
+              kind: 'lesson',
+            })
+            if (sent) sentIds.push(l.id)
+          }),
+        )
+        if (sentIds.length > 0) {
+          await prisma.lesson.updateMany({
+            where: { id: { in: sentIds } },
+            data: { reviewEmailSentAt: new Date() },
+          })
+        }
       }
 
       return NextResponse.json({ updatedCount: updated.count })

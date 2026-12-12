@@ -126,6 +126,13 @@ type Booking = {
   email: string
   phoneNumber: string
   personalId: string
+  participants?: Array<{
+    firstName?: string
+    lastName?: string
+    email?: string
+    phoneNumber?: string
+    personalId?: string
+  }> | null
   equipment: string
   productId?: string
   productIds?: string[]
@@ -148,6 +155,7 @@ type Product = {
   size?: string | null
   standard?: boolean
   professional?: boolean
+  stock?: number | null
   description?: string | null
   bookingsCount: number
   createdAt: string
@@ -238,6 +246,7 @@ type EquipmentFormData = {
   size?: ProductSize | null
   standard?: boolean
   professional?: boolean
+  stock?: string
   description?: string
 }
 
@@ -264,6 +273,7 @@ const INITIAL_EQUIPMENT_FORM: EquipmentFormData = {
   size: null,
   standard: false,
   professional: false,
+  stock: '',
   description: '',
 }
 
@@ -290,6 +300,7 @@ const equipmentSchema = z.object({
   size: z.nativeEnum(ProductSize).nullable().optional(),
   standard: z.boolean().optional(),
   professional: z.boolean().optional(),
+  stock: z.string().optional(),
   description: z.string().optional(),
 }).refine((data) => {
   const sizeRequiringTypes: ProductType[] = [ProductType.ADULT_CLOTH]
@@ -1403,6 +1414,10 @@ const AdminPage = () => {
         body: JSON.stringify({
           ...validated,
           price: parseFloat(validated.price),
+          stock:
+            validated.stock && validated.stock.trim() !== ''
+              ? Math.max(0, parseInt(validated.stock, 10))
+              : null,
         }),
       })
 
@@ -1413,14 +1428,7 @@ const AdminPage = () => {
 
       setShowEquipmentForm(false)
       setEditingEquipment(null)
-      setEquipmentFormData({
-        type: ProductType.SKI,
-        price: '',
-        size: null,
-        standard: false,
-        professional: false,
-        description: '',
-      })
+      setEquipmentFormData(INITIAL_EQUIPMENT_FORM)
       fetchEquipment()
     } catch (err) {
       if (err instanceof z.ZodError) {
@@ -1445,6 +1453,7 @@ const AdminPage = () => {
       size: item.size ? (item.size as ProductSize) : null,
       standard: item.standard || false,
       professional: item.professional || false,
+      stock: item.stock !== null && item.stock !== undefined ? String(item.stock) : '',
       description: item.description || '',
     })
     setShowEquipmentForm(true)
@@ -2344,6 +2353,33 @@ const AdminPage = () => {
                       <dd className="text-black mt-0.5">
                         {viewingBooking.startTime || '—'}
                         {viewingBooking.duration != null ? ` (${viewingBooking.duration} ${t('bookings.form.hours')})` : ''}
+                      </dd>
+                    </div>
+                  )}
+                  {Array.isArray(viewingBooking.participants) && viewingBooking.participants.length > 1 && (
+                    <div className="sm:col-span-2 pt-2 border-t border-gray-100">
+                      <dt className="text-gray-500 mb-2">{t('bookings.guests')}</dt>
+                      <dd className="space-y-2">
+                        {viewingBooking.participants.map((guest, idx) => (
+                          <div
+                            key={idx}
+                            className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs sm:text-sm"
+                          >
+                            <div className="font-semibold text-black">
+                              {t('bookings.guestLabel', { number: idx + 1 })}:{' '}
+                              {`${guest.firstName || ''} ${guest.lastName || ''}`.trim() || '—'}
+                            </div>
+                            <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-gray-600">
+                              {guest.email && <span className="break-all">{guest.email}</span>}
+                              {guest.phoneNumber && <span>{guest.phoneNumber}</span>}
+                              {guest.personalId && (
+                                <span>
+                                  {t('bookings.form.personalId')}: {guest.personalId}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        ))}
                       </dd>
                     </div>
                   )}
@@ -3490,6 +3526,21 @@ const AdminPage = () => {
                     )}
                   </div>
 
+                  <div>
+                    <label className="block text-[16px] font-medium text-black mb-1">
+                      Stock (leave empty for unlimited)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="1"
+                      value={equipmentFormData.stock || ''}
+                      onChange={(e) => setEquipmentFormData({ ...equipmentFormData, stock: e.target.value })}
+                      className="w-full border border-gray-300 rounded-lg px-4 py-2 text-black"
+                      placeholder="Unlimited"
+                    />
+                  </div>
+
                   <div className="flex flex-col sm:flex-row gap-3 pt-4">
                     <button
                       type="submit"
@@ -3503,14 +3554,7 @@ const AdminPage = () => {
                         setShowEquipmentForm(false)
                         setEditingEquipment(null)
                         setEquipmentFormErrors({})
-                        setEquipmentFormData({
-                          type: ProductType.SKI,
-                          price: '',
-                          size: null,
-                          standard: false,
-                          professional: false,
-                          description: '',
-                        })
+                        setEquipmentFormData(INITIAL_EQUIPMENT_FORM)
                       }}
                       className="w-full sm:w-auto bg-gray-200 text-black px-6 py-2 rounded-lg hover:bg-gray-300 transition-colors text-sm md:text-base"
                     >

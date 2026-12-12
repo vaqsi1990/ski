@@ -1,0 +1,259 @@
+'use client'
+
+import React, { useEffect, useState } from 'react'
+import { useSearchParams } from 'next/navigation'
+import { useTranslations } from 'next-intl'
+import { Link } from '@/i18n/navigation'
+
+interface StatusLookupResult {
+  kind: 'booking' | 'lesson'
+  bookingNumber: string
+  status: string
+  customerName: string
+  startDate: string
+  endDate: string
+  startTime?: string | null
+  duration?: number | null
+  numberOfPeople?: string | null
+  totalPrice: number
+  lessonType?: string
+  level?: string
+  language?: string
+  teacherName?: string | null
+  items: Array<{
+    id: string
+    type: string
+    size?: string | null
+    description?: string | null
+    price: number
+    quantity: number
+  }>
+}
+
+function statusBadgeStyle(status: string): string {
+  if (status === 'CONFIRMED' || status === 'COMPLETED') {
+    return 'bg-[#08964c] text-white'
+  }
+  if (status === 'PICKED_UP' || status === 'RETURNED') {
+    return 'bg-[#08964c] text-white'
+  }
+  if (status === 'CANCELLED' || status === 'NO_SHOW') {
+    return 'bg-red-100 text-red-700'
+  }
+  return 'bg-amber-100 text-amber-800'
+}
+
+export default function BookingStatusPage() {
+  const searchParams = useSearchParams()
+  const initialRef = searchParams.get('ref') || ''
+  const tStatus = useTranslations('bookingFlow.statusPage')
+  const tFlow = useTranslations('bookingFlow')
+  const tEquipment = useTranslations('admin.equipment.types')
+  const tLessons = useTranslations('lessons')
+
+  const [refCode, setRefCode] = useState(initialRef)
+  const [contact, setContact] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [result, setResult] = useState<StatusLookupResult | null>(null)
+
+  useEffect(() => {
+    if (initialRef) setRefCode(initialRef)
+  }, [initialRef])
+
+  const handleLookup = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setError(null)
+    setResult(null)
+
+    if (!refCode.trim() || !contact.trim()) {
+      setError(tStatus('notFound'))
+      return
+    }
+
+    setLoading(true)
+    try {
+      const qs = new URLSearchParams({
+        ref: refCode.trim().toUpperCase(),
+        contact: contact.trim(),
+      })
+      const res = await fetch(`/api/bookings/status?${qs.toString()}`, {
+        cache: 'no-store',
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        throw new Error(data.message || tStatus('notFound'))
+      }
+      setResult(data as StatusLookupResult)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : tStatus('notFound'))
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const formatDateOnly = (iso: string) => {
+    const d = new Date(iso)
+    if (Number.isNaN(d.getTime())) return iso
+    return d.toISOString().slice(0, 10)
+  }
+
+  return (
+    <div className="min-h-[75vh] bg-slate-50 py-12 sm:py-16">
+      <div className="mx-auto max-w-2xl px-4 sm:px-6">
+        <div className="text-center">
+          <h1 className="text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">
+            {tStatus('title')}
+          </h1>
+          <p className="mt-2.5 text-sm text-slate-500 sm:text-base">
+            {tStatus('subtitle')}
+          </p>
+        </div>
+
+        <form
+          onSubmit={handleLookup}
+          className="mt-8 space-y-4 rounded-2xl border border-slate-200/80 bg-white p-6 shadow-2xs sm:p-8"
+        >
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-slate-700">
+              {tStatus('referenceLabel')} *
+            </label>
+            <input
+              type="text"
+              value={refCode}
+              onChange={(e) => setRefCode(e.target.value)}
+              placeholder={tStatus('referencePlaceholder')}
+              className="w-full rounded-xl border border-slate-200 px-4 py-2.5 font-mono text-sm uppercase text-slate-900 focus:border-[#08964c] focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-slate-700">
+              {tStatus('contactLabel')} *
+            </label>
+            <input
+              type="text"
+              value={contact}
+              onChange={(e) => setContact(e.target.value)}
+              placeholder={tStatus('contactPlaceholder')}
+              className="w-full rounded-xl border border-slate-200 px-4 py-2.5 text-sm text-slate-900 focus:border-[#08964c] focus:outline-none"
+            />
+          </div>
+
+          {error && (
+            <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+              {error}
+            </div>
+          )}
+
+          <button
+            type="submit"
+            disabled={loading}
+            className="w-full cursor-pointer rounded-xl bg-[#08964c] px-5 py-3 text-sm font-bold text-white transition-colors hover:bg-[#067a3e] disabled:opacity-50"
+          >
+            {loading ? tStatus('checking') : tStatus('submit')}
+          </button>
+        </form>
+
+        {result && (
+          <div className="mt-6 rounded-2xl border border-slate-200/80 bg-white p-6 shadow-2xs sm:p-8">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+              <div>
+                <div className="text-xs text-slate-500">{tStatus('referenceLabel')}</div>
+                <div className="font-mono text-xl font-bold text-slate-900">
+                  {result.bookingNumber}
+                </div>
+              </div>
+              <span
+                className={`rounded-full px-3.5 py-1 text-xs font-semibold ${statusBadgeStyle(
+                  result.status,
+                )}`}
+              >
+                {tStatus(`statuses.${result.status}`)}
+              </span>
+            </div>
+
+            <div className="mt-4 space-y-3 text-sm">
+              <div className="flex justify-between">
+                <span className="text-slate-500">{tStatus('customer')}</span>
+                <span className="font-semibold text-slate-900">{result.customerName}</span>
+              </div>
+
+              <div className="flex justify-between">
+                <span className="text-slate-500">{tFlow('rentalDuration')}</span>
+                <span className="font-semibold text-slate-900">
+                  {formatDateOnly(result.startDate)}
+                  {result.kind === 'booking' &&
+                  formatDateOnly(result.endDate) !== formatDateOnly(result.startDate)
+                    ? ` – ${formatDateOnly(result.endDate)}`
+                    : ''}
+                  {result.startTime ? ` • ${result.startTime}` : ''}
+                </span>
+              </div>
+
+              {result.kind === 'booking' && result.items.length > 0 && (
+                <div className="border-t border-slate-100 pt-3">
+                  <div className="text-slate-500">{tStatus('itemsTitle')}</div>
+                  <ul className="mt-1.5 space-y-1">
+                    {result.items.map((item) => (
+                      <li key={item.id} className="font-medium text-slate-900">
+                        {item.quantity}× {tEquipment(item.type) || item.type.replace(/_/g, ' ')}
+                        {item.description ? ` (${item.description})` : ''}
+                        {item.size ? ` — ${item.size}` : ''}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {result.kind === 'lesson' && (
+                <div className="space-y-2 border-t border-slate-100 pt-3">
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">{tStatus('lessonTitle')}</span>
+                    <span className="font-medium text-slate-900">
+                      {result.lessonType === 'SNOWBOARD'
+                        ? tLessons('snowboard')
+                        : tLessons('ski')}{' '}
+                      ({result.duration}h, {result.numberOfPeople}p)
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">{tStatus('instructor')}</span>
+                    <span className="font-medium text-slate-900">
+                      {result.teacherName || tStatus('unassigned')}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              <div className="flex justify-between border-t border-slate-100 pt-3 text-base font-bold text-slate-900">
+                <span>{tFlow('estimatedTotal')}</span>
+                <span className="text-[#08964c] tabular-nums">{result.totalPrice} ₾</span>
+              </div>
+            </div>
+
+            <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4 text-xs text-slate-500">
+              <span>{tStatus('needHelp')}</span>
+              <a
+                href={`https://wa.me/995577614151?text=${encodeURIComponent(
+                  `Hi Ski Rent Fanatic! Question about booking ${result.bookingNumber}.`,
+                )}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-semibold text-[#08964c] hover:underline"
+              >
+                {tFlow('whatsappButton')} →
+              </a>
+            </div>
+          </div>
+        )}
+
+        <div className="mt-6 text-center">
+          <Link href="/booking" className="text-sm font-medium text-[#08964c] hover:underline">
+            ← {tFlow('bookAnother')}
+          </Link>
+        </div>
+      </div>
+    </div>
+  )
+}

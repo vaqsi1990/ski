@@ -34,7 +34,10 @@ type SortableBookingItem = {
 
 function formatBooking(booking: BookingWithProducts) {
   const equipmentList = booking.products
-    .map((bp) => `${bp.product.type.replace(/_/g, ' ')}${bp.product.size ? ` (${bp.product.size})` : ''}`)
+    .map(
+      (bp) =>
+        `${bp.quantity > 1 ? `${bp.quantity}× ` : ''}${bp.product.type.replace(/_/g, ' ')}${bp.product.size ? ` (${bp.product.size})` : ''}`,
+    )
     .join(', ')
   return {
     id: booking.id,
@@ -46,6 +49,7 @@ function formatBooking(booking: BookingWithProducts) {
     email: booking.email,
     phoneNumber: booking.phoneNumber,
     personalId: booking.personalId,
+    participants: booking.participants ?? null,
     equipment: equipmentList || '—',
     productIds: booking.products.map((bp) => bp.productId),
     numberOfPeople: booking.numberOfPeople,
@@ -81,6 +85,7 @@ function formatLesson(lesson: LessonWithTeacher) {
     email: lesson.email,
     phoneNumber: lesson.phoneNumber,
     personalId: lesson.personalId,
+    participants: lesson.participants ?? null,
     equipment: `${lessonTypeLabel} Lesson (${levelLabel}, ${lesson.numberOfPeople} ${lesson.numberOfPeople === 1 ? 'person' : 'people'}, ${lesson.duration}h)`,
     productIds: [],
     startDate: dateString,
@@ -432,7 +437,10 @@ export async function POST(request: Request) {
     })
 
     const equipmentList = booking.products
-      .map((bp) => `${bp.product.type.replace(/_/g, ' ')}${bp.product.size ? ` (${bp.product.size})` : ''}`)
+      .map(
+        (bp) =>
+          `${bp.quantity > 1 ? `${bp.quantity}× ` : ''}${bp.product.type.replace(/_/g, ' ')}${bp.product.size ? ` (${bp.product.size})` : ''}`,
+      )
       .join(', ')
 
     const emailSent = booking.status === BookingStatus.CONFIRMED
@@ -442,6 +450,8 @@ export async function POST(request: Request) {
           firstName: booking.firstName,
           lastName: booking.lastName,
           phoneNumber: booking.phoneNumber,
+          personalId: booking.personalId,
+          participants: booking.participants,
           bookingId: booking.bookingNumber || booking.id,
           status: booking.status,
           startDate: booking.startDate,
@@ -450,7 +460,7 @@ export async function POST(request: Request) {
           duration: booking.duration,
           numberOfPeople: booking.numberOfPeople,
           totalPrice: booking.totalPrice,
-          products: booking.products.map((bp) => bp.product),
+          products: booking.products.map((bp) => ({ ...bp.product, quantity: bp.quantity })),
         })
       : false
 
