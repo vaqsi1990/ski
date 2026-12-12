@@ -1,87 +1,120 @@
 import { Resend } from 'resend'
+import nodemailer from 'nodemailer'
 import ka from '@/messages/ka.json'
 import en from '@/messages/en.json'
 import ru from '@/messages/ru.json'
 
 export type AppLocale = 'ka' | 'en' | 'ru'
+export type EmailSendResult = { sent: boolean; error: string | null }
 
 const catalogs = { ka, en, ru }
 const SITE_URL = 'https://skirentfanatic.ge'
+const WHATSAPP_URL = 'https://wa.me/995577614151'
 const TIMEZONE = 'Asia/Tbilisi'
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 const copy = {
   ka: {
-    bookingSubject: (item: string) => `დაჯავშნის დასტური — ${item}`,
-    lessonSubject: 'გაკვეთილის დაჯავშნის დასტური — Ski Rent Fanatic',
-    staffBookingSubject: (name: string, item: string) => `ახალი ჯავშანი — ${name} — ${item}`,
-    staffLessonSubject: (name: string) => `ახალი გაკვეთილი — ${name}`,
+    pendingBookingSubject: (ref: string, item: string) => `ჯავშანი მიღებულია (${ref}) — ${item}`,
+    bookingSubject: (item: string) => `ჯავშანი დადასტურებულია — ${item}`,
+    pendingLessonSubject: (ref: string) => `გაკვეთილის მოთხოვნა მიღებულია (${ref}) — Ski Rent Fanatic`,
+    lessonSubject: 'გაკვეთილი დადასტურებულია — Ski Rent Fanatic',
+    staffNewBookingSubject: (name: string, item: string) => `ახალი ჯავშანი — ${name} — ${item}`,
+    staffBookingSubject: (name: string, item: string) => `დადასტურებული ჯავშანი — ${name} — ${item}`,
+    staffNewLessonSubject: (name: string) => `ახალი გაკვეთილი — ${name}`,
+    staffLessonSubject: (name: string) => `დადასტურებული გაკვეთილი — ${name}`,
     greeting: (name: string) => `გამარჯობა, ${name}`,
     hello: 'გამარჯობა',
-    bookingIntro: 'თქვენი ჯავშანი დადასტურებულია. ქვემოთ არის დაჯავშნის დეტალები.',
-    lessonIntro: 'თქვენი გაკვეთილი დადასტურებულია. ქვემოთ არის დეტალები.',
+    pendingBookingIntro: 'მადლობა! თქვენი ჯავშნის მოთხოვნა მიღებულია და ჩვენი გუნდი მალე დაგიდასტურებთ.',
+    bookingIntro: 'თქვენი ჯავშანი დადასტურებულია. ქვემოთ იხილავთ ჯავშნის დეტალებს.',
+    pendingLessonIntro: 'მადლობა! თქვენი გაკვეთილის მოთხოვნა მიღებულია და ჩვენი გუნდი მალე დაგიდასტურებთ.',
+    lessonIntro: 'თქვენი გაკვეთილი დადასტურებულია. ქვემოთ იხილავთ დეტალებს.',
+    staffNewIntro: 'საიტიდან ახალი ჯავშანი შემოვიდა.',
     staffIntro: 'ჯავშანი დადასტურდა.',
     reference: 'ჯავშნის ნომერი',
+    bookingRefLabel: 'ჯავშნის კოდი',
     fullName: 'სახელი და გვარი',
     days: 'დღეების რაოდენობა',
     day: 'დღე',
     daysWord: 'დღე',
-    pendingNote: 'ჯავშანი მიღებულია და ჯერ დაუდასტურებელია. თუ დამატებითი ინფორმაცია დაგვჭირდება, დაგიკავშირდებით.',
-    confirmedNote: 'ჯავშანი დადასტურებულია.',
-    payOnSite: 'გადახდა ადგილზე',
-    cancellation: 'ჯავშნის გაუქმების შემთხვევაში მოგვწერეთ ან დაგვირეკეთ ნომერზე +995 57761 41 51.',
+    pendingNote: 'სტატუსი: დასტურის მოლოდინში. დადასტურებისთანავე მიიღებთ საბოლოო შეტყობინებას.',
+    confirmedNote: 'თქვენი ჯავშანი დადასტურებულია! გელით ახალ გუდაურში (Redco IV ბლოკი).',
+    payOnSite: 'გადახდა ადგილზე — გაქირავების პუნქტში მისვლისას',
+    checkStatusCta: 'სტატუსის შემოწმება',
+    whatsappCta: 'მოგვწერეთ WhatsApp-ში',
+    cancellation: 'ჯავშნის შეცვლის ან გაუქმების შემთხვევაში მოგვწერეთ ან დაგვირეკეთ ნომერზე +995 577 61 41 51.',
     contact: 'კონტაქტი',
     address: 'მისამართი',
     website: 'ვებგვერდი',
-    footer: 'Ski Rent Fanatic · გუდაური',
+    footer: 'Ski Rent Fanatic · ახალი გუდაური, Redco IV ბლოკი',
   },
   en: {
-    bookingSubject: (item: string) => `Booking confirmation — ${item}`,
-    lessonSubject: 'Lesson booking confirmation — Ski Rent Fanatic',
-    staffBookingSubject: (name: string, item: string) => `New booking — ${name} — ${item}`,
-    staffLessonSubject: (name: string) => `New lesson — ${name}`,
+    pendingBookingSubject: (ref: string, item: string) => `Booking received (${ref}) — ${item}`,
+    bookingSubject: (item: string) => `Booking confirmed — ${item}`,
+    pendingLessonSubject: (ref: string) => `Lesson request received (${ref}) — Ski Rent Fanatic`,
+    lessonSubject: 'Lesson confirmed — Ski Rent Fanatic',
+    staffNewBookingSubject: (name: string, item: string) => `New booking — ${name} — ${item}`,
+    staffBookingSubject: (name: string, item: string) => `Confirmed booking — ${name} — ${item}`,
+    staffNewLessonSubject: (name: string) => `New lesson — ${name}`,
+    staffLessonSubject: (name: string) => `Confirmed lesson — ${name}`,
     greeting: (name: string) => `Hello, ${name}`,
     hello: 'Hello',
-    bookingIntro: 'Your booking is confirmed. The details are below.',
-    lessonIntro: 'Your lesson is confirmed. The details are below.',
+    pendingBookingIntro: 'Thank you! We received your booking request and our team will confirm it shortly.',
+    bookingIntro: 'Great news — your booking is confirmed. Your full reservation details are below.',
+    pendingLessonIntro: 'Thank you! We received your lesson request and our team will confirm it shortly.',
+    lessonIntro: 'Great news — your ski/snowboard lesson is confirmed. Full details are below.',
+    staffNewIntro: 'A new booking was submitted on the website.',
     staffIntro: 'A booking has been confirmed.',
     reference: 'Booking reference',
+    bookingRefLabel: 'Booking Reference',
     fullName: 'Name',
     days: 'Number of days',
     day: 'day',
     daysWord: 'days',
-    pendingNote: 'Your booking has been received and is not confirmed yet. We will contact you if we need anything else.',
-    confirmedNote: 'Your booking is confirmed.',
-    payOnSite: 'Payment on site',
-    cancellation: 'To cancel, text or call us at +995 57761 41 51.',
+    pendingNote: 'Status: Pending confirmation. We will send another email as soon as our shop confirms your reservation.',
+    confirmedNote: 'Confirmed! Your gear or instructor will be ready for you at Redco IV Block, New Gudauri.',
+    payOnSite: 'Pay on site at pickup • No online prepayment required',
+    checkStatusCta: 'Check Booking Status',
+    whatsappCta: 'WhatsApp Us',
+    cancellation: 'Need to modify or cancel? Text or call us anytime at +995 577 61 41 51.',
     contact: 'Contact',
     address: 'Address',
     website: 'Website',
-    footer: 'Ski Rent Fanatic · Gudauri',
+    footer: 'Ski Rent Fanatic · New Gudauri, Redco IV Block',
   },
   ru: {
-    bookingSubject: (item: string) => `Подтверждение бронирования — ${item}`,
-    lessonSubject: 'Подтверждение бронирования урока — Ski Rent Fanatic',
-    staffBookingSubject: (name: string, item: string) => `Новое бронирование — ${name} — ${item}`,
-    staffLessonSubject: (name: string) => `Новый урок — ${name}`,
+    pendingBookingSubject: (ref: string, item: string) => `Заявка на бронирование (${ref}) — ${item}`,
+    bookingSubject: (item: string) => `Бронирование подтверждено — ${item}`,
+    pendingLessonSubject: (ref: string) => `Заявка на урок получена (${ref}) — Ski Rent Fanatic`,
+    lessonSubject: 'Урок подтверждён — Ski Rent Fanatic',
+    staffNewBookingSubject: (name: string, item: string) => `Новое бронирование — ${name} — ${item}`,
+    staffBookingSubject: (name: string, item: string) => `Подтверждено — ${name} — ${item}`,
+    staffNewLessonSubject: (name: string) => `Новый урок — ${name}`,
+    staffLessonSubject: (name: string) => `Подтверждённый урок — ${name}`,
     greeting: (name: string) => `Здравствуйте, ${name}`,
     hello: 'Здравствуйте',
-    bookingIntro: 'Ваше бронирование подтверждено. Детали ниже.',
-    lessonIntro: 'Ваш урок подтверждён. Детали ниже.',
+    pendingBookingIntro: 'Спасибо! Мы получили вашу заявку на бронирование и скоро подтвердим её.',
+    bookingIntro: 'Отличные новости — ваше бронирование подтверждено. Детали заказа ниже.',
+    pendingLessonIntro: 'Спасибо! Мы получили вашу заявку на урок и скоро подтвердим её.',
+    lessonIntro: 'Отличные новости — ваш урок подтверждён. Детали ниже.',
+    staffNewIntro: 'На сайте оформлено новое бронирование.',
     staffIntro: 'Бронирование подтверждено.',
     reference: 'Номер бронирования',
+    bookingRefLabel: 'Код бронирования',
     fullName: 'Имя и фамилия',
     days: 'Количество дней',
     day: 'день',
     daysWord: 'дн.',
-    pendingNote: 'Бронирование получено и ещё не подтверждено. Мы свяжемся с вами, если понадобятся дополнительные данные.',
-    confirmedNote: 'Бронирование подтверждено.',
-    payOnSite: 'Оплата на месте',
-    cancellation: 'Чтобы отменить бронирование, напишите или позвоните нам: +995 57761 41 51.',
+    pendingNote: 'Статус: ожидает подтверждения. Как только мы подтвердим бронь, вы получите письмо.',
+    confirmedNote: 'Подтверждено! Снаряжение или инструктор будут ждать вас в Новом Гудаури (Redco IV Блок).',
+    payOnSite: 'Оплата на месте при получении',
+    checkStatusCta: 'Проверить статус',
+    whatsappCta: 'Написать в WhatsApp',
+    cancellation: 'Чтобы изменить или отменить бронь, напишите или позвоните нам: +995 577 61 41 51.',
     contact: 'Контакты',
     address: 'Адрес',
     website: 'Сайт',
-    footer: 'Ski Rent Fanatic · Гудаури',
+    footer: 'Ski Rent Fanatic · Новый Гудаури, Redco IV Блок',
   },
 } as const
 
@@ -346,54 +379,86 @@ function renderEmail(options: {
   preheader: string
   title: string
   intro: string
+  bookingRef: string
+  status: string
   details: Detail[]
   note?: string | null
 }) {
   const text = copy[options.locale]
   const siteLabels = labels(options.locale)
+  const isConfirmed = options.status === 'CONFIRMED'
+  const statusText = siteLabels.status(options.status)
+  const statusBg = isConfirmed ? '#ecfdf5' : '#fffbeb'
+  const statusColor = isConfirmed ? '#08964c' : '#b45309'
+  const statusBorder = isConfirmed ? '#a7f3d0' : '#fde68a'
+  const statusUrl = `${SITE_URL}/${options.locale}/booking/status?ref=${encodeURIComponent(options.bookingRef)}`
+
   const rows = options.details
     .map(
       (detail) => `<tr>
-        <td style="padding:10px 0;border-bottom:1px solid #f3f4f6;color:#6b7280;font-size:14px;width:42%;vertical-align:top;">${escapeHtml(detail.label)}</td>
-        <td style="padding:10px 0;border-bottom:1px solid #f3f4f6;color:#111111;font-size:15px;font-weight:600;vertical-align:top;">${escapeHtml(detail.value)}</td>
+        <td style="padding:11px 0;border-bottom:1px solid #e5e7eb;color:#64748b;font-size:13px;width:40%;vertical-align:top;">${escapeHtml(detail.label)}</td>
+        <td style="padding:11px 0;border-bottom:1px solid #e5e7eb;color:#0f172a;font-size:14px;font-weight:600;vertical-align:top;">${escapeHtml(detail.value)}</td>
       </tr>`
     )
     .join('')
 
- 
+  const noteHtml = options.note
+    ? `<div style="margin:20px 0 0;padding:14px 16px;background:${statusBg};border:1px solid ${statusBorder};border-radius:10px;color:${statusColor};font-size:14px;line-height:1.55;font-weight:600;">${escapeHtml(options.note)}</div>`
+    : ''
 
   const html = `<!DOCTYPE html>
 <html lang="${options.locale}">
-  <body style="margin:0;padding:0;background:#fffafa;">
+  <body style="margin:0;padding:0;background:#f8fafc;">
     <div style="display:none;max-height:0;overflow:hidden;opacity:0;">${escapeHtml(options.preheader)}</div>
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#fffafa;padding:24px 12px;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f8fafc;padding:28px 12px;">
       <tr>
         <td align="center">
-          <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #f3f4f6;">
+          <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e2e8f0;">
             <tr>
-              <td style="background:#f97316;padding:22px 28px;">
-                <div style="color:#ffffff;font-family:Arial,Helvetica,sans-serif;font-size:13px;letter-spacing:0.08em;text-transform:uppercase;">Ski Rent Fanatic</div>
-                <div style="color:#ffffff;font-family:Arial,Helvetica,sans-serif;font-size:24px;font-weight:700;margin-top:6px;">${escapeHtml(options.title)}</div>
+              <td style="background:#08964c;background-image:linear-gradient(135deg,#08964c 0%,#067a3e 100%);padding:24px 28px;">
+                <div style="color:#d1fae5;font-family:Arial,Helvetica,sans-serif;font-size:12px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;">Ski Rent Fanatic · Gudauri</div>
+                <div style="color:#ffffff;font-family:Arial,Helvetica,sans-serif;font-size:23px;font-weight:700;margin-top:6px;">${escapeHtml(options.title)}</div>
               </td>
             </tr>
             <tr>
-              <td style="padding:28px;font-family:Arial,Helvetica,sans-serif;color:#111111;">
-                <p style="margin:0 0 18px;font-size:16px;line-height:1.6;">${escapeHtml(options.intro)}</p>
+              <td style="padding:26px 28px;font-family:Arial,Helvetica,sans-serif;color:#0f172a;">
+                <p style="margin:0 0 18px;font-size:15px;line-height:1.6;color:#334155;">${escapeHtml(options.intro)}</p>
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 20px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;">
+                  <tr>
+                    <td style="padding:14px 16px;">
+                      <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.06em;color:#64748b;">${escapeHtml(text.bookingRefLabel)}</div>
+                      <div style="font-family:Consolas,Monaco,monospace;font-size:20px;font-weight:700;color:#08964c;margin-top:3px;">${escapeHtml(options.bookingRef)}</div>
+                    </td>
+                    <td align="right" style="padding:14px 16px;vertical-align:middle;">
+                      <span style="display:inline-block;padding:6px 12px;border-radius:999px;background:${statusBg};border:1px solid ${statusBorder};color:${statusColor};font-size:12px;font-weight:700;">${escapeHtml(statusText)}</span>
+                    </td>
+                  </tr>
+                </table>
                 <table role="presentation" width="100%" cellpadding="0" cellspacing="0">${rows}</table>
-               
-                <p style="margin:18px 0 0;font-size:15px;line-height:1.6;color:#111111;font-weight:700;">${escapeHtml(text.payOnSite)}</p>
-                <p style="margin:22px 0 0;font-size:14px;line-height:1.6;color:#374151;">${escapeHtml(text.cancellation)}</p>
-                <p style="margin:18px 0 0;font-size:14px;line-height:1.7;color:#374151;">
-                  <strong>${escapeHtml(text.contact)}</strong><br />
+                ${noteHtml}
+                <div style="margin:18px 0 0;padding:12px 16px;background:#f1f5f9;border-radius:10px;font-size:14px;line-height:1.5;color:#0f172a;font-weight:700;">${escapeHtml(text.payOnSite)}</div>
+                <table role="presentation" cellpadding="0" cellspacing="0" style="margin:22px 0 0;">
+                  <tr>
+                    <td style="padding-right:10px;">
+                      <a href="${statusUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-block;background:#08964c;color:#ffffff;font-size:14px;font-weight:700;text-decoration:none;padding:12px 20px;border-radius:10px;">${escapeHtml(text.checkStatusCta)}</a>
+                    </td>
+                    <td>
+                      <a href="${WHATSAPP_URL}" target="_blank" rel="noopener noreferrer" style="display:inline-block;background:#ffffff;color:#08964c;border:1px solid #08964c;font-size:14px;font-weight:700;text-decoration:none;padding:11px 18px;border-radius:10px;">${escapeHtml(text.whatsappCta)}</a>
+                    </td>
+                  </tr>
+                </table>
+                <p style="margin:22px 0 0;font-size:13px;line-height:1.6;color:#475569;">${escapeHtml(text.cancellation)}</p>
+                <p style="margin:18px 0 0;padding-top:16px;border-top:1px solid #e2e8f0;font-size:13px;line-height:1.7;color:#475569;">
+                  <strong style="color:#0f172a;">${escapeHtml(text.contact)}</strong><br />
                   ${escapeHtml(text.address)}: ${escapeHtml(siteLabels.location)}<br />
-                  <a href="tel:+995577614151" style="color:#ea580c;text-decoration:none;">${escapeHtml(siteLabels.shopPhone)}</a><br />
-                  <a href="mailto:${escapeHtml(siteLabels.shopEmail)}" style="color:#ea580c;text-decoration:none;">${escapeHtml(siteLabels.shopEmail)}</a><br />
-                  ${escapeHtml(text.website)}: <a href="${SITE_URL}" style="color:#ea580c;text-decoration:none;">skirentfanatic.ge</a>
+                  <a href="tel:+995577614151" style="color:#08964c;text-decoration:none;">${escapeHtml(siteLabels.shopPhone)}</a> &middot;
+                  <a href="mailto:${escapeHtml(siteLabels.shopEmail)}" style="color:#08964c;text-decoration:none;">${escapeHtml(siteLabels.shopEmail)}</a><br />
+                  ${escapeHtml(text.website)}: <a href="${SITE_URL}" style="color:#08964c;text-decoration:none;">skirentfanatic.ge</a>
                 </p>
               </td>
             </tr>
             <tr>
-              <td style="padding:16px 28px 22px;font-family:Arial,Helvetica,sans-serif;font-size:12px;color:#9ca3af;">${escapeHtml(text.footer)}</td>
+              <td style="padding:14px 28px;background:#f8fafc;border-top:1px solid #e2e8f0;font-family:Arial,Helvetica,sans-serif;font-size:12px;color:#64748b;">${escapeHtml(text.footer)}</td>
             </tr>
           </table>
         </td>
@@ -406,16 +471,19 @@ function renderEmail(options: {
     options.title,
     '',
     options.intro,
+    `${text.bookingRefLabel}: ${options.bookingRef} (${statusText})`,
     '',
     ...options.details.map((detail) => `${detail.label}: ${detail.value}`),
     '',
+    options.note || '',
     text.payOnSite,
     '',
-    options.note || '',
+    `${text.checkStatusCta}: ${statusUrl}`,
+    `${text.whatsappCta}: ${WHATSAPP_URL}`,
     '',
     text.cancellation,
     '',
-    `${text.contact}`,
+    text.contact,
     `${text.address}: ${siteLabels.location}`,
     siteLabels.shopPhone,
     siteLabels.shopEmail,
@@ -427,41 +495,93 @@ function renderEmail(options: {
   return { html, text: plain }
 }
 
-async function deliver(to: string, subject: string, html: string, text: string) {
-  const apiKey = process.env.RESEND_API_KEY?.trim()
-  const from = process.env.RESEND_FROM_EMAIL?.trim()
-  if (!apiKey || !from) {
-    console.warn('[email] RESEND_API_KEY or RESEND_FROM_EMAIL is missing; confirmation email was not sent')
-    return false
-  }
+async function deliver(
+  to: string,
+  subject: string,
+  html: string,
+  text: string,
+): Promise<{ ok: boolean; error?: string }> {
   if (!EMAIL_RE.test(to)) {
-    console.warn('[email] Skipping confirmation because the address is invalid')
-    return false
+    const errMsg = `Invalid recipient email address: ${to}`
+    console.warn('[email]', errMsg)
+    return { ok: false, error: errMsg }
   }
 
   const replyTo = process.env.RESEND_REPLY_TO?.trim() || catalogs.ka.footer.email
-  const { error } = await getResend(apiKey).emails.send({
-    from,
-    to,
-    replyTo,
-    subject: clip(subject, 140),
-    html,
-    text,
-  })
+  const apiKey = process.env.RESEND_API_KEY?.trim()
+  const from = process.env.RESEND_FROM_EMAIL?.trim()
 
-  if (error) {
-    console.error('[email] Resend rejected the confirmation', error)
-    return false
+  if (apiKey && from) {
+    try {
+      const { error } = await getResend(apiKey).emails.send({
+        from,
+        to,
+        replyTo,
+        subject: clip(subject, 140),
+        html,
+        text,
+      })
+
+      if (error) {
+        console.error('[email] Resend rejected the email:', error)
+        return { ok: false, error: error.message || 'Resend rejected the email' }
+      }
+      return { ok: true }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Resend request failed'
+      console.error('[email] Resend exception:', err)
+      return { ok: false, error: msg }
+    }
   }
-  return true
+
+  const smtpHost = process.env.SMTP_HOST?.trim()
+  const smtpUser = process.env.SMTP_USER?.trim()
+  const smtpPass = process.env.SMTP_PASS?.trim()
+  const smtpPort = Number.parseInt(process.env.SMTP_PORT || '587', 10) || 587
+  const smtpSecure = process.env.SMTP_SECURE === 'true' || smtpPort === 465
+  const smtpFrom = process.env.SMTP_FROM_EMAIL?.trim() || from || smtpUser
+
+  if (smtpHost && smtpUser && smtpPass && smtpFrom) {
+    try {
+      const transporter = nodemailer.createTransport({
+        host: smtpHost,
+        port: smtpPort,
+        secure: smtpSecure,
+        auth: {
+          user: smtpUser,
+          pass: smtpPass,
+        },
+      })
+
+      await transporter.sendMail({
+        from: smtpFrom,
+        to,
+        replyTo,
+        subject: clip(subject, 140),
+        html,
+        text,
+      })
+
+      return { ok: true }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'SMTP delivery failed'
+      console.error('[email] SMTP delivery failed:', err)
+      return { ok: false, error: msg }
+    }
+  }
+
+  const missingMsg =
+    'Missing RESEND_API_KEY / RESEND_FROM_EMAIL (or SMTP_HOST / SMTP_USER / SMTP_PASS) in environment variables'
+  console.warn(`[email] ${missingMsg}; email to ${to} was not sent`)
+  return { ok: false, error: missingMsg }
 }
 
 async function notifyShop(toCustomer: string, subject: string, html: string, text: string) {
-  const notify = process.env.RESEND_NOTIFY_EMAIL?.trim()
+  const notify = process.env.RESEND_NOTIFY_EMAIL?.trim() || process.env.NOTIFY_EMAIL?.trim()
   if (!notify || notify.toLowerCase() === toCustomer.toLowerCase()) return
-  const sent = await deliver(notify, subject, html, text)
-  if (!sent) {
-    console.error('[email] Shop notification was not sent')
+  const res = await deliver(notify, subject, html, text)
+  if (!res.ok) {
+    console.error('[email] Shop notification was not sent:', res.error)
   }
 }
 
@@ -522,12 +642,19 @@ function rentalDetails(
   return details
 }
 
-export async function sendRentalBookingEmail(input: RentalEmailInput) {
+export async function sendRentalBookingEmail(input: RentalEmailInput): Promise<EmailSendResult> {
   try {
-    if (input.status !== 'CONFIRMED') return false
+    if (input.status !== 'PENDING' && input.status !== 'CONFIRMED') {
+      return { sent: false, error: null }
+    }
+    const isPending = input.status === 'PENDING'
     const locale = normalizeLocale(input.locale)
     const text = copy[locale]
     const equipment = input.products.map((product) => formatProduct(locale, product)).join(', ') || '—'
+    const intro = isPending ? text.pendingBookingIntro : text.bookingIntro
+    const subject = isPending
+      ? text.pendingBookingSubject(input.bookingId, equipment)
+      : text.bookingSubject(equipment)
     const primaryFallback: BookingParticipant = {
       firstName: input.firstName,
       lastName: input.lastName,
@@ -554,24 +681,26 @@ export async function sendRentalBookingEmail(input: RentalEmailInput) {
     }
 
     let sentAny = false
+    let firstError: string | null = null
     for (const recipient of uniqueRecipients.values()) {
       const recipientName = `${recipient.firstName} ${recipient.lastName}`.trim()
       const customer = renderEmail({
         locale,
-        preheader: text.bookingIntro,
+        preheader: intro,
         title: text.greeting(recipientName || text.hello),
-        intro: text.bookingIntro,
+        intro,
+        bookingRef: input.bookingId,
+        status: input.status,
         details: rentalDetails(input, locale, recipient),
         note: statusNote(locale, input.status),
       })
 
-      const sent = await deliver(
-        recipient.email,
-        text.bookingSubject(equipment),
-        customer.html,
-        customer.text
-      )
-      if (sent) sentAny = true
+      const res = await deliver(recipient.email, subject, customer.html, customer.text)
+      if (res.ok) {
+        sentAny = true
+      } else if (!firstError && res.error) {
+        firstError = res.error
+      }
     }
 
     const staffLocale: AppLocale = 'ka'
@@ -590,25 +719,28 @@ export async function sendRentalBookingEmail(input: RentalEmailInput) {
       }
     }
 
+    const staffIntroText = isPending ? copy.ka.staffNewIntro : copy.ka.staffIntro
+    const staffSubjectText = isPending
+      ? copy.ka.staffNewBookingSubject(customerName, staffEquipment)
+      : copy.ka.staffBookingSubject(customerName, staffEquipment)
+
     const staff = renderEmail({
       locale: staffLocale,
-      preheader: copy.ka.staffIntro,
-      title: copy.ka.staffIntro,
-      intro: copy.ka.staffIntro,
+      preheader: staffIntroText,
+      title: staffIntroText,
+      intro: staffIntroText,
+      bookingRef: input.bookingId,
+      status: input.status,
       details: staffDetails,
       note: null,
     })
-    await notifyShop(
-      input.to,
-      copy.ka.staffBookingSubject(customerName, staffEquipment),
-      staff.html,
-      staff.text
-    )
+    await notifyShop(input.to, staffSubjectText, staff.html, staff.text)
 
-    return sentAny
+    return { sent: sentAny, error: sentAny ? null : firstError }
   } catch (error) {
-    console.error('[email] Failed to send rental confirmation', error)
-    return false
+    const msg = error instanceof Error ? error.message : 'Failed to send rental confirmation'
+    console.error('[email] Failed to send rental email', error)
+    return { sent: false, error: msg }
   }
 }
 
@@ -651,11 +783,16 @@ function lessonDetails(input: LessonEmailInput, locale: AppLocale, recipient?: L
   return details
 }
 
-export async function sendLessonBookingEmail(input: LessonEmailInput) {
+export async function sendLessonBookingEmail(input: LessonEmailInput): Promise<EmailSendResult> {
   try {
-    if (input.status !== 'CONFIRMED') return false
+    if (input.status !== 'PENDING' && input.status !== 'CONFIRMED') {
+      return { sent: false, error: null }
+    }
+    const isPending = input.status === 'PENDING'
     const locale = normalizeLocale(input.locale)
     const text = copy[locale]
+    const intro = isPending ? text.pendingLessonIntro : text.lessonIntro
+    const subject = isPending ? text.pendingLessonSubject(input.bookingId) : text.lessonSubject
     const unique = new Map<string, LessonRecipient>()
     for (const recipient of input.recipients) {
       const email = recipient.email?.trim()
@@ -663,21 +800,28 @@ export async function sendLessonBookingEmail(input: LessonEmailInput) {
       const key = email.toLowerCase()
       if (!unique.has(key)) unique.set(key, { ...recipient, email })
     }
-    if (unique.size === 0) return false
+    if (unique.size === 0) return { sent: false, error: 'No recipient email address found' }
 
-    let allSent = true
+    let sentAny = false
+    let firstError: string | null = null
     for (const recipient of unique.values()) {
       const name = `${recipient.firstName} ${recipient.lastName}`.trim()
       const message = renderEmail({
         locale,
-        preheader: text.lessonIntro,
+        preheader: intro,
         title: name ? text.greeting(name) : text.hello,
-        intro: text.lessonIntro,
+        intro,
+        bookingRef: input.bookingId,
+        status: input.status,
         details: lessonDetails(input, locale, recipient),
         note: statusNote(locale, input.status),
       })
-      const sent = await deliver(recipient.email, text.lessonSubject, message.html, message.text)
-      if (!sent) allSent = false
+      const res = await deliver(recipient.email, subject, message.html, message.text)
+      if (res.ok) {
+        sentAny = true
+      } else if (!firstError && res.error) {
+        firstError = res.error
+      }
     }
 
     const staffNames = input.recipients
@@ -691,25 +835,29 @@ export async function sendLessonBookingEmail(input: LessonEmailInput) {
       staffDetails.push({ label: copy.ka.fullName, value: staffNames.join('; ') })
     }
     const primary = input.recipients[0]
+    const staffIntroText = isPending ? copy.ka.staffNewIntro : copy.ka.staffIntro
+    const staffNameStr = `${primary?.firstName || ''} ${primary?.lastName || ''}`.trim()
+    const staffSubjectText = isPending
+      ? copy.ka.staffNewLessonSubject(staffNameStr)
+      : copy.ka.staffLessonSubject(staffNameStr)
+
     const staff = renderEmail({
       locale: 'ka',
-      preheader: copy.ka.staffIntro,
-      title: copy.ka.staffIntro,
-      intro: copy.ka.staffIntro,
+      preheader: staffIntroText,
+      title: staffIntroText,
+      intro: staffIntroText,
+      bookingRef: input.bookingId,
+      status: input.status,
       details: staffDetails,
       note: null,
     })
-    await notifyShop(
-      primary?.email || '',
-      copy.ka.staffLessonSubject(`${primary?.firstName || ''} ${primary?.lastName || ''}`.trim()),
-      staff.html,
-      staff.text
-    )
+    await notifyShop(primary?.email || '', staffSubjectText, staff.html, staff.text)
 
-    return allSent
+    return { sent: sentAny, error: sentAny ? null : firstError }
   } catch (error) {
-    console.error('[email] Failed to send lesson confirmation', error)
-    return false
+    const msg = error instanceof Error ? error.message : 'Failed to send lesson confirmation'
+    console.error('[email] Failed to send lesson email', error)
+    return { sent: false, error: msg }
   }
 }
 
@@ -800,7 +948,8 @@ export async function sendReviewRequestEmail(input: {
       text.footer,
     ].join('\n')
 
-    return await deliver(input.to.trim(), rev.subject, html, plain)
+    const res = await deliver(input.to.trim(), rev.subject, html, plain)
+    return res.ok
   } catch (error) {
     console.error('[email] Failed to send review request', error)
     return false

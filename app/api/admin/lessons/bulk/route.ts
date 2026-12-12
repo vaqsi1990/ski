@@ -64,8 +64,10 @@ export async function POST(request: Request) {
         data: { status: targetStatus },
       })
 
+      let emailSentCount = 0
+      let emailError: string | null = null
       if (lessonsToNotify.length > 0) {
-        await Promise.allSettled(
+        const emailResults = await Promise.allSettled(
           lessonsToNotify.map((lesson) =>
             sendLessonBookingEmail({
               locale: lesson.locale,
@@ -91,6 +93,12 @@ export async function POST(request: Request) {
             }),
           ),
         )
+        for (const res of emailResults) {
+          if (res.status === 'fulfilled') {
+            if (res.value.sent) emailSentCount++
+            else if (!emailError && res.value.error) emailError = res.value.error
+          }
+        }
       }
 
       if (lessonsForReview.length > 0) {
@@ -116,7 +124,7 @@ export async function POST(request: Request) {
         }
       }
 
-      return NextResponse.json({ updatedCount: updated.count })
+      return NextResponse.json({ updatedCount: updated.count, emailSentCount, emailError })
     }
 
     return NextResponse.json({ message: 'Invalid bulk action' }, { status: 400 })

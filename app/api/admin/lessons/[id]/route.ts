@@ -113,11 +113,21 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       include: { teacher: true },
     })
 
-    if (existing.status !== LessonStatus.CONFIRMED && lesson.status === LessonStatus.CONFIRMED) {
-      await sendLessonBookingEmail({
+    let emailSent: boolean | null = null
+    let emailError: string | null = null
+    const shouldSendEmail =
+      body.resendEmail === true ||
+      (existing.status !== LessonStatus.CONFIRMED && lesson.status === LessonStatus.CONFIRMED)
+
+    if (shouldSendEmail) {
+      const emailStatus =
+        body.resendEmail === true && lesson.status === LessonStatus.PENDING
+          ? LessonStatus.PENDING
+          : LessonStatus.CONFIRMED
+      const emailResult = await sendLessonBookingEmail({
         locale: lesson.locale,
         bookingId: lesson.bookingNumber || lesson.id,
-        status: lesson.status,
+        status: emailStatus,
         recipients: lessonRecipientsFromJson(lesson.participants, {
           firstName: lesson.firstName,
           lastName: lesson.lastName,
@@ -134,6 +144,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         totalPrice: lesson.totalPrice,
         teacherName: lesson.teacher ? `${lesson.teacher.firstname} ${lesson.teacher.lastname}` : null,
       })
+      emailSent = emailResult.sent
+      emailError = emailResult.error
     }
 
     if (
@@ -163,6 +175,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       status: lesson.status,
       teacherId: lesson.teacherId,
       teacher: lesson.teacher ? { id: lesson.teacher.id, firstname: lesson.teacher.firstname, lastname: lesson.teacher.lastname } : null,
+      emailSent,
+      emailError,
       message: 'Lesson updated successfully',
     })
   } catch (error) {

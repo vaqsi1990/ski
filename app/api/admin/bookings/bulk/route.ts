@@ -64,6 +64,8 @@ export async function POST(request: Request) {
 
       let updatedCount = 0
       let skippedCount = 0
+      let emailSentCount = 0
+      let emailError: string | null = null
 
       if (bookingIds.length > 0) {
         const bookingsToNotify =
@@ -96,7 +98,7 @@ export async function POST(request: Request) {
         updatedCount += updatedBookings.count
 
         if (bookingsToNotify.length > 0) {
-          await Promise.allSettled(
+          const emailResults = await Promise.allSettled(
             bookingsToNotify.map((booking) =>
               sendRentalBookingEmail({
                 locale: booking.locale,
@@ -118,6 +120,12 @@ export async function POST(request: Request) {
               }),
             ),
           )
+          for (const res of emailResults) {
+            if (res.status === 'fulfilled') {
+              if (res.value.sent) emailSentCount++
+              else if (!emailError && res.value.error) emailError = res.value.error
+            }
+          }
         }
 
         if (bookingsForReview.length > 0) {
@@ -176,7 +184,7 @@ export async function POST(request: Request) {
           updatedCount += updatedLessons.count
 
           if (lessonsToNotify.length > 0) {
-            await Promise.allSettled(
+            const lessonEmailResults = await Promise.allSettled(
               lessonsToNotify.map((lesson) =>
                 sendLessonBookingEmail({
                   locale: lesson.locale,
@@ -202,6 +210,12 @@ export async function POST(request: Request) {
                 }),
               ),
             )
+            for (const res of lessonEmailResults) {
+              if (res.status === 'fulfilled') {
+                if (res.value.sent) emailSentCount++
+                else if (!emailError && res.value.error) emailError = res.value.error
+              }
+            }
           }
 
           if (lessonsForReview.length > 0) {
@@ -231,7 +245,7 @@ export async function POST(request: Request) {
         }
       }
 
-      return NextResponse.json({ updatedCount, skippedCount })
+      return NextResponse.json({ updatedCount, skippedCount, emailSentCount, emailError })
     }
 
     return NextResponse.json({ message: 'Invalid bulk action' }, { status: 400 })

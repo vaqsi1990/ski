@@ -390,6 +390,7 @@ const AdminPage = () => {
   const [editingBooking, setEditingBooking] = useState<Booking | null>(null)
   const [viewingBooking, setViewingBooking] = useState<Booking | null>(null)
   const [submittingBooking, setSubmittingBooking] = useState(false)
+  const [resendingEmail, setResendingEmail] = useState(false)
 
   // Equipment state
   const [equipment, setEquipment] = useState<Product[]>([])
@@ -1093,14 +1094,53 @@ const AdminPage = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status: newStatus }),
       })
-      if (!response.ok) throw new Error('Failed to update booking')
-      showSuccess(t('bookings.updateSuccess'))
+      const json = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(json.message || 'Failed to update booking')
+      if (json.emailSent === false && json.emailError) {
+        showError(t('bookings.emailSendFailed', { reason: json.emailError }))
+      } else if (json.emailSent === true) {
+        showSuccess(`${t('bookings.updateSuccess')} — ${t('bookings.emailSentSuccess')}`)
+      } else {
+        showSuccess(t('bookings.updateSuccess'))
+      }
       if (activeTab === 'bookings') fetchBookings()
       if (activeTab === 'dashboard') fetchOverview(true)
       fetchNotifications(false)
     } catch (err) {
       console.error(err)
       showError(err instanceof Error ? err.message : 'Failed to update booking status')
+    }
+  }
+
+  const handleResendBookingEmail = async (booking: Booking) => {
+    if (resendingEmail) return
+    setResendingEmail(true)
+    try {
+      const endpoint =
+        booking.type === 'lesson'
+          ? `/api/admin/lessons/${booking.id}`
+          : `/api/admin/bookings/${booking.id}`
+      const response = await fetch(endpoint, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ resendEmail: true }),
+      })
+      const json = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(json.message || 'Failed to send email')
+      if (json.emailSent) {
+        showSuccess(t('bookings.emailSentSuccess'))
+      } else {
+        showError(
+          t('bookings.emailSendFailed', {
+            reason: json.emailError || 'Email could not be delivered',
+          }),
+        )
+      }
+    } catch (err) {
+      console.error(err)
+      showError(err instanceof Error ? err.message : 'Failed to send email')
+    } finally {
+      setResendingEmail(false)
     }
   }
 
@@ -1152,6 +1192,8 @@ const AdminPage = () => {
       setSelectedBookingTypes({})
       if (action === 'delete') {
         showSuccess(t('bulk.deletedSuccess', { count: json.deletedCount ?? items.length }))
+      } else if (status === 'CONFIRMED' && json.emailError) {
+        showError(t('bookings.emailSendFailed', { reason: json.emailError }))
       } else {
         const baseMsg = t('bulk.updatedSuccess', { count: json.updatedCount ?? 0 })
         const skippedMsg =
@@ -1179,8 +1221,15 @@ const AdminPage = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status: newStatus }),
       })
-      if (!response.ok) throw new Error('Failed to update lesson')
-      showSuccess(t('bookings.updateSuccess'))
+      const json = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(json.message || 'Failed to update lesson')
+      if (json.emailSent === false && json.emailError) {
+        showError(t('bookings.emailSendFailed', { reason: json.emailError }))
+      } else if (json.emailSent === true) {
+        showSuccess(`${t('bookings.updateSuccess')} — ${t('bookings.emailSentSuccess')}`)
+      } else {
+        showSuccess(t('bookings.updateSuccess'))
+      }
       fetchLessons()
       if (activeTab === 'dashboard') fetchOverview(true)
       fetchNotifications(false)
@@ -1232,6 +1281,8 @@ const AdminPage = () => {
       setSelectedLessonIds(new Set())
       if (action === 'delete') {
         showSuccess(t('bulk.deletedSuccess', { count: json.deletedCount ?? ids.length }))
+      } else if (status === 'CONFIRMED' && json.emailError) {
+        showError(t('bookings.emailSendFailed', { reason: json.emailError }))
       } else {
         showSuccess(t('bulk.updatedSuccess', { count: json.updatedCount ?? ids.length }))
       }
@@ -2147,111 +2198,106 @@ const AdminPage = () => {
               })}
           </div>
 
-          {/* Desktop table */}
-          <div className="hidden md:block overflow-x-auto">
-            <div className="inline-block min-w-full align-middle">
-              <table className="min-w-full divide-y divide-gray-200">
-                <thead className="bg-gray-50">
-                  <tr>
-                    <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase tracking-wider">
-                      {t('bookings.table.bookingNumber')}
-                    </th>
-                    <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase tracking-wider">
-                      {t('bookings.table.customer')}
-                    </th>
-                    <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase tracking-wider">
-                      {t('bookings.table.equipment')}
-                    </th>
-                    <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase tracking-wider">
-                      {t('bookings.table.date')}
-                    </th>
-                    <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase tracking-wider hidden lg:table-cell">
-                      {t('bookings.table.phone')}
-                    </th>
-                    <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase tracking-wider hidden xl:table-cell">
-                      {t('bookings.table.email')}
-                    </th>
-                    <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase tracking-wider">
-                      {t('bookings.table.price')}
-                    </th>
-                    <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase tracking-wider">
-                      {t('bookings.table.status')}
-                    </th>
-                    <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase tracking-wider">
-                      {t('bookings.table.actions')}
-                    </th>
+          {/* Desktop table (fits without horizontal scroll) */}
+          <div className="hidden md:block">
+            <table className="w-full divide-y divide-gray-200">
+              <thead className="bg-gray-50">
+                <tr>
+                  <th className="px-2 py-2.5 text-left text-xs font-semibold text-black uppercase tracking-wider whitespace-nowrap">
+                    {t('bookings.table.bookingNumber')}
+                  </th>
+                  <th className="px-2 py-2.5 text-left text-xs font-semibold text-black uppercase tracking-wider">
+                    {t('bookings.table.customer')}
+                  </th>
+                  <th className="px-2 py-2.5 text-left text-xs font-semibold text-black uppercase tracking-wider">
+                    {t('bookings.table.equipment')}
+                  </th>
+                  <th className="px-2 py-2.5 text-left text-xs font-semibold text-black uppercase tracking-wider whitespace-nowrap">
+                    {t('bookings.table.date')}
+                  </th>
+                  <th className="px-2 py-2.5 text-left text-xs font-semibold text-black uppercase tracking-wider whitespace-nowrap">
+                    {t('bookings.table.price')}
+                  </th>
+                  <th className="px-2 py-2.5 text-left text-xs font-semibold text-black uppercase tracking-wider whitespace-nowrap">
+                    {t('bookings.table.status')}
+                  </th>
+                  <th className="px-2 py-2.5 text-left text-xs font-semibold text-black uppercase tracking-wider whitespace-nowrap">
+                    {t('bookings.table.actions')}
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {dashboardLoading && (
+                  <tr className="border-b border-gray-100">
+                    <td className="py-3 px-4 text-[16px] text-black" colSpan={7}>
+                      {t('bookings.loading')}
+                    </td>
                   </tr>
-                </thead>
-                <tbody>
-                  {dashboardLoading && (
-                    <tr className="border-b border-gray-100">
-                      <td className="py-3 px-4 text-[16px] text-black" colSpan={9}>
-                        {t('bookings.loading')}
-                      </td>
-                    </tr>
-                  )}
-                  {!dashboardLoading && recentBookings.length === 0 && (
-                    <tr className="border-b border-gray-100">
-                      <td className="py-3 px-4 text-[16px] text-black" colSpan={9}>
-                        {t('bookings.empty')}
-                      </td>
-                    </tr>
-                  )}
-                  {!dashboardLoading &&
-                    recentBookings.map((booking) => {
-                      const statusKey = booking.status.toLowerCase()
-                      const bookingType = booking.type || 'booking'
-                      return (
-                        <tr key={booking.id} className="bg-white border-b border-gray-100 hover:bg-gray-50">
-                          <td className="px-3 py-3 text-xs md:text-sm whitespace-nowrap">
-                            {booking.bookingNumber ? (
-                              <span className="font-mono text-xs font-semibold px-2 py-0.5 rounded bg-emerald-50 text-[#08964c] border border-emerald-200">
-                                {booking.bookingNumber}
-                              </span>
-                            ) : (
-                              '—'
-                            )}
-                          </td>
-                          <td className="px-3 py-3 text-xs md:text-sm text-black">
-                            <div className="font-medium">{booking.customer}</div>
-                            {bookingType === 'lesson' && (
-                              <div className="text-xs text-[#08964c] mt-0.5 font-semibold">Lesson</div>
-                            )}
-                          </td>
-                          <td className="px-3 py-3 text-xs md:text-sm text-black">{booking.equipment}</td>
-                          <td className="px-3 py-3 text-xs md:text-sm text-black whitespace-nowrap">
-                            {formatDate(booking.startDate)}
-                          </td>
-                          <td className="px-3 py-3 text-xs md:text-sm text-black hidden lg:table-cell whitespace-nowrap">
-                            {booking.phoneNumber || '—'}
-                          </td>
-                          <td className="px-3 py-3 text-xs md:text-sm text-black hidden xl:table-cell whitespace-nowrap">
-                            {booking.email || '—'}
-                          </td>
-                          <td className="px-3 py-3 text-xs md:text-sm text-black whitespace-nowrap">
-                            {formatCurrency(booking.totalPrice || 0)}
-                          </td>
-                          <td className="px-3 py-3">
-                            <span
-                              className={`inline-block px-2 py-1 rounded-full text-xs font-medium whitespace-nowrap ${statusBadgeClass(booking.status)}`}
-                            >
-                              {t(`bookings.status.${statusKey}`)}
+                )}
+                {!dashboardLoading && recentBookings.length === 0 && (
+                  <tr className="border-b border-gray-100">
+                    <td className="py-3 px-4 text-[16px] text-black" colSpan={7}>
+                      {t('bookings.empty')}
+                    </td>
+                  </tr>
+                )}
+                {!dashboardLoading &&
+                  recentBookings.map((booking) => {
+                    const statusKey = booking.status.toLowerCase()
+                    const bookingType = booking.type || 'booking'
+                    return (
+                      <tr key={booking.id} className="bg-white border-b border-gray-100 hover:bg-gray-50 align-top">
+                        <td className="px-2 py-2.5 text-xs whitespace-nowrap">
+                          {booking.bookingNumber ? (
+                            <span className="font-mono text-xs font-semibold px-2 py-0.5 rounded bg-emerald-50 text-[#08964c] border border-emerald-200">
+                              {booking.bookingNumber}
                             </span>
-                          </td>
-                          <td className="px-3 py-3">
-                            <button
-                              onClick={() => handleDeleteBooking(booking.id, bookingType)}
-                              className="text-red-600 hover:text-red-700 text-xs md:text-sm whitespace-nowrap"
-                            >
-                              {t('bookings.delete')}
-                            </button>
-                          </td>
-                        </tr>
-                      )
-                    })}
-                </tbody>
-              </table>
-            </div>
+                          ) : (
+                            '—'
+                          )}
+                        </td>
+                        <td className="px-2 py-2.5 text-xs text-black max-w-[190px]">
+                          <div className="font-medium break-words">{booking.customer}</div>
+                          {bookingType === 'lesson' && (
+                            <div className="text-[11px] text-[#08964c] font-semibold">Lesson</div>
+                          )}
+                          {booking.phoneNumber && (
+                            <div className="text-[11px] text-gray-600 mt-0.5">{booking.phoneNumber}</div>
+                          )}
+                          {booking.email && (
+                            <div className="text-[11px] text-gray-500 break-all">{booking.email}</div>
+                          )}
+                        </td>
+                        <td className="px-2 py-2.5 text-xs text-black break-words max-w-[220px]">
+                          {booking.equipment}
+                        </td>
+                        <td className="px-2 py-2.5 text-xs text-black whitespace-nowrap">
+                          {formatDate(booking.startDate)}
+                        </td>
+                        <td className="px-2 py-2.5 text-xs font-medium text-black whitespace-nowrap">
+                          {formatCurrency(booking.totalPrice || 0)}
+                        </td>
+                        <td className="px-2 py-2.5 whitespace-nowrap">
+                          <span
+                            className={`inline-block px-2 py-0.5 rounded-full text-[11px] font-medium whitespace-nowrap ${statusBadgeClass(booking.status)}`}
+                          >
+                            {t(`bookings.status.${statusKey}`)}
+                          </span>
+                        </td>
+                        <td className="px-2 py-2.5">
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteBooking(booking.id, bookingType)}
+                            className="text-red-600 hover:text-red-700 text-xs whitespace-nowrap"
+                          >
+                            {t('bookings.delete')}
+                          </button>
+                        </td>
+                      </tr>
+                    )
+                  })}
+              </tbody>
+            </table>
           </div>
         </div>
       </>
@@ -2384,7 +2430,15 @@ const AdminPage = () => {
                     </div>
                   )}
                 </dl>
-                <div className="flex justify-end gap-2 mt-6 pt-4 border-t border-gray-200">
+                <div className="flex flex-wrap justify-end gap-2 mt-6 pt-4 border-t border-gray-200">
+                  <button
+                    type="button"
+                    disabled={resendingEmail}
+                    onClick={() => handleResendBookingEmail(viewingBooking)}
+                    className="px-4 py-2 rounded-lg border border-[#08964c] text-[#08964c] hover:bg-emerald-50 disabled:opacity-50 text-sm font-medium"
+                  >
+                    {resendingEmail ? t('bookings.resendingEmail') : t('bookings.resendEmail')}
+                  </button>
                   {viewingBooking.type !== 'lesson' && (
                     <button
                       type="button"
@@ -3113,77 +3167,70 @@ const AdminPage = () => {
               })}
           </div>
 
-          {/* Desktop Table */}
-          <div className="hidden md:block overflow-x-auto">
-            <div className="inline-block min-w-full align-middle">
-              <table className="min-w-full divide-y divide-gray-200">
-                <thead className="bg-gray-50">
-                  <tr>
-                    <th className="px-2 py-3 text-left w-10">
-                      <input
-                        type="checkbox"
-                        checked={sortedBookings.length > 0 && sortedBookings.every((b) => selectedBookingIds.has(b.id))}
-                        onChange={(e) => {
-                          const next = new Set(selectedBookingIds)
-                          const nextTypes = { ...selectedBookingTypes }
-                          if (e.target.checked) {
-                            sortedBookings.forEach((b) => {
-                              next.add(b.id)
-                              nextTypes[b.id] = b.type === 'lesson' ? 'lesson' : 'booking'
-                            })
-                          } else {
-                            sortedBookings.forEach((b) => {
-                              next.delete(b.id)
-                              delete nextTypes[b.id]
-                            })
-                          }
-                          setSelectedBookingIds(next)
-                          setSelectedBookingTypes(nextTypes)
-                        }}
-                        className="rounded border-gray-300 accent-[#08964c] text-[#08964c] focus:ring-[#08964c]"
-                        title={t('selectAll')}
-                      />
-                    </th>
-                    <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase tracking-wider whitespace-nowrap">
-                      {t('bookings.table.bookingNumber')}
-                    </th>
-                    <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase tracking-wider">
-                      {t('bookings.table.customer')}
-                    </th>
-                    <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase tracking-wider hidden lg:table-cell">
-                      {t('bookings.table.equipment')}
-                    </th>
-                    <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase tracking-wider">
-                      {t('bookings.table.date')}
-                    </th>
-                    <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase tracking-wider hidden lg:table-cell">
-                      {t('bookings.table.phone')}
-                    </th>
-                    <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase tracking-wider hidden xl:table-cell">
-                      {t('bookings.table.email')}
-                    </th>
-                    <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase tracking-wider hidden lg:table-cell">
-                      {t('bookings.table.price')}
-                    </th>
-                    <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase tracking-wider">
-                      {t('bookings.table.status')}
-                    </th>
-                    <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase tracking-wider">
-                      {t('bookings.table.actions')}
-                    </th>
-                  </tr>
-                </thead>
+          {/* Desktop Table (compact layout without horizontal scroll) */}
+          <div className="hidden md:block">
+            <table className="w-full divide-y divide-gray-200">
+              <thead className="bg-gray-50">
+                <tr>
+                  <th className="px-2 py-2.5 text-left w-8">
+                    <input
+                      type="checkbox"
+                      checked={sortedBookings.length > 0 && sortedBookings.every((b) => selectedBookingIds.has(b.id))}
+                      onChange={(e) => {
+                        const next = new Set(selectedBookingIds)
+                        const nextTypes = { ...selectedBookingTypes }
+                        if (e.target.checked) {
+                          sortedBookings.forEach((b) => {
+                            next.add(b.id)
+                            nextTypes[b.id] = b.type === 'lesson' ? 'lesson' : 'booking'
+                          })
+                        } else {
+                          sortedBookings.forEach((b) => {
+                            next.delete(b.id)
+                            delete nextTypes[b.id]
+                          })
+                        }
+                        setSelectedBookingIds(next)
+                        setSelectedBookingTypes(nextTypes)
+                      }}
+                      className="rounded border-gray-300 accent-[#08964c] text-[#08964c] focus:ring-[#08964c]"
+                      title={t('selectAll')}
+                    />
+                  </th>
+                  <th className="px-2 py-2.5 text-left text-xs font-semibold text-black uppercase tracking-wider whitespace-nowrap">
+                    {t('bookings.table.bookingNumber')}
+                  </th>
+                  <th className="px-2 py-2.5 text-left text-xs font-semibold text-black uppercase tracking-wider">
+                    {t('bookings.table.customer')}
+                  </th>
+                  <th className="px-2 py-2.5 text-left text-xs font-semibold text-black uppercase tracking-wider">
+                    {t('bookings.table.equipment')}
+                  </th>
+                  <th className="px-2 py-2.5 text-left text-xs font-semibold text-black uppercase tracking-wider whitespace-nowrap">
+                    {t('bookings.table.date')}
+                  </th>
+                  <th className="px-2 py-2.5 text-left text-xs font-semibold text-black uppercase tracking-wider whitespace-nowrap">
+                    {t('bookings.table.price')}
+                  </th>
+                  <th className="px-2 py-2.5 text-left text-xs font-semibold text-black uppercase tracking-wider whitespace-nowrap">
+                    {t('bookings.table.status')}
+                  </th>
+                  <th className="px-2 py-2.5 text-left text-xs font-semibold text-black uppercase tracking-wider whitespace-nowrap">
+                    {t('bookings.table.actions')}
+                  </th>
+                </tr>
+              </thead>
               <tbody>
                 {bookingsLoading && (
                   <tr className="border-b border-gray-100">
-                    <td className="py-3 px-4 text-[16px] text-black" colSpan={10}>
+                    <td className="py-3 px-4 text-[16px] text-black" colSpan={8}>
                       {t('bookings.loading')}
                     </td>
                   </tr>
                 )}
                 {!bookingsLoading && sortedBookings.length === 0 && (
                   <tr className="border-b border-gray-100">
-                    <td className="py-3 px-4 text-[16px] text-black" colSpan={10}>
+                    <td className="py-3 px-4 text-[16px] text-black" colSpan={8}>
                       {t('bookings.empty')}
                     </td>
                   </tr>
@@ -3195,9 +3242,9 @@ const AdminPage = () => {
                     return (
                       <tr
                         key={booking.id}
-                        className={`border-b border-gray-100 hover:bg-gray-50 ${isSelected ? 'bg-emerald-50' : 'bg-white'}`}
+                        className={`border-b border-gray-100 hover:bg-gray-50 align-top ${isSelected ? 'bg-emerald-50' : 'bg-white'}`}
                       >
-                        <td className="px-2 py-3">
+                        <td className="px-2 py-2.5">
                           <input
                             type="checkbox"
                             checked={isSelected}
@@ -3217,7 +3264,7 @@ const AdminPage = () => {
                             className="rounded border-gray-300 accent-[#08964c] text-[#08964c] focus:ring-[#08964c]"
                           />
                         </td>
-                        <td className="px-3 py-3 text-xs md:text-sm whitespace-nowrap">
+                        <td className="px-2 py-2.5 text-xs whitespace-nowrap">
                           {booking.bookingNumber ? (
                             <span className="font-mono text-xs font-semibold px-2 py-0.5 rounded bg-emerald-50 text-[#08964c] border border-emerald-200">
                               {booking.bookingNumber}
@@ -3226,24 +3273,35 @@ const AdminPage = () => {
                             '—'
                           )}
                         </td>
-                        <td className="px-3 py-3 text-xs md:text-sm text-black">
-                          <div className="font-medium">{booking.customer}</div>
+                        <td className="px-2 py-2.5 text-xs text-black max-w-[180px]">
+                          <div className="font-medium break-words">{booking.customer}</div>
                           {bookingType === 'lesson' && (
-                            <div className="text-xs text-[#08964c] mt-0.5 font-semibold">Lesson</div>
+                            <div className="text-[11px] text-[#08964c] font-semibold">Lesson</div>
+                          )}
+                          {booking.phoneNumber && (
+                            <div className="text-[11px] text-gray-600 mt-0.5">{booking.phoneNumber}</div>
+                          )}
+                          {booking.email && (
+                            <div className="text-[11px] text-gray-500 break-all">{booking.email}</div>
                           )}
                         </td>
-                        <td className="px-3 py-3 text-xs md:text-sm text-black hidden lg:table-cell">{booking.equipment}</td>
-                        <td className="px-3 py-3 text-xs md:text-sm text-black whitespace-nowrap">
-                          {formatDate(booking.startDate)} - {formatDate(booking.endDate)}
+                        <td className="px-2 py-2.5 text-xs text-black break-words max-w-[200px]">
+                          {booking.equipment}
                         </td>
-                        <td className="px-3 py-3 text-xs md:text-sm text-black hidden lg:table-cell whitespace-nowrap">{booking.phoneNumber || '—'}</td>
-                        <td className="px-3 py-3 text-xs md:text-sm text-black hidden xl:table-cell whitespace-nowrap">{booking.email || '—'}</td>
-                        <td className="px-3 py-3 text-xs md:text-sm text-black hidden lg:table-cell whitespace-nowrap">{formatCurrency(booking.totalPrice)}</td>
-                        <td className="px-3 py-3">
+                        <td className="px-2 py-2.5 text-xs text-black whitespace-nowrap leading-snug">
+                          <div>{formatDate(booking.startDate)}</div>
+                          {booking.endDate && formatDate(booking.endDate) !== formatDate(booking.startDate) && (
+                            <div className="text-[11px] text-gray-500">→ {formatDate(booking.endDate)}</div>
+                          )}
+                        </td>
+                        <td className="px-2 py-2.5 text-xs font-medium text-black whitespace-nowrap">
+                          {formatCurrency(booking.totalPrice)}
+                        </td>
+                        <td className="px-2 py-2.5">
                           <select
                             value={booking.status}
                             onChange={(e) => handleBookingStatusChange(booking.id, e.target.value, bookingType)}
-                            className={`text-xs md:text-sm font-medium px-2 md:px-3 py-1 rounded-full border-0 w-full sm:w-auto ${statusBadgeClass(booking.status)}`}
+                            className={`text-xs font-medium px-2 py-1 rounded-full border-0 max-w-[132px] ${statusBadgeClass(booking.status)}`}
                           >
                             <option value="PENDING" className="bg-white text-black">{t('bookings.status.pending')}</option>
                             <option value="CONFIRMED" className="bg-white text-black">{t('bookings.status.confirmed')}</option>
@@ -3260,12 +3318,12 @@ const AdminPage = () => {
                             )}
                           </select>
                         </td>
-                        <td className="px-3 py-3">
-                          <div className="flex items-center gap-2 flex-wrap">
+                        <td className="px-2 py-2.5">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
                             <button
                               type="button"
                               onClick={() => setViewingBooking(booking)}
-                              className="text-gray-700 hover:text-black text-xs md:text-sm whitespace-nowrap font-medium"
+                              className="text-gray-700 hover:text-black font-medium whitespace-nowrap"
                             >
                               {t('bookings.view')}
                             </button>
@@ -3273,7 +3331,7 @@ const AdminPage = () => {
                               <button
                                 type="button"
                                 onClick={() => handleEditBooking(booking)}
-                                className="text-[#08964c] hover:text-[#067a3e] text-xs md:text-sm whitespace-nowrap font-medium"
+                                className="text-[#08964c] hover:text-[#067a3e] font-medium whitespace-nowrap"
                               >
                                 {t('equipment.edit')}
                               </button>
@@ -3281,7 +3339,7 @@ const AdminPage = () => {
                             <button
                               type="button"
                               onClick={() => handleDeleteBooking(booking.id, bookingType)}
-                              className="text-red-600 hover:text-red-700 text-xs md:text-sm whitespace-nowrap"
+                              className="text-red-600 hover:text-red-700 whitespace-nowrap"
                             >
                               {t('bookings.delete')}
                             </button>
@@ -3293,7 +3351,6 @@ const AdminPage = () => {
               </tbody>
             </table>
           </div>
-        </div>
         {!bookingsLoading && bookingsPagination.total > 0 && (
           <div className="mt-4 pt-4 border-t border-gray-200 flex flex-col sm:flex-row items-center justify-between gap-3">
             <div className="text-sm text-gray-600">
@@ -5537,7 +5594,7 @@ const AdminPage = () => {
   }
 
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div className="min-h-screen bg-gray-50 md:flex md:items-stretch">
       {/* Mobile Menu Button */}
       <button
         onClick={() => setSidebarOpen(!sidebarOpen)}
@@ -5556,93 +5613,95 @@ const AdminPage = () => {
         />
       )}
 
-      {/* Sidebar */}
+      {/* Sidebar (compact, sticky below header on desktop with no scrollbar) */}
       <aside
-        className={`fixed left-0 top-0 h-full w-56 sm:w-64 bg-white shadow-lg z-40 transition-transform duration-300 flex flex-col ${
-          sidebarOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
+        className={`fixed inset-y-0 left-0 top-16 w-60 bg-white shadow-lg z-40 transition-transform duration-300 flex flex-col overflow-y-auto md:static md:inset-auto md:top-auto md:w-52 lg:w-56 md:shrink-0 md:border-r md:border-gray-200 md:shadow-none md:translate-x-0 md:overflow-visible ${
+          sidebarOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
-        <div className="p-4 sm:p-6 flex-1 overflow-y-auto">
-          <Link href="/" className="flex items-center space-x-2 mb-6 md:mb-8">
-            <span className="text-xl sm:text-2xl font-bold text-[#08964c]">SkiRental</span>
-            <span className="text-sm sm:text-base text-black hidden sm:inline">{t('adminLabel')}</span>
-          </Link>
+        <div className="md:sticky md:top-16 flex flex-col">
+          <div className="p-3">
+            <Link href="/" className="md:hidden flex items-center space-x-2 mb-4 px-1">
+              <span className="text-lg font-bold text-[#08964c]">SkiRental</span>
+              <span className="text-xs text-black">{t('adminLabel')}</span>
+            </Link>
 
-          <nav className="space-y-2">
-            {menuItems.map((item) => {
-              let badgeCount = 0
-              let badgeClass = 'bg-red-600 text-white'
-              if (item.id === 'bookings') {
-                badgeCount = notifications?.pendingBookings ?? 0
-              } else if (item.id === 'lessons') {
-                badgeCount = notifications?.pendingLessons ?? 0
-              } else if (item.id === 'dashboard') {
-                badgeCount = (notifications?.overdueReturns ?? 0) + (notifications?.unassignedLessons ?? 0)
-                badgeClass = (notifications?.overdueReturns ?? 0) > 0 ? 'bg-red-600 text-white' : 'bg-amber-500 text-white'
-              }
+            <nav className="space-y-1">
+              {menuItems.map((item) => {
+                let badgeCount = 0
+                let badgeClass = 'bg-red-600 text-white'
+                if (item.id === 'bookings') {
+                  badgeCount = notifications?.pendingBookings ?? 0
+                } else if (item.id === 'lessons') {
+                  badgeCount = notifications?.pendingLessons ?? 0
+                } else if (item.id === 'dashboard') {
+                  badgeCount = (notifications?.overdueReturns ?? 0) + (notifications?.unassignedLessons ?? 0)
+                  badgeClass = (notifications?.overdueReturns ?? 0) > 0 ? 'bg-red-600 text-white' : 'bg-amber-500 text-white'
+                }
 
-              return (
-                <button
-                  key={item.id}
-                  onClick={() => {
-                    setActiveTab(item.id)
-                    setSidebarOpen(false)
-                  }}
-                  className={`w-full flex items-center justify-between px-4 py-3 rounded-lg transition-colors ${
-                    activeTab === item.id
-                      ? 'bg-[#08964c] text-white'
-                      : 'text-gray-700 hover:bg-emerald-50 hover:text-[#08964c]'
-                  }`}
-                >
-                  <span className="font-medium text-[14px]">{t(item.labelKey)}</span>
-                  {badgeCount > 0 && (
-                    <span
-                      className={`ml-2 px-2 py-0.5 rounded-full text-xs font-bold ${
-                        activeTab === item.id ? 'bg-white text-[#08964c]' : badgeClass
-                      }`}
-                    >
-                      {badgeCount}
-                    </span>
-                  )}
-                </button>
-              )
-            })}
-          </nav>
-        </div>
+                return (
+                  <button
+                    key={item.id}
+                    onClick={() => {
+                      setActiveTab(item.id)
+                      setSidebarOpen(false)
+                    }}
+                    className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-left transition-colors ${
+                      activeTab === item.id
+                        ? 'bg-[#08964c] text-white'
+                        : 'text-gray-700 hover:bg-emerald-50 hover:text-[#08964c]'
+                    }`}
+                  >
+                    <span className="font-medium text-[13px] leading-tight">{t(item.labelKey)}</span>
+                    {badgeCount > 0 && (
+                      <span
+                        className={`ml-2 shrink-0 px-1.5 py-0.5 rounded-full text-[11px] font-bold ${
+                          activeTab === item.id ? 'bg-white text-[#08964c]' : badgeClass
+                        }`}
+                      >
+                        {badgeCount}
+                      </span>
+                    )}
+                  </button>
+                )
+              })}
+            </nav>
+          </div>
 
-        <div className="p-4 sm:p-6 border-t border-gray-200 space-y-3">
-          <button
-            type="button"
-            onClick={() => setSoundEnabled((prev) => !prev)}
-            className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium border transition-colors ${
-              soundEnabled
-                ? 'bg-emerald-50 text-[#08964c] border-emerald-200 hover:bg-emerald-100'
-                : 'bg-gray-50 text-gray-600 border-gray-200 hover:bg-gray-100'
-            }`}
-          >
-            <span>{soundEnabled ? t('alerts.soundOn') : t('alerts.soundOff')}</span>
-            <span>{soundEnabled ? '🔔' : '🔕'}</span>
-          </button>
-          <Link
-            href="/"
-            className="flex items-center space-x-2 text-[16px] text-black hover:text-[#08964c] transition-colors"
-          >
-            <span>←</span>
-            <span>{t('backToSite')}</span>
-          </Link>
-          <button
-            type="button"
-            onClick={handleLogout}
-            disabled={loggingOut}
-            className="w-full text-left px-3 py-2 rounded-lg text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-50 transition-colors"
-          >
-            {loggingOut ? t('loggingOut') : t('logout')}
-          </button>
+          <div className="px-3 py-3 border-t border-gray-200 space-y-2">
+            <button
+              type="button"
+              onClick={() => setSoundEnabled((prev) => !prev)}
+              className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
+                soundEnabled
+                  ? 'bg-emerald-50 text-[#08964c] border-emerald-200 hover:bg-emerald-100'
+                  : 'bg-gray-50 text-gray-600 border-gray-200 hover:bg-gray-100'
+              }`}
+            >
+              <span className="truncate">{soundEnabled ? t('alerts.soundOn') : t('alerts.soundOff')}</span>
+              <span className="ml-1.5 shrink-0">{soundEnabled ? '🔔' : '🔕'}</span>
+            </button>
+            <Link
+              href="/"
+              className="flex items-center space-x-2 px-2.5 py-1 text-xs font-medium text-black hover:text-[#08964c] transition-colors"
+            >
+              <span>←</span>
+              <span>{t('backToSite')}</span>
+            </Link>
+            <button
+              type="button"
+              onClick={handleLogout}
+              disabled={loggingOut}
+              className="w-full text-left px-2.5 py-1 rounded-lg text-xs font-medium text-red-600 hover:bg-red-50 disabled:opacity-50 transition-colors"
+            >
+              {loggingOut ? t('loggingOut') : t('logout')}
+            </button>
+          </div>
         </div>
       </aside>
 
       {/* Main Content */}
-      <main className="md:ml-56 lg:ml-64 p-3 sm:p-4 md:p-6 lg:p-8 pt-14 sm:pt-16 md:pt-8">
+      <main className="flex-1 min-w-0 p-3 sm:p-4 md:p-5 lg:p-6 pt-14 md:pt-6">
         {newBookingBanner && (
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#08964c] bg-emerald-50 px-4 py-3 shadow-sm">
             <div className="flex items-center gap-3">

@@ -6,6 +6,7 @@ import { useTranslations } from "next-intl";
 
 export default function Hero() {
   const t = useTranslations("hero");
+  const tBooking = useTranslations("bookingFlow");
   const videoRef = useRef<HTMLVideoElement>(null);
 
   useEffect(() => {
@@ -100,10 +101,10 @@ export default function Hero() {
               {t("cta")}
             </Link>
             <Link
-              href="/lessons"
+              href="/booking/status"
               className="rounded-lg border border-white/70 bg-black/25 px-6 py-3 text-sm font-semibold text-white backdrop-blur-[2px] transition-colors hover:bg-white hover:text-neutral-900 sm:text-base"
             >
-              {t("lessonsCta")}
+              {tBooking("checkStatusButton")}
             </Link>
           </div>
         </div>

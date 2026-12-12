@@ -443,7 +443,7 @@ export async function POST(request: Request) {
       )
       .join(', ')
 
-    const emailSent = booking.status === BookingStatus.CONFIRMED
+    const emailResult = booking.status === BookingStatus.CONFIRMED
       ? await sendRentalBookingEmail({
           locale: booking.locale,
           to: booking.email,
@@ -462,10 +462,11 @@ export async function POST(request: Request) {
           totalPrice: booking.totalPrice,
           products: booking.products.map((bp) => ({ ...bp.product, quantity: bp.quantity })),
         })
-      : false
+      : { sent: false, error: null }
 
     return NextResponse.json({
-      emailSent,
+      emailSent: emailResult.sent,
+      emailError: emailResult.error,
       id: booking.id,
       bookingNumber: booking.bookingNumber,
       customer: `${booking.firstName} ${booking.lastName}`,

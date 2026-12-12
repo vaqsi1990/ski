@@ -133,8 +133,18 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       )
       .join(', ')
 
-    if (existing.status !== BookingStatus.CONFIRMED && booking.status === BookingStatus.CONFIRMED) {
-      await sendRentalBookingEmail({
+    let emailSent: boolean | null = null
+    let emailError: string | null = null
+    const shouldSendEmail =
+      body.resendEmail === true ||
+      (existing.status !== BookingStatus.CONFIRMED && booking.status === BookingStatus.CONFIRMED)
+
+    if (shouldSendEmail) {
+      const emailStatus =
+        body.resendEmail === true && booking.status === BookingStatus.PENDING
+          ? BookingStatus.PENDING
+          : BookingStatus.CONFIRMED
+      const emailResult = await sendRentalBookingEmail({
         locale: booking.locale,
         to: booking.email,
         firstName: booking.firstName,
@@ -143,7 +153,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         personalId: booking.personalId,
         participants: booking.participants,
         bookingId: booking.bookingNumber || booking.id,
-        status: booking.status,
+        status: emailStatus,
         startDate: booking.startDate,
         endDate: booking.endDate,
         startTime: booking.startTime,
@@ -152,6 +162,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         totalPrice: booking.totalPrice,
         products: booking.products.map((bp) => ({ ...bp.product, quantity: bp.quantity })),
       })
+      emailSent = emailResult.sent
+      emailError = emailResult.error
     }
 
     const finishedStatuses: BookingStatus[] = [BookingStatus.RETURNED, BookingStatus.COMPLETED]
@@ -195,6 +207,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       endDate: booking.endDate,
       status: booking.status,
       totalPrice: booking.totalPrice,
+      emailSent,
+      emailError,
       createdAt: booking.createdAt,
       updatedAt: booking.updatedAt,
     })
