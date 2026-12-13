@@ -23,7 +23,7 @@ import {
   type ItemUnitSpec,
 } from '@/lib/item-specs'
 
-type CategoryTab = 'ski' | 'accessories' | 'lessons' | 'vehicles'
+type EquipmentTab = 'ski' | 'accessories' | 'vehicles'
 
 type AvailabilitySlotInfo = {
   stock: number | null
@@ -146,17 +146,14 @@ function inclusiveDaysYmd(startYmd: string, endYmd: string): number {
   return Math.floor((eMs - sMs) / 86400000) + 1
 }
 
-function tabForProductType(type: string): CategoryTab {
+function tabForProductType(type: string): EquipmentTab {
   if (ACCESSORY_TAB_TYPES.has(type)) return 'accessories'
   if (VEHICLE_TAB_TYPES.has(type)) return 'vehicles'
   return 'ski'
 }
 
-function tabFromUrlParam(typeParam: string | null): CategoryTab {
+function tabFromUrlParam(typeParam: string | null): EquipmentTab {
   if (!typeParam) return 'ski'
-  if (typeParam === 'LESSONS' || typeParam === 'LESSON') {
-    return 'lessons'
-  }
   if (typeParam === 'ACCESSORY' || typeParam === 'ADULT_CLOTH' || typeParam === 'CHILD_CLOTH') {
     return 'accessories'
   }
@@ -210,6 +207,8 @@ type BookingClientProps = {
   initialLessonPricing: Record<number, Record<number, number>>
   initialExchangeData: ExchangeRatesResponse | null
   initialTodayYmd: string
+  defaultIncludeLesson?: boolean
+  lessonFirst?: boolean
 }
 
 export default function BookingClient({
@@ -217,6 +216,8 @@ export default function BookingClient({
   initialLessonPricing,
   initialExchangeData,
   initialTodayYmd,
+  defaultIncludeLesson = false,
+  lessonFirst = false,
 }: BookingClientProps) {
   const t = useTranslations('admin.bookings.form')
   const tFlow = useTranslations('bookingFlow')
@@ -233,7 +234,7 @@ export default function BookingClient({
 
   const [products, setProducts] = useState<InitialProduct[]>(initialProducts)
   const [loading, setLoading] = useState(initialProducts.length === 0)
-  const [activeTab, setActiveTab] = useState<CategoryTab>(() =>
+  const [activeTab, setActiveTab] = useState<EquipmentTab>(() =>
     productIdFromUrl
       ? tabForProductType(
           initialProducts.find((p) => p.id === productIdFromUrl)?.type || '',
@@ -260,9 +261,13 @@ export default function BookingClient({
   )
   const [currency, setCurrency] = useState<CurrencyCode>('GEL')
 
-  // Optional Lesson Add-on (inside Step 2 Lessons tab)
+  // Optional Lesson Add-on (always accessible in the same 1-session checkout)
   const [includeLesson, setIncludeLesson] = useState(
-    () => typeFromUrl === 'LESSONS' || typeFromUrl === 'LESSON' || withLessonFromUrl === '1',
+    () =>
+      defaultIncludeLesson ||
+      typeFromUrl === 'LESSONS' ||
+      typeFromUrl === 'LESSON' ||
+      withLessonFromUrl === '1',
   )
   const [lessonPricing] =
     useState<Record<number, Record<number, number>>>(initialLessonPricing)
@@ -286,6 +291,18 @@ export default function BookingClient({
   const [submitting, setSubmitting] = useState(false)
   const [confirmed, setConfirmed] = useState<ConfirmedSummary | null>(null)
   const [copiedRef, setCopiedRef] = useState(false)
+
+  // Scroll cleanly to #lesson-section if navigated explicitly via ?type=LESSONS on /booking
+  useEffect(() => {
+    if (!lessonFirst && (typeFromUrl === 'LESSONS' || typeFromUrl === 'LESSON')) {
+      requestAnimationFrame(() => {
+        document.getElementById('lesson-section')?.scrollIntoView({
+          behavior: 'smooth',
+          block: 'start',
+        })
+      })
+    }
+  }, [lessonFirst, typeFromUrl])
 
   // Only fetch fallback catalog or exchange rates client-side if SSR skipped them
   useEffect(() => {
@@ -389,14 +406,7 @@ export default function BookingClient({
     })
   }, [groupSize])
 
-  // Sync optional lesson date with rental startDate if empty
-  useEffect(() => {
-    if (includeLesson && !lessonForm.date && startDate) {
-      setLessonForm((prev) => ({ ...prev, date: startDate }))
-    }
-  }, [includeLesson, startDate, lessonForm.date])
-
-  // Fetch instructor slot availability for optional lesson
+  // Fetch instructor slot availability for lesson
   useEffect(() => {
     if (!includeLesson || !lessonForm.date) {
       setLessonSlots({})
@@ -454,24 +464,22 @@ export default function BookingClient({
       .filter((entry): entry is { product: InitialProduct; quantity: number } => entry !== null)
   }, [cart, products])
 
+  const equipmentQty = useMemo(
+    () => cartItems.reduce((sum, i) => sum + i.quantity, 0),
+    [cartItems],
+  )
+
   const tabSelectedCounts = useMemo(() => {
-    const counts: Record<CategoryTab, number> = {
+    const counts: Record<EquipmentTab, number> = {
       ski: 0,
       accessories: 0,
-      lessons: includeLesson ? 1 : 0,
       vehicles: 0,
     }
     for (const item of cartItems) {
       counts[tabForProductType(item.product.type)] += item.quantity
     }
     return counts
-  }, [cartItems, includeLesson])
-
-  const totalSelectedCount = useMemo(
-    () =>
-      cartItems.reduce((sum, i) => sum + i.quantity, 0) + (includeLesson ? 1 : 0),
-    [cartItems, includeLesson],
-  )
+  }, [cartItems])
 
   const itemsNeedingSpecs = useMemo(
     () => cartItems.filter((item) => needsAnySpec(getItemSpecRequirement(item.product.type))),
@@ -538,19 +546,35 @@ export default function BookingClient({
     return formatConvertedAmount(gelAmount, currency, exchangeData.rates)
   }
 
+  // Two-way date sync between equipment rental dates and lesson date
   const handleStartDateChange = (nextStart: string) => {
     setStartDate(nextStart)
     if (!nextStart) return
     if (!endDate || endDate < nextStart) {
       setEndDate(nextStart)
-      return
-    }
-    if (inclusiveDaysYmd(nextStart, endDate) > 14) {
+    } else if (inclusiveDaysYmd(nextStart, endDate) > 14) {
       setEndDate(addDaysYmd(nextStart, 13))
+    }
+    if (!lessonForm.date) {
+      setLessonForm((prev) => ({ ...prev, date: prev.date || nextStart }))
     }
   }
 
-  const openBundleLessonPanel = () => {
+  const handleLessonDateChange = (nextLessonDate: string) => {
+    setLessonForm((prev) => ({
+      ...prev,
+      date: nextLessonDate,
+      startTime: '',
+    }))
+    if (nextLessonDate && !startDate) {
+      setStartDate(nextLessonDate)
+      if (!endDate || endDate < nextLessonDate) {
+        setEndDate(nextLessonDate)
+      }
+    }
+  }
+
+  const openBundleLessonSection = () => {
     const hasSnowboard = cartItems.some((i) => SNOWBOARD_GEAR_TYPES.has(i.product.type))
     const hasSki = cartItems.some((i) => SKI_GEAR_TYPES.has(i.product.type))
     setLessonForm((prev) => ({
@@ -559,7 +583,12 @@ export default function BookingClient({
       date: prev.date || startDate || '',
     }))
     setIncludeLesson(true)
-    setActiveTab('lessons')
+    requestAnimationFrame(() => {
+      document.getElementById('lesson-section')?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start',
+      })
+    })
   }
 
   const updateCartQuantity = (product: InitialProduct, delta: number) => {
@@ -725,9 +754,6 @@ export default function BookingClient({
     if (Object.keys(newErrors).length > 0) {
       setErrors(newErrors)
       setSubmitError(tFlow('errors.fixErrors'))
-      if (newErrors.lesson && !newErrors.dates && !newErrors.items) {
-        setActiveTab('lessons')
-      }
       scrollToFirstError()
       return
     }
@@ -891,16 +917,776 @@ export default function BookingClient({
   const formattedNbgDate = formatNbgDate(exchangeData?.date)
   const maxEndDate = startDate ? addDaysYmd(startDate, 13) : undefined
 
+  const rentalDatesInputs = (
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <div>
+        <label
+          htmlFor="booking-start-date"
+          className="mb-1.5 block text-sm font-medium text-slate-700"
+        >
+          {t('startDate')} *
+        </label>
+        <input
+          id="booking-start-date"
+          type="date"
+          min={initialTodayYmd}
+          value={startDate}
+          onChange={(e) => handleStartDateChange(e.target.value)}
+          className={`min-h-[44px] w-full rounded-xl border bg-white px-4 py-2.5 text-base text-slate-900 focus:border-[#08964c] focus:outline-none sm:text-sm ${
+            errors.dates ? 'border-red-500' : 'border-slate-200'
+          }`}
+        />
+      </div>
+
+      <div>
+        <label
+          htmlFor="booking-end-date"
+          className="mb-1.5 block text-sm font-medium text-slate-700"
+        >
+          {t('endDate')} *
+        </label>
+        <input
+          id="booking-end-date"
+          type="date"
+          min={startDate || initialTodayYmd}
+          max={maxEndDate}
+          value={endDate}
+          onChange={(e) => setEndDate(e.target.value)}
+          className={`min-h-[44px] w-full rounded-xl border bg-white px-4 py-2.5 text-base text-slate-900 focus:border-[#08964c] focus:outline-none sm:text-sm ${
+            errors.dates ? 'border-red-500' : 'border-slate-200'
+          }`}
+        />
+      </div>
+    </div>
+  )
+
+  const rentalDatesSectionNode = (
+    <section
+      data-has-error={errors.dates ? 'true' : undefined}
+      className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs sm:p-6"
+    >
+      <h2 className="text-lg font-bold text-slate-900">{tFlow('stepDates')}</h2>
+      <div className="mt-4">{rentalDatesInputs}</div>
+      {errors.dates && (
+        <p className="mt-2 text-xs font-medium text-red-600">{errors.dates}</p>
+      )}
+    </section>
+  )
+
+  const equipmentSectionNode = (
+    <section
+      data-has-error={
+        errors.items || (lessonFirst && errors.dates) ? 'true' : undefined
+      }
+      className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs sm:p-6"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-lg font-bold text-slate-900">
+          {lessonFirst ? tFlow('addEquipmentOptionalTitle') : tFlow('stepEquipment')}
+        </h2>
+        {cartItems.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setCart({})}
+            className="cursor-pointer touch-manipulation text-xs font-semibold text-slate-500 hover:text-red-600"
+          >
+            {tFlow('clearCart')}
+          </button>
+        )}
+      </div>
+
+      {/* Category Pills (Equipment always visible + quick-jump Lessons pill right after Clothing) */}
+      <div className="mt-4 flex flex-wrap gap-2">
+        {(
+          [
+            { id: 'ski', label: tFlow('tabSki') },
+            { id: 'accessories', label: tFlow('tabAccessories') },
+            { id: 'lessons', label: tFlow('tabLessons') },
+            { id: 'vehicles', label: tFlow('tabVehicles') },
+          ] as const
+        ).map((tab) => {
+          if (tab.id === 'lessons') {
+            return (
+              <button
+                key="lessons"
+                type="button"
+                onClick={openBundleLessonSection}
+                className={`inline-flex min-h-[40px] cursor-pointer touch-manipulation items-center gap-2 rounded-full border px-4 py-1.5 text-xs font-semibold transition-colors sm:text-sm ${
+                  includeLesson
+                    ? 'border-[#08964c] bg-emerald-50 text-[#08964c]'
+                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                <span>{tab.label}</span>
+                {includeLesson && (
+                  <span className="rounded-full bg-[#08964c] px-1.5 py-0.5 text-[11px] font-bold text-white">
+                    1
+                  </span>
+                )}
+              </button>
+            )
+          }
+
+          const isActive = activeTab === tab.id
+          const badgeCount = tabSelectedCounts[tab.id]
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveTab(tab.id)}
+              className={`inline-flex min-h-[40px] cursor-pointer touch-manipulation items-center gap-2 rounded-full border px-4 py-1.5 text-xs font-semibold transition-colors sm:text-sm ${
+                isActive
+                  ? 'border-slate-900 bg-[#08964c] text-white'
+                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              <span>{tab.label}</span>
+              {badgeCount > 0 && (
+                <span
+                  className={`rounded-full px-1.5 py-0.5 text-[11px] font-bold ${
+                    isActive
+                      ? 'bg-white text-[#08964c]'
+                      : 'bg-emerald-50 text-[#08964c]'
+                  }`}
+                >
+                  {badgeCount}
+                </span>
+              )}
+            </button>
+          )
+        })}
+      </div>
+
+      {/* Equipment Grid (Always rendered—never replaced when adding a lesson) */}
+      {loading ? (
+        <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
+          {Array.from({ length: 4 }).map((_, idx) => (
+            <div
+              key={idx}
+              className="h-32 animate-pulse rounded-xl border border-slate-100 bg-slate-50 p-4"
+            />
+          ))}
+        </div>
+      ) : tabProducts.length === 0 ? (
+        <p className="mt-5 text-sm text-slate-500">{tFlow('noProductsInCategory')}</p>
+      ) : (
+        <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
+          {tabProducts.map((product) => {
+            const qty = cart[product.id] || 0
+            const stockInfo = availability[product.id]
+            const remaining =
+              stockInfo?.remaining !== undefined
+                ? stockInfo.remaining
+                : product.stock ?? null
+            const isSoldOut = remaining !== null && remaining <= 0
+            const maxCap = remaining !== null ? remaining : 20
+            const isChildGear =
+              product.type === 'CHILD_SKI_SET' || product.type === 'CHILD_SNOWBOARD_SET'
+            const isClothingItem =
+              product.type === 'ADULT_CLOTH' || product.type === 'CHILD_CLOTH'
+
+            return (
+              <div
+                key={product.id}
+                className={`flex flex-col justify-between rounded-xl border p-4 transition-colors ${
+                  qty > 0
+                    ? 'border-[#08964c] bg-emerald-50/30'
+                    : 'border-slate-200 bg-white hover:border-slate-300'
+                }`}
+              >
+                <div>
+                  <div className="flex items-start justify-between gap-2">
+                    <h3 className="text-sm font-bold text-slate-900 sm:text-base">
+                      {tEquipment(product.type) || product.type.replace(/_/g, ' ')}
+                    </h3>
+                    <span className="shrink-0 text-sm font-extrabold text-slate-900 tabular-nums">
+                      {formatMoney(product.price)}
+                      <span className="text-[11px] font-normal text-slate-400">
+                        {' '}
+                        / {tPrices('perDay')}
+                      </span>
+                    </span>
+                  </div>
+
+                  {product.description && (
+                    <p className="mt-1 text-xs text-slate-500">{product.description}</p>
+                  )}
+
+                  <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                    {isChildGear && (
+                      <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-[#08964c]">
+                        {tFlow('childAgeBadge')}
+                      </span>
+                    )}
+                    {product.standard && (
+                      <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
+                        {tEquipForm('standard')}
+                      </span>
+                    )}
+                    {product.professional && (
+                      <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-[#08964c]">
+                        {tEquipForm('professional')}
+                      </span>
+                    )}
+                    {!isClothingItem && product.size && (
+                      <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700">
+                        {product.size}
+                      </span>
+                    )}
+                    {remaining !== null && (
+                      <span
+                        className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${
+                          isSoldOut
+                            ? 'bg-red-50 text-red-600'
+                            : remaining <= 2
+                              ? 'bg-amber-50 text-amber-700'
+                              : 'bg-emerald-50 text-[#08964c]'
+                        }`}
+                      >
+                        {isSoldOut
+                          ? tFlow('soldOut')
+                          : tFlow('leftInStock', { count: remaining })}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="mt-4 flex items-center justify-end">
+                  {qty === 0 ? (
+                    <button
+                      type="button"
+                      disabled={isSoldOut}
+                      onClick={() => updateCartQuantity(product, 1)}
+                      className="min-h-[40px] cursor-pointer touch-manipulation rounded-lg bg-emerald-50 px-4 py-2 text-xs font-semibold text-[#08964c] transition-colors hover:bg-[#08964c] hover:text-white disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
+                    >
+                      {isSoldOut ? tFlow('soldOut') : `+ ${tFlow('add')}`}
+                    </button>
+                  ) : (
+                    <div className="inline-flex items-center gap-2 rounded-lg border border-[#08964c]/30 bg-white px-2 py-1">
+                      <button
+                        type="button"
+                        aria-label="Decrease quantity"
+                        onClick={() => updateCartQuantity(product, -1)}
+                        className="flex h-8 w-8 cursor-pointer touch-manipulation items-center justify-center rounded bg-slate-100 text-sm font-bold text-slate-700 hover:bg-slate-200"
+                      >
+                        −
+                      </button>
+                      <span className="min-w-[1.5rem] text-center text-sm font-bold text-slate-900 tabular-nums">
+                        {qty}
+                      </span>
+                      <button
+                        type="button"
+                        aria-label="Increase quantity"
+                        disabled={qty >= maxCap}
+                        onClick={() => updateCartQuantity(product, 1)}
+                        className="flex h-8 w-8 cursor-pointer touch-manipulation items-center justify-center rounded bg-[#08964c] text-sm font-bold text-white hover:bg-[#067a3e] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400"
+                      >
+                        +
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      )}
+
+      {errors.items && (
+        <p className="mt-3 text-xs font-medium text-red-600">{errors.items}</p>
+      )}
+
+      {/* Inline Rental Dates in lessonFirst mode whenever any gear is added */}
+      {lessonFirst && cartItems.length > 0 && (
+        <div className="mt-6 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+          <h3 className="mb-3 text-sm font-bold text-slate-900">{t('dates')}</h3>
+          {rentalDatesInputs}
+          {errors.dates && (
+            <p className="mt-2 text-xs font-medium text-red-600">{errors.dates}</p>
+          )}
+        </div>
+      )}
+
+      {/* Rider Measurements, Child Ages (3–12), & Clothing Sizes (XS–XXXXL) */}
+      {itemsNeedingSpecs.length > 0 && (
+        <div className="mt-6 rounded-xl border border-emerald-200/80 bg-emerald-50/30 p-4 sm:p-5">
+          <h3 className="text-sm font-bold text-slate-900 sm:text-base">
+            {tFlow('specsSectionTitle')}
+          </h3>
+          <p className="mt-0.5 text-xs text-slate-500">
+            {tFlow('specsSectionSubtitle')}
+          </p>
+
+          <div className="mt-4 space-y-4">
+            {itemsNeedingSpecs.map(({ product, quantity }) => {
+              const req = getItemSpecRequirement(product.type)
+              const units = itemSpecs[product.id] ?? Array.from({ length: quantity }, () => ({}))
+              return (
+                <div
+                  key={product.id}
+                  className="rounded-xl border border-slate-200 bg-white p-3.5 sm:p-4"
+                >
+                  <div className="text-sm font-bold text-slate-900">
+                    {tEquipment(product.type) || product.type.replace(/_/g, ' ')}
+                    {product.description ? ` (${product.description})` : ''}
+                  </div>
+
+                  <div className="mt-3 space-y-3">
+                    {Array.from({ length: quantity }).map((_, unitIdx) => {
+                      const unit = units[unitIdx] ?? {}
+                      const ageErr = errors[`specs.${product.id}.${unitIdx}.age`]
+                      const footErr = errors[`specs.${product.id}.${unitIdx}.footSize`]
+                      const heightErr = errors[`specs.${product.id}.${unitIdx}.height`]
+                      const weightErr = errors[`specs.${product.id}.${unitIdx}.weight`]
+                      const clothErr = errors[`specs.${product.id}.${unitIdx}.clothingSize`]
+                      return (
+                        <div
+                          key={unitIdx}
+                          className={
+                            quantity > 1
+                              ? 'rounded-lg border border-slate-100 bg-slate-50/70 p-3'
+                              : ''
+                          }
+                        >
+                          {quantity > 1 && (
+                            <div className="mb-2 text-xs font-semibold text-slate-600">
+                              {tFlow('unitNumber', { number: unitIdx + 1 })}
+                            </div>
+                          )}
+
+                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                            {req.childAge && (
+                              <div data-has-error={ageErr ? 'true' : undefined}>
+                                <label className="mb-1 block text-xs font-medium text-slate-700">
+                                  {tFlow('childAgeLabel')} *
+                                </label>
+                                <select
+                                  value={unit.age || ''}
+                                  onChange={(e) =>
+                                    updateItemUnitSpec(product.id, unitIdx, 'age', e.target.value)
+                                  }
+                                  className={`min-h-[44px] w-full rounded-lg border bg-white px-3 py-2 text-base text-slate-900 focus:border-[#08964c] focus:outline-none sm:text-sm ${
+                                    ageErr ? 'border-red-500' : 'border-slate-200'
+                                  }`}
+                                >
+                                  <option value="">{tFlow('selectOption')}</option>
+                                  {CHILD_AGES.map((age) => (
+                                    <option key={age} value={String(age)}>
+                                      {tFlow('yearsOld', { age })}
+                                    </option>
+                                  ))}
+                                </select>
+                                {ageErr && (
+                                  <p className="mt-1 text-xs text-red-600">{ageErr}</p>
+                                )}
+                              </div>
+                            )}
+
+                            {req.footSize && (
+                              <div data-has-error={footErr ? 'true' : undefined}>
+                                <label className="mb-1 block text-xs font-medium text-slate-700">
+                                  {tFlow('footSizeLabel')} *
+                                </label>
+                                <input
+                                  type="number"
+                                  inputMode="decimal"
+                                  min={20}
+                                  max={52}
+                                  step={0.5}
+                                  placeholder="e.g. 42"
+                                  value={unit.footSize || ''}
+                                  onChange={(e) =>
+                                    updateItemUnitSpec(product.id, unitIdx, 'footSize', e.target.value)
+                                  }
+                                  className={`min-h-[44px] w-full rounded-lg border bg-white px-3 py-2 text-base text-slate-900 focus:border-[#08964c] focus:outline-none sm:text-sm ${
+                                    footErr ? 'border-red-500' : 'border-slate-200'
+                                  }`}
+                                />
+                                {footErr && (
+                                  <p className="mt-1 text-xs text-red-600">{footErr}</p>
+                                )}
+                              </div>
+                            )}
+
+                            {req.height && (
+                              <div data-has-error={heightErr ? 'true' : undefined}>
+                                <label className="mb-1 block text-xs font-medium text-slate-700">
+                                  {tFlow('heightLabel')} *
+                                </label>
+                                <input
+                                  type="number"
+                                  inputMode="numeric"
+                                  min={70}
+                                  max={230}
+                                  placeholder="e.g. 175"
+                                  value={unit.height || ''}
+                                  onChange={(e) =>
+                                    updateItemUnitSpec(product.id, unitIdx, 'height', e.target.value)
+                                  }
+                                  className={`min-h-[44px] w-full rounded-lg border bg-white px-3 py-2 text-base text-slate-900 focus:border-[#08964c] focus:outline-none sm:text-sm ${
+                                    heightErr ? 'border-red-500' : 'border-slate-200'
+                                  }`}
+                                />
+                                {heightErr && (
+                                  <p className="mt-1 text-xs text-red-600">{heightErr}</p>
+                                )}
+                              </div>
+                            )}
+
+                            {req.weight && (
+                              <div data-has-error={weightErr ? 'true' : undefined}>
+                                <label className="mb-1 block text-xs font-medium text-slate-700">
+                                  {tFlow('weightLabel')} *
+                                </label>
+                                <input
+                                  type="number"
+                                  inputMode="numeric"
+                                  min={10}
+                                  max={180}
+                                  placeholder="e.g. 72"
+                                  value={unit.weight || ''}
+                                  onChange={(e) =>
+                                    updateItemUnitSpec(product.id, unitIdx, 'weight', e.target.value)
+                                  }
+                                  className={`min-h-[44px] w-full rounded-lg border bg-white px-3 py-2 text-base text-slate-900 focus:border-[#08964c] focus:outline-none sm:text-sm ${
+                                    weightErr ? 'border-red-500' : 'border-slate-200'
+                                  }`}
+                                />
+                                {weightErr && (
+                                  <p className="mt-1 text-xs text-red-600">{weightErr}</p>
+                                )}
+                              </div>
+                            )}
+
+                            {req.clothingSize && (
+                              <div
+                                data-has-error={clothErr ? 'true' : undefined}
+                                className="sm:col-span-3"
+                              >
+                                <label className="mb-1.5 block text-xs font-medium text-slate-700">
+                                  {tFlow('clothingSizeLabel')} *
+                                </label>
+                                <div className="flex flex-wrap gap-1.5">
+                                  {CLOTHING_SIZES.map((sz) => {
+                                    const active = unit.clothingSize === sz
+                                    return (
+                                      <button
+                                        key={sz}
+                                        type="button"
+                                        onClick={() =>
+                                          updateItemUnitSpec(product.id, unitIdx, 'clothingSize', sz)
+                                        }
+                                        className={`min-h-[40px] cursor-pointer touch-manipulation rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                                          active
+                                            ? 'border-[#08964c] bg-[#08964c] text-white'
+                                            : 'border-slate-200 bg-white text-slate-700 hover:border-[#08964c]/60'
+                                        }`}
+                                      >
+                                        {sz}
+                                      </button>
+                                    )
+                                  })}
+                                </div>
+                                {clothErr && (
+                                  <p className="mt-1 text-xs text-red-600">{clothErr}</p>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Vehicle Pickup Slot & Passengers (only when cart contains a vehicle) */}
+      {hasVehicleInCart && (
+        <div
+          data-has-error={errors.vehicleStartTime ? 'true' : undefined}
+          className="mt-6 rounded-xl border border-slate-200 bg-slate-50/70 p-4"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-sm font-bold text-slate-900">
+              {tFlow('vehicleTimeTitle')}
+            </h3>
+            <span className="text-xs text-slate-500">
+              {tFlow('vehicleDurationFixed')}
+            </span>
+          </div>
+
+          <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-slate-700">
+                {tLessons('startTime')} *
+              </label>
+              <select
+                value={vehicleStartTime}
+                onChange={(e) => setVehicleStartTime(e.target.value)}
+                className={`min-h-[44px] w-full rounded-xl border bg-white px-3 py-2 text-base text-slate-900 sm:text-sm ${
+                  errors.vehicleStartTime ? 'border-red-500' : 'border-slate-200'
+                }`}
+              >
+                <option value="">{tLessons('selectTime')}</option>
+                {TIME_SLOTS.map((slot) => {
+                  const vehicleCart = cartItems.filter((i) =>
+                    VEHICLE_TAB_TYPES.has(i.product.type),
+                  )
+                  const isFull = vehicleCart.some((item) => {
+                    const sInfo = vehicleSlots[item.product.id]?.[slot]
+                    return (
+                      sInfo &&
+                      sInfo.remaining !== null &&
+                      sInfo.remaining < item.quantity
+                    )
+                  })
+                  return (
+                    <option key={slot} value={slot} disabled={isFull}>
+                      {slot} {isFull ? `(${tFlow('slotFull')})` : ''}
+                    </option>
+                  )
+                })}
+              </select>
+              {errors.vehicleStartTime && (
+                <p className="mt-1 text-xs text-red-600">
+                  {errors.vehicleStartTime}
+                </p>
+              )}
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-slate-700">
+                {t('numberOfPeople')}
+              </label>
+              <input
+                type="number"
+                inputMode="numeric"
+                min="1"
+                max="10"
+                value={groupSize}
+                onChange={(e) => setGroupSize(e.target.value)}
+                onBlur={() => {
+                  const parsed = parseInt(groupSize, 10)
+                  const clamped = Number.isInteger(parsed)
+                    ? Math.min(10, Math.max(1, parsed))
+                    : 1
+                  setGroupSize(String(clamped))
+                }}
+                className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-base text-slate-900 sm:text-sm"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+    </section>
+  )
+
+  const lessonSectionNode = (
+    <section
+      id="lesson-section"
+      data-has-error={errors.lesson ? 'true' : undefined}
+      className="scroll-mt-20 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs sm:p-6"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-bold text-slate-900">
+            {lessonFirst ? tFlow('lessonFirstStepTitle') : tFlow('stepLesson')}
+          </h2>
+          <p className="mt-0.5 text-xs text-slate-500">
+            {tFlow('lessonToggleSubtitle')}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            if (includeLesson) {
+              setIncludeLesson(false)
+            } else {
+              openBundleLessonSection()
+            }
+          }}
+          className={`min-h-[40px] shrink-0 cursor-pointer touch-manipulation rounded-xl px-4 py-2 text-xs font-semibold transition-colors sm:text-sm ${
+            includeLesson
+              ? 'border border-red-200 bg-white text-red-600 hover:bg-red-50'
+              : 'bg-[#08964c] text-white hover:bg-[#067a3e]'
+          }`}
+        >
+          {includeLesson ? tFlow('removeLessonBtn') : `+ ${tFlow('addLessonBtn')}`}
+        </button>
+      </div>
+
+      {includeLesson && (
+        <div className="mt-5 space-y-4 border-t border-slate-200/80 pt-5">
+          <div className="grid grid-cols-2 gap-3">
+            {(['SKI', 'SNOWBOARD'] as const).map((kind) => {
+              const selected = lessonForm.lessonType === kind
+              return (
+                <button
+                  key={kind}
+                  type="button"
+                  onClick={() => setLessonForm({ ...lessonForm, lessonType: kind })}
+                  className={`min-h-[44px] cursor-pointer touch-manipulation rounded-xl border px-4 py-2.5 text-sm font-semibold transition-colors ${
+                    selected
+                      ? 'border-[#08964c] bg-[#08964c] text-white'
+                      : 'border-slate-200 bg-white text-slate-800 hover:bg-slate-50'
+                  }`}
+                >
+                  {kind === 'SKI' ? tLessons('ski') : tLessons('snowboard')}
+                </button>
+              )
+            })}
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-slate-700">
+                {tLessons('level')}
+              </label>
+              <select
+                value={lessonForm.level}
+                onChange={(e) =>
+                  setLessonForm({ ...lessonForm, level: e.target.value })
+                }
+                className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-base text-slate-900 sm:text-sm"
+              >
+                <option value="BEGINNER">{tLessons('beginner')}</option>
+                <option value="INTERMEDIATE">{tLessons('intermediate')}</option>
+                <option value="EXPERT">{tLessons('expert')}</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-slate-700">
+                {tLessons('language')}
+              </label>
+              <select
+                value={lessonForm.language}
+                onChange={(e) =>
+                  setLessonForm({ ...lessonForm, language: e.target.value })
+                }
+                className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-base text-slate-900 sm:text-sm"
+              >
+                <option value="ENGLISH">{tLessons('english')}</option>
+                <option value="RUSSIAN">{tLessons('russian')}</option>
+                <option value="GEORGIAN">{tLessons('georgian')}</option>
+              </select>
+            </div>
+
+            <div>
+              <label
+                htmlFor="booking-lesson-date"
+                className="mb-1.5 block text-xs font-medium text-slate-700"
+              >
+                {tFlow('lessonDate')} *
+              </label>
+              <input
+                id="booking-lesson-date"
+                type="date"
+                min={initialTodayYmd}
+                value={lessonForm.date}
+                onChange={(e) => handleLessonDateChange(e.target.value)}
+                className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-base text-slate-900 focus:border-[#08964c] focus:outline-none sm:text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-slate-700">
+                {tLessons('duration')}
+              </label>
+              <select
+                value={lessonForm.duration}
+                onChange={(e) =>
+                  setLessonForm({ ...lessonForm, duration: e.target.value })
+                }
+                className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-base text-slate-900 sm:text-sm"
+              >
+                <option value="1">1 {tLessons('hour')}</option>
+                <option value="2">2 {tLessons('hours')}</option>
+                <option value="3">3 {tLessons('hours')}</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-slate-700">
+                {tFlow('lessonPeople')}
+              </label>
+              <select
+                value={lessonForm.numberOfPeople}
+                onChange={(e) =>
+                  setLessonForm({ ...lessonForm, numberOfPeople: e.target.value })
+                }
+                className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-base text-slate-900 sm:text-sm"
+              >
+                <option value="1">1 {tLessons('person')}</option>
+                <option value="2">2 {tLessons('people')}</option>
+                <option value="3">3 {tLessons('people')}</option>
+                <option value="4">4 {tLessons('people')}</option>
+              </select>
+            </div>
+
+            <div className="flex items-end">
+              <div className="min-h-[44px] w-full rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-2.5 text-sm font-semibold text-[#08964c] tabular-nums">
+                {tLessons('totalPrice')}: {formatMoney(lessonTotalGel)}
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-2 block text-xs font-medium text-slate-700">
+              {tLessons('startTime')} *
+            </label>
+            <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+              {TIME_SLOTS.map((slot) => {
+                const info = lessonSlots[slot]
+                const disabled = info ? !info.available : false
+                const selected = lessonForm.startTime === slot
+                return (
+                  <button
+                    key={slot}
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => setLessonForm({ ...lessonForm, startTime: slot })}
+                    className={`min-h-[44px] cursor-pointer touch-manipulation rounded-xl border px-3 py-2 text-center text-sm font-semibold tabular-nums transition-colors disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400 ${
+                      selected
+                        ? 'border-[#08964c] bg-[#08964c] text-white'
+                        : 'border-slate-200 bg-white text-slate-800 hover:border-[#08964c]/60'
+                    }`}
+                  >
+                    <div>{slot}</div>
+                    {disabled && (
+                      <div className="text-[10px] font-normal text-red-500">
+                        {tFlow('slotFull')}
+                      </div>
+                    )}
+                  </button>
+                )
+              })}
+            </div>
+            {errors.lesson && (
+              <p className="mt-1.5 text-xs font-medium text-red-600">
+                {errors.lesson}
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+    </section>
+  )
+
   return (
     <div className="min-h-screen bg-slate-50 pt-8 pb-28 sm:pt-12 lg:pb-14">
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
         {/* Page Heading */}
         <div className="mb-7 text-center sm:mb-8">
           <h1 className="text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">
-            {tFlow('pageTitle')}
+            {lessonFirst ? tLessons('title') : tFlow('pageTitle')}
           </h1>
           <p className="mx-auto mt-2.5 max-w-2xl text-sm text-slate-500 sm:text-base">
-            {tFlow('pageSubtitle')}
+            {lessonFirst ? tFlow('lessonToggleSubtitle') : tFlow('pageSubtitle')}
           </p>
         </div>
 
@@ -1087,772 +1873,24 @@ export default function BookingClient({
         >
           {/* Left Column */}
           <div className="space-y-6 lg:col-span-8">
-            {/* Step 1: Rental Dates */}
-            <section
-              data-has-error={errors.dates ? 'true' : undefined}
-              className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs sm:p-6"
-            >
-              <h2 className="text-lg font-bold text-slate-900">{tFlow('stepDates')}</h2>
-              <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div>
-                  <label
-                    htmlFor="booking-start-date"
-                    className="mb-1.5 block text-sm font-medium text-slate-700"
-                  >
-                    {t('startDate')} *
-                  </label>
-                  <input
-                    id="booking-start-date"
-                    type="date"
-                    min={initialTodayYmd}
-                    value={startDate}
-                    onChange={(e) => handleStartDateChange(e.target.value)}
-                    className={`min-h-[44px] w-full rounded-xl border bg-white px-4 py-2.5 text-base text-slate-900 focus:border-[#08964c] focus:outline-none sm:text-sm ${
-                      errors.dates ? 'border-red-500' : 'border-slate-200'
-                    }`}
-                  />
-                </div>
+            {lessonFirst ? (
+              <>
+                {lessonSectionNode}
+                {equipmentSectionNode}
+              </>
+            ) : (
+              <>
+                {rentalDatesSectionNode}
+                {equipmentSectionNode}
+                {lessonSectionNode}
+              </>
+            )}
 
-                <div>
-                  <label
-                    htmlFor="booking-end-date"
-                    className="mb-1.5 block text-sm font-medium text-slate-700"
-                  >
-                    {t('endDate')} *
-                  </label>
-                  <input
-                    id="booking-end-date"
-                    type="date"
-                    min={startDate || initialTodayYmd}
-                    max={maxEndDate}
-                    value={endDate}
-                    onChange={(e) => setEndDate(e.target.value)}
-                    className={`min-h-[44px] w-full rounded-xl border bg-white px-4 py-2.5 text-base text-slate-900 focus:border-[#08964c] focus:outline-none sm:text-sm ${
-                      errors.dates ? 'border-red-500' : 'border-slate-200'
-                    }`}
-                  />
-                </div>
-              </div>
-              {errors.dates && (
-                <p className="mt-2 text-xs font-medium text-red-600">{errors.dates}</p>
-              )}
-            </section>
-
-            {/* Step 2: Visual Equipment Cards + Category Tabs */}
-            <section
-              data-has-error={errors.items || errors.lesson ? 'true' : undefined}
-              className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs sm:p-6"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <h2 className="text-lg font-bold text-slate-900">{tFlow('stepEquipment')}</h2>
-                {cartItems.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setCart({})}
-                    className="cursor-pointer touch-manipulation text-xs font-semibold text-slate-500 hover:text-red-600"
-                  >
-                    {tFlow('clearCart')}
-                  </button>
-                )}
-              </div>
-
-              {/* Category Tabs */}
-              <div className="mt-4 flex flex-wrap gap-2">
-                {(
-                  [
-                    { id: 'ski', label: tFlow('tabSki') },
-                    { id: 'accessories', label: tFlow('tabAccessories') },
-                    { id: 'lessons', label: tFlow('tabLessons') },
-                    { id: 'vehicles', label: tFlow('tabVehicles') },
-                  ] as const
-                ).map((tab) => {
-                  const isActive = activeTab === tab.id
-                  const badgeCount = tabSelectedCounts[tab.id]
-                  return (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      onClick={() => setActiveTab(tab.id)}
-                      className={`inline-flex min-h-[40px] cursor-pointer touch-manipulation items-center gap-2 rounded-full border px-4 py-1.5 text-xs font-semibold transition-colors sm:text-sm ${
-                        isActive
-                          ? 'border-slate-900 bg-[#08964c] text-white'
-                          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                      }`}
-                    >
-                      <span>{tab.label}</span>
-                      {badgeCount > 0 && (
-                        <span
-                          className={`rounded-full px-1.5 py-0.5 text-[11px] font-bold ${
-                            isActive
-                              ? 'bg-white text-[#08964c]'
-                              : 'bg-emerald-50 text-[#08964c]'
-                          }`}
-                        >
-                          {badgeCount}
-                        </span>
-                      )}
-                    </button>
-                  )
-                })}
-              </div>
-
-              {/* Quick Bundle Gear + Lesson Banner (visible on gear tabs) */}
-              {activeTab !== 'lessons' && (
-                <div className="mt-4">
-                  {!includeLesson ? (
-                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200/80 bg-emerald-50/40 px-4 py-3">
-                      <div className="min-w-0 flex-1">
-                        <div className="text-xs font-bold text-slate-900 sm:text-sm">
-                          {tFlow('bundleLessonBannerTitle')}
-                        </div>
-                        <p className="text-xs text-slate-600">
-                          {tFlow('bundleLessonBannerSubtitle')}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={openBundleLessonPanel}
-                        className="min-h-[38px] shrink-0 cursor-pointer touch-manipulation rounded-xl bg-[#08964c] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#067a3e]"
-                      >
-                        + {tFlow('addLessonBtn')}
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-300 bg-emerald-50/70 px-4 py-2.5 text-xs">
-                      <div className="font-semibold text-[#067a3e]">
-                        ✓ {tFlow('lessonIncluded')}:{' '}
-                        {lessonForm.lessonType === 'SNOWBOARD'
-                          ? tLessons('snowboard')
-                          : tLessons('ski')}
-                        {lessonForm.date ? ` • ${lessonForm.date}` : ''}
-                        {lessonForm.startTime ? ` • ${lessonForm.startTime}` : ''}
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setActiveTab('lessons')}
-                          className="cursor-pointer touch-manipulation rounded-lg border border-emerald-300 bg-white px-2.5 py-1 text-xs font-semibold text-[#08964c] hover:bg-emerald-50"
-                        >
-                          {tFlow('editLessonBtn')}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setIncludeLesson(false)}
-                          className="cursor-pointer touch-manipulation rounded-lg border border-red-200 bg-white px-2.5 py-1 text-xs font-semibold text-red-600 hover:bg-red-50"
-                        >
-                          {tFlow('removeLessonBtn')}
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Tab Content: Lessons OR Product Grid */}
-              {activeTab === 'lessons' ? (
-                <div className="mt-5 rounded-xl border border-slate-200 bg-slate-50/60 p-4 sm:p-5">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <h3 className="text-base font-bold text-slate-900">
-                        {tFlow('lessonToggleTitle')}
-                      </h3>
-                      <p className="mt-0.5 text-xs text-slate-500">
-                        {tFlow('lessonToggleSubtitle')}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setIncludeLesson((prev) => !prev)}
-                      className={`min-h-[40px] cursor-pointer touch-manipulation rounded-xl px-4 py-2 text-xs font-semibold transition-colors sm:text-sm ${
-                        includeLesson
-                          ? 'border border-red-200 bg-white text-red-600 hover:bg-red-50'
-                          : 'bg-[#08964c] text-white hover:bg-[#067a3e]'
-                      }`}
-                    >
-                      {includeLesson ? tFlow('removeLessonBtn') : `+ ${tFlow('addLessonBtn')}`}
-                    </button>
-                  </div>
-
-                  {includeLesson && (
-                    <div className="mt-5 space-y-4 border-t border-slate-200/80 pt-5">
-                      <div className="grid grid-cols-2 gap-3">
-                        {(['SKI', 'SNOWBOARD'] as const).map((kind) => {
-                          const selected = lessonForm.lessonType === kind
-                          return (
-                            <button
-                              key={kind}
-                              type="button"
-                              onClick={() => setLessonForm({ ...lessonForm, lessonType: kind })}
-                              className={`min-h-[44px] cursor-pointer touch-manipulation rounded-xl border px-4 py-2.5 text-sm font-semibold transition-colors ${
-                                selected
-                                  ? 'border-[#08964c] bg-[#08964c] text-white'
-                                  : 'border-slate-200 bg-white text-slate-800 hover:bg-slate-50'
-                              }`}
-                            >
-                              {kind === 'SKI' ? tLessons('ski') : tLessons('snowboard')}
-                            </button>
-                          )
-                        })}
-                      </div>
-
-                      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                        <div>
-                          <label className="mb-1.5 block text-xs font-medium text-slate-700">
-                            {tLessons('level')}
-                          </label>
-                          <select
-                            value={lessonForm.level}
-                            onChange={(e) =>
-                              setLessonForm({ ...lessonForm, level: e.target.value })
-                            }
-                            className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-base text-slate-900 sm:text-sm"
-                          >
-                            <option value="BEGINNER">{tLessons('beginner')}</option>
-                            <option value="INTERMEDIATE">{tLessons('intermediate')}</option>
-                            <option value="EXPERT">{tLessons('expert')}</option>
-                          </select>
-                        </div>
-
-                        <div>
-                          <label className="mb-1.5 block text-xs font-medium text-slate-700">
-                            {tLessons('language')}
-                          </label>
-                          <select
-                            value={lessonForm.language}
-                            onChange={(e) =>
-                              setLessonForm({ ...lessonForm, language: e.target.value })
-                            }
-                            className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-base text-slate-900 sm:text-sm"
-                          >
-                            <option value="ENGLISH">{tLessons('english')}</option>
-                            <option value="RUSSIAN">{tLessons('russian')}</option>
-                            <option value="GEORGIAN">{tLessons('georgian')}</option>
-                          </select>
-                        </div>
-
-                        <div>
-                          <label
-                            htmlFor="booking-lesson-date"
-                            className="mb-1.5 block text-xs font-medium text-slate-700"
-                          >
-                            {tFlow('lessonDate')} *
-                          </label>
-                          <input
-                            id="booking-lesson-date"
-                            type="date"
-                            min={initialTodayYmd}
-                            value={lessonForm.date}
-                            onChange={(e) =>
-                              setLessonForm({
-                                ...lessonForm,
-                                date: e.target.value,
-                                startTime: '',
-                              })
-                            }
-                            className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-base text-slate-900 focus:border-[#08964c] focus:outline-none sm:text-sm"
-                          />
-                        </div>
-
-                        <div>
-                          <label className="mb-1.5 block text-xs font-medium text-slate-700">
-                            {tLessons('duration')}
-                          </label>
-                          <select
-                            value={lessonForm.duration}
-                            onChange={(e) =>
-                              setLessonForm({ ...lessonForm, duration: e.target.value })
-                            }
-                            className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-base text-slate-900 sm:text-sm"
-                          >
-                            <option value="1">1 {tLessons('hour')}</option>
-                            <option value="2">2 {tLessons('hours')}</option>
-                            <option value="3">3 {tLessons('hours')}</option>
-                          </select>
-                        </div>
-
-                        <div>
-                          <label className="mb-1.5 block text-xs font-medium text-slate-700">
-                            {tFlow('lessonPeople')}
-                          </label>
-                          <select
-                            value={lessonForm.numberOfPeople}
-                            onChange={(e) =>
-                              setLessonForm({ ...lessonForm, numberOfPeople: e.target.value })
-                            }
-                            className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-base text-slate-900 sm:text-sm"
-                          >
-                            <option value="1">1 {tLessons('person')}</option>
-                            <option value="2">2 {tLessons('people')}</option>
-                            <option value="3">3 {tLessons('people')}</option>
-                            <option value="4">4 {tLessons('people')}</option>
-                          </select>
-                        </div>
-
-                        <div className="flex items-end">
-                          <div className="min-h-[44px] w-full rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-2.5 text-sm font-semibold text-[#08964c] tabular-nums">
-                            {tLessons('totalPrice')}: {formatMoney(lessonTotalGel)}
-                          </div>
-                        </div>
-                      </div>
-
-                      <div>
-                        <label className="mb-2 block text-xs font-medium text-slate-700">
-                          {tLessons('startTime')} *
-                        </label>
-                        <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
-                          {TIME_SLOTS.map((slot) => {
-                            const info = lessonSlots[slot]
-                            const disabled = info ? !info.available : false
-                            const selected = lessonForm.startTime === slot
-                            return (
-                              <button
-                                key={slot}
-                                type="button"
-                                disabled={disabled}
-                                onClick={() => setLessonForm({ ...lessonForm, startTime: slot })}
-                                className={`min-h-[44px] cursor-pointer touch-manipulation rounded-xl border px-3 py-2 text-center text-sm font-semibold tabular-nums transition-colors disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400 ${
-                                  selected
-                                    ? 'border-[#08964c] bg-[#08964c] text-white'
-                                    : 'border-slate-200 bg-white text-slate-800 hover:border-[#08964c]/60'
-                                }`}
-                              >
-                                <div>{slot}</div>
-                                {disabled && (
-                                  <div className="text-[10px] font-normal text-red-500">
-                                    {tFlow('slotFull')}
-                                  </div>
-                                )}
-                              </button>
-                            )
-                          })}
-                        </div>
-                        {errors.lesson && (
-                          <p className="mt-1.5 text-xs font-medium text-red-600">
-                            {errors.lesson}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              ) : loading ? (
-                <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  {Array.from({ length: 4 }).map((_, idx) => (
-                    <div
-                      key={idx}
-                      className="h-32 animate-pulse rounded-xl border border-slate-100 bg-slate-50 p-4"
-                    />
-                  ))}
-                </div>
-              ) : tabProducts.length === 0 ? (
-                <p className="mt-5 text-sm text-slate-500">{tFlow('noProductsInCategory')}</p>
-              ) : (
-                <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  {tabProducts.map((product) => {
-                    const qty = cart[product.id] || 0
-                    const stockInfo = availability[product.id]
-                    const remaining =
-                      stockInfo?.remaining !== undefined
-                        ? stockInfo.remaining
-                        : product.stock ?? null
-                    const isSoldOut = remaining !== null && remaining <= 0
-                    const maxCap = remaining !== null ? remaining : 20
-                    const isChildGear =
-                      product.type === 'CHILD_SKI_SET' || product.type === 'CHILD_SNOWBOARD_SET'
-                    const isClothingItem =
-                      product.type === 'ADULT_CLOTH' || product.type === 'CHILD_CLOTH'
-
-                    return (
-                      <div
-                        key={product.id}
-                        className={`flex flex-col justify-between rounded-xl border p-4 transition-colors ${
-                          qty > 0
-                            ? 'border-[#08964c] bg-emerald-50/30'
-                            : 'border-slate-200 bg-white hover:border-slate-300'
-                        }`}
-                      >
-                        <div>
-                          <div className="flex items-start justify-between gap-2">
-                            <h3 className="text-sm font-bold text-slate-900 sm:text-base">
-                              {tEquipment(product.type) || product.type.replace(/_/g, ' ')}
-                            </h3>
-                            <span className="shrink-0 text-sm font-extrabold text-slate-900 tabular-nums">
-                              {formatMoney(product.price)}
-                              <span className="text-[11px] font-normal text-slate-400">
-                                {' '}
-                                / {tPrices('perDay')}
-                              </span>
-                            </span>
-                          </div>
-
-                          {product.description && (
-                            <p className="mt-1 text-xs text-slate-500">{product.description}</p>
-                          )}
-
-                          <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-                            {isChildGear && (
-                              <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-[#08964c]">
-                                {tFlow('childAgeBadge')}
-                              </span>
-                            )}
-                            {product.standard && (
-                              <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
-                                {tEquipForm('standard')}
-                              </span>
-                            )}
-                            {product.professional && (
-                              <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-[#08964c]">
-                                {tEquipForm('professional')}
-                              </span>
-                            )}
-                            {!isClothingItem && product.size && (
-                              <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700">
-                                {product.size}
-                              </span>
-                            )}
-                            {remaining !== null && (
-                              <span
-                                className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${
-                                  isSoldOut
-                                    ? 'bg-red-50 text-red-600'
-                                    : remaining <= 2
-                                      ? 'bg-amber-50 text-amber-700'
-                                      : 'bg-emerald-50 text-[#08964c]'
-                                }`}
-                              >
-                                {isSoldOut
-                                  ? tFlow('soldOut')
-                                  : tFlow('leftInStock', { count: remaining })}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-
-                        <div className="mt-4 flex items-center justify-end">
-                          {qty === 0 ? (
-                            <button
-                              type="button"
-                              disabled={isSoldOut}
-                              onClick={() => updateCartQuantity(product, 1)}
-                              className="min-h-[40px] cursor-pointer touch-manipulation rounded-lg bg-emerald-50 px-4 py-2 text-xs font-semibold text-[#08964c] transition-colors hover:bg-[#08964c] hover:text-white disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
-                            >
-                              {isSoldOut ? tFlow('soldOut') : `+ ${tFlow('add')}`}
-                            </button>
-                          ) : (
-                            <div className="inline-flex items-center gap-2 rounded-lg border border-[#08964c]/30 bg-white px-2 py-1">
-                              <button
-                                type="button"
-                                aria-label="Decrease quantity"
-                                onClick={() => updateCartQuantity(product, -1)}
-                                className="flex h-8 w-8 cursor-pointer touch-manipulation items-center justify-center rounded bg-slate-100 text-sm font-bold text-slate-700 hover:bg-slate-200"
-                              >
-                                −
-                              </button>
-                              <span className="min-w-[1.5rem] text-center text-sm font-bold text-slate-900 tabular-nums">
-                                {qty}
-                              </span>
-                              <button
-                                type="button"
-                                aria-label="Increase quantity"
-                                disabled={qty >= maxCap}
-                                onClick={() => updateCartQuantity(product, 1)}
-                                className="flex h-8 w-8 cursor-pointer touch-manipulation items-center justify-center rounded bg-[#08964c] text-sm font-bold text-white hover:bg-[#067a3e] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400"
-                              >
-                                +
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    )
-                  })}
-                </div>
-              )}
-
-              {errors.items && (
-                <p className="mt-3 text-xs font-medium text-red-600">{errors.items}</p>
-              )}
-
-              {/* Rider Measurements, Child Ages (3–12), & Clothing Sizes (XS–XXXXL) */}
-              {itemsNeedingSpecs.length > 0 && (
-                <div className="mt-6 rounded-xl border border-emerald-200/80 bg-emerald-50/30 p-4 sm:p-5">
-                  <h3 className="text-sm font-bold text-slate-900 sm:text-base">
-                    {tFlow('specsSectionTitle')}
-                  </h3>
-                  <p className="mt-0.5 text-xs text-slate-500">
-                    {tFlow('specsSectionSubtitle')}
-                  </p>
-
-                  <div className="mt-4 space-y-4">
-                    {itemsNeedingSpecs.map(({ product, quantity }) => {
-                      const req = getItemSpecRequirement(product.type)
-                      const units = itemSpecs[product.id] ?? Array.from({ length: quantity }, () => ({}))
-                      return (
-                        <div
-                          key={product.id}
-                          className="rounded-xl border border-slate-200 bg-white p-3.5 sm:p-4"
-                        >
-                          <div className="text-sm font-bold text-slate-900">
-                            {tEquipment(product.type) || product.type.replace(/_/g, ' ')}
-                            {product.description ? ` (${product.description})` : ''}
-                          </div>
-
-                          <div className="mt-3 space-y-3">
-                            {Array.from({ length: quantity }).map((_, unitIdx) => {
-                              const unit = units[unitIdx] ?? {}
-                              const ageErr = errors[`specs.${product.id}.${unitIdx}.age`]
-                              const footErr = errors[`specs.${product.id}.${unitIdx}.footSize`]
-                              const heightErr = errors[`specs.${product.id}.${unitIdx}.height`]
-                              const weightErr = errors[`specs.${product.id}.${unitIdx}.weight`]
-                              const clothErr = errors[`specs.${product.id}.${unitIdx}.clothingSize`]
-                              return (
-                                <div
-                                  key={unitIdx}
-                                  className={
-                                    quantity > 1
-                                      ? 'rounded-lg border border-slate-100 bg-slate-50/70 p-3'
-                                      : ''
-                                  }
-                                >
-                                  {quantity > 1 && (
-                                    <div className="mb-2 text-xs font-semibold text-slate-600">
-                                      {tFlow('unitNumber', { number: unitIdx + 1 })}
-                                    </div>
-                                  )}
-
-                                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                                    {req.childAge && (
-                                      <div data-has-error={ageErr ? 'true' : undefined}>
-                                        <label className="mb-1 block text-xs font-medium text-slate-700">
-                                          {tFlow('childAgeLabel')} *
-                                        </label>
-                                        <select
-                                          value={unit.age || ''}
-                                          onChange={(e) =>
-                                            updateItemUnitSpec(product.id, unitIdx, 'age', e.target.value)
-                                          }
-                                          className={`min-h-[44px] w-full rounded-lg border bg-white px-3 py-2 text-base text-slate-900 focus:border-[#08964c] focus:outline-none sm:text-sm ${
-                                            ageErr ? 'border-red-500' : 'border-slate-200'
-                                          }`}
-                                        >
-                                          <option value="">{tFlow('selectOption')}</option>
-                                          {CHILD_AGES.map((age) => (
-                                            <option key={age} value={String(age)}>
-                                              {tFlow('yearsOld', { age })}
-                                            </option>
-                                          ))}
-                                        </select>
-                                        {ageErr && (
-                                          <p className="mt-1 text-xs text-red-600">{ageErr}</p>
-                                        )}
-                                      </div>
-                                    )}
-
-                                    {req.footSize && (
-                                      <div data-has-error={footErr ? 'true' : undefined}>
-                                        <label className="mb-1 block text-xs font-medium text-slate-700">
-                                          {tFlow('footSizeLabel')} *
-                                        </label>
-                                        <input
-                                          type="number"
-                                          inputMode="decimal"
-                                          min={20}
-                                          max={52}
-                                          step={0.5}
-                                          placeholder="e.g. 42"
-                                          value={unit.footSize || ''}
-                                          onChange={(e) =>
-                                            updateItemUnitSpec(product.id, unitIdx, 'footSize', e.target.value)
-                                          }
-                                          className={`min-h-[44px] w-full rounded-lg border bg-white px-3 py-2 text-base text-slate-900 focus:border-[#08964c] focus:outline-none sm:text-sm ${
-                                            footErr ? 'border-red-500' : 'border-slate-200'
-                                          }`}
-                                        />
-                                        {footErr && (
-                                          <p className="mt-1 text-xs text-red-600">{footErr}</p>
-                                        )}
-                                      </div>
-                                    )}
-
-                                    {req.height && (
-                                      <div data-has-error={heightErr ? 'true' : undefined}>
-                                        <label className="mb-1 block text-xs font-medium text-slate-700">
-                                          {tFlow('heightLabel')} *
-                                        </label>
-                                        <input
-                                          type="number"
-                                          inputMode="numeric"
-                                          min={70}
-                                          max={230}
-                                          placeholder="e.g. 175"
-                                          value={unit.height || ''}
-                                          onChange={(e) =>
-                                            updateItemUnitSpec(product.id, unitIdx, 'height', e.target.value)
-                                          }
-                                          className={`min-h-[44px] w-full rounded-lg border bg-white px-3 py-2 text-base text-slate-900 focus:border-[#08964c] focus:outline-none sm:text-sm ${
-                                            heightErr ? 'border-red-500' : 'border-slate-200'
-                                          }`}
-                                        />
-                                        {heightErr && (
-                                          <p className="mt-1 text-xs text-red-600">{heightErr}</p>
-                                        )}
-                                      </div>
-                                    )}
-
-                                    {req.weight && (
-                                      <div data-has-error={weightErr ? 'true' : undefined}>
-                                        <label className="mb-1 block text-xs font-medium text-slate-700">
-                                          {tFlow('weightLabel')} *
-                                        </label>
-                                        <input
-                                          type="number"
-                                          inputMode="numeric"
-                                          min={10}
-                                          max={180}
-                                          placeholder="e.g. 72"
-                                          value={unit.weight || ''}
-                                          onChange={(e) =>
-                                            updateItemUnitSpec(product.id, unitIdx, 'weight', e.target.value)
-                                          }
-                                          className={`min-h-[44px] w-full rounded-lg border bg-white px-3 py-2 text-base text-slate-900 focus:border-[#08964c] focus:outline-none sm:text-sm ${
-                                            weightErr ? 'border-red-500' : 'border-slate-200'
-                                          }`}
-                                        />
-                                        {weightErr && (
-                                          <p className="mt-1 text-xs text-red-600">{weightErr}</p>
-                                        )}
-                                      </div>
-                                    )}
-
-                                    {req.clothingSize && (
-                                      <div
-                                        data-has-error={clothErr ? 'true' : undefined}
-                                        className="sm:col-span-3"
-                                      >
-                                        <label className="mb-1.5 block text-xs font-medium text-slate-700">
-                                          {tFlow('clothingSizeLabel')} *
-                                        </label>
-                                        <div className="flex flex-wrap gap-1.5">
-                                          {CLOTHING_SIZES.map((sz) => {
-                                            const active = unit.clothingSize === sz
-                                            return (
-                                              <button
-                                                key={sz}
-                                                type="button"
-                                                onClick={() =>
-                                                  updateItemUnitSpec(product.id, unitIdx, 'clothingSize', sz)
-                                                }
-                                                className={`min-h-[40px] cursor-pointer touch-manipulation rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
-                                                  active
-                                                    ? 'border-[#08964c] bg-[#08964c] text-white'
-                                                    : 'border-slate-200 bg-white text-slate-700 hover:border-[#08964c]/60'
-                                                }`}
-                                              >
-                                                {sz}
-                                              </button>
-                                            )
-                                          })}
-                                        </div>
-                                        {clothErr && (
-                                          <p className="mt-1 text-xs text-red-600">{clothErr}</p>
-                                        )}
-                                      </div>
-                                    )}
-                                  </div>
-                                </div>
-                              )
-                            })}
-                          </div>
-                        </div>
-                      )
-                    })}
-                  </div>
-                </div>
-              )}
-
-              {/* Vehicle Pickup Slot & Passengers (only when cart contains a vehicle) */}
-              {hasVehicleInCart && (
-                <div
-                  data-has-error={errors.vehicleStartTime ? 'true' : undefined}
-                  className="mt-6 rounded-xl border border-slate-200 bg-slate-50/70 p-4"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="text-sm font-bold text-slate-900">
-                      {tFlow('vehicleTimeTitle')}
-                    </h3>
-                    <span className="text-xs text-slate-500">
-                      {tFlow('vehicleDurationFixed')}
-                    </span>
-                  </div>
-
-                  <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
-                    <div>
-                      <label className="mb-1.5 block text-xs font-medium text-slate-700">
-                        {tLessons('startTime')} *
-                      </label>
-                      <select
-                        value={vehicleStartTime}
-                        onChange={(e) => setVehicleStartTime(e.target.value)}
-                        className={`min-h-[44px] w-full rounded-xl border bg-white px-3 py-2 text-base text-slate-900 sm:text-sm ${
-                          errors.vehicleStartTime ? 'border-red-500' : 'border-slate-200'
-                        }`}
-                      >
-                        <option value="">{tLessons('selectTime')}</option>
-                        {TIME_SLOTS.map((slot) => {
-                          const vehicleCart = cartItems.filter((i) =>
-                            VEHICLE_TAB_TYPES.has(i.product.type),
-                          )
-                          const isFull = vehicleCart.some((item) => {
-                            const sInfo = vehicleSlots[item.product.id]?.[slot]
-                            return (
-                              sInfo &&
-                              sInfo.remaining !== null &&
-                              sInfo.remaining < item.quantity
-                            )
-                          })
-                          return (
-                            <option key={slot} value={slot} disabled={isFull}>
-                              {slot} {isFull ? `(${tFlow('slotFull')})` : ''}
-                            </option>
-                          )
-                        })}
-                      </select>
-                      {errors.vehicleStartTime && (
-                        <p className="mt-1 text-xs text-red-600">
-                          {errors.vehicleStartTime}
-                        </p>
-                      )}
-                    </div>
-
-                    <div>
-                      <label className="mb-1.5 block text-xs font-medium text-slate-700">
-                        {t('numberOfPeople')}
-                      </label>
-                      <input
-                        type="number"
-                        inputMode="numeric"
-                        min="1"
-                        max="10"
-                        value={groupSize}
-                        onChange={(e) => setGroupSize(e.target.value)}
-                        onBlur={() => {
-                          const parsed = parseInt(groupSize, 10)
-                          const clamped = Number.isInteger(parsed)
-                            ? Math.min(10, Math.max(1, parsed))
-                            : 1
-                          setGroupSize(String(clamped))
-                        }}
-                        className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-base text-slate-900 sm:text-sm"
-                      />
-                    </div>
-                  </div>
-                </div>
-              )}
-            </section>
-
-            {/* Step 3: Contact Details (one form per guest) */}
+            {/* Contact Details (one form per guest) */}
             <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs sm:p-6">
-              <h2 className="text-lg font-bold text-slate-900">{tFlow('stepContactShort')}</h2>
+              <h2 className="text-lg font-bold text-slate-900">
+                {lessonFirst ? tFlow('stepContactShort') : tFlow('stepContact')}
+              </h2>
               <p className="mt-1 text-xs text-slate-500">{tFlow('oneContactNote')}</p>
 
               {/* Number of riders / guests selector */}
@@ -2155,8 +2193,16 @@ export default function BookingClient({
         <div className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-lg backdrop-blur-xs lg:hidden">
           <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
             <div className="min-w-0">
-              <div className="text-[11px] font-medium text-slate-500">
-                {tFlow('mobileSelectedCount', { count: totalSelectedCount })}
+              <div className="truncate text-[11px] font-medium text-slate-500">
+                {equipmentQty > 0 && includeLesson
+                  ? tFlow('mobileGearAndLesson', { count: equipmentQty })
+                  : includeLesson
+                    ? `${tFlow('mobileLessonOnly')} · ${
+                        lessonForm.lessonType === 'SNOWBOARD'
+                          ? tLessons('snowboard')
+                          : tLessons('ski')
+                      } (${lessonForm.numberOfPeople}p, ${lessonForm.duration}h)`
+                    : tFlow('mobileSelectedCount', { count: equipmentQty })}
               </div>
               <div className="text-lg font-extrabold text-[#08964c] tabular-nums">
                 {formatMoney(grandTotalGel)}

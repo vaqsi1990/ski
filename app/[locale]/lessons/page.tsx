@@ -1,24 +1,31 @@
-import React from 'react'
+import React, { Suspense } from 'react'
 import { getTodayTbilisiYmd } from '@/lib/date-range'
 import {
   fetchNbgExchangeRates,
   getInitialLessonPricing,
+  getInitialProducts,
 } from '@/lib/booking-initial-data'
-import LessonsClient from './LessonsClient'
+import BookingClient from '../booking/BookingClient'
 
 export const dynamic = 'force-dynamic'
 
 export default async function LessonsPage() {
-  const [initialPricing, initialExchangeData] = await Promise.all([
+  const [initialProducts, initialLessonPricing, initialExchangeData] = await Promise.all([
+    getInitialProducts(),
     getInitialLessonPricing(),
     fetchNbgExchangeRates(),
   ])
 
   return (
-    <LessonsClient
-      initialPricing={initialPricing}
-      initialExchangeData={initialExchangeData}
-      initialTodayYmd={getTodayTbilisiYmd()}
-    />
+    <Suspense fallback={null}>
+      <BookingClient
+        initialProducts={initialProducts}
+        initialLessonPricing={initialLessonPricing}
+        initialExchangeData={initialExchangeData}
+        initialTodayYmd={getTodayTbilisiYmd()}
+        defaultIncludeLesson
+        lessonFirst
+      />
+    </Suspense>
   )
 }
