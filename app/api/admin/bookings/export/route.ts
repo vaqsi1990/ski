@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import * as XLSX from 'xlsx'
+import { formatItemSpecsSummary } from '@/lib/item-specs'
 
 export const dynamic = 'force-dynamic'
 
@@ -48,7 +49,10 @@ export async function GET() {
     // Format bookings data
     const formattedBookings = bookings.map((booking) => {
       const equipmentList = booking.products
-        .map((bp) => `${bp.product.type.replace(/_/g, ' ')}${bp.product.size ? ` (${bp.product.size})` : ''}`)
+        .map((bp) => {
+          const specs = formatItemSpecsSummary(bp.details)
+          return `${bp.quantity > 1 ? `${bp.quantity}× ` : ''}${bp.product.type.replace(/_/g, ' ')}${!specs && bp.product.size ? ` (${bp.product.size})` : ''}${specs ? ` [${specs}]` : ''}`
+        })
         .join(', ')
 
       return {

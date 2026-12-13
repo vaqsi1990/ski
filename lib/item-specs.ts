@@ -1,0 +1,178 @@
+export const CLOTHING_SIZES = ['XS', 'S', 'M', 'L', 'XL', 'XXL', 'XXXL', 'XXXXL'] as const
+export const CHILD_AGES = [3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const
+
+export type ClothingSize = (typeof CLOTHING_SIZES)[number]
+
+export type ItemUnitSpec = {
+  footSize?: string
+  height?: string
+  weight?: string
+  clothingSize?: string
+  age?: string
+}
+
+export type ItemSpecRequirement = {
+  footSize: boolean
+  height: boolean
+  weight: boolean
+  clothingSize: boolean
+  childAge: boolean
+}
+
+const EMPTY_REQ: ItemSpecRequirement = {
+  footSize: false,
+  height: false,
+  weight: false,
+  clothingSize: false,
+  childAge: false,
+}
+
+export function getItemSpecRequirement(productType: string): ItemSpecRequirement {
+  switch (productType) {
+    case 'ADULT_SKI_SET':
+    case 'SKI':
+      return {
+        footSize: true,
+        height: true,
+        weight: true,
+        clothingSize: false,
+        childAge: false,
+      }
+    case 'CHILD_SKI_SET':
+      return {
+        footSize: true,
+        height: true,
+        weight: true,
+        clothingSize: false,
+        childAge: true,
+      }
+    case 'SKI_BOOTS':
+    case 'SNOWBOARD_BOOTS':
+      return {
+        footSize: true,
+        height: false,
+        weight: false,
+        clothingSize: false,
+        childAge: false,
+      }
+    case 'ADULT_SNOWBOARD_SET':
+    case 'SNOWBOARD':
+      return {
+        footSize: true,
+        height: true,
+        weight: false,
+        clothingSize: false,
+        childAge: false,
+      }
+    case 'CHILD_SNOWBOARD_SET':
+      return {
+        footSize: true,
+        height: true,
+        weight: false,
+        clothingSize: false,
+        childAge: true,
+      }
+    case 'ADULT_CLOTH':
+    case 'CHILD_CLOTH':
+      return {
+        footSize: false,
+        height: false,
+        weight: false,
+        clothingSize: true,
+        childAge: false,
+      }
+    default:
+      return EMPTY_REQ
+  }
+}
+
+export function needsAnySpec(req: ItemSpecRequirement): boolean {
+  return req.footSize || req.height || req.weight || req.clothingSize || req.childAge
+}
+
+function cleanStr(val: unknown): string {
+  if (typeof val === 'number' && Number.isFinite(val)) return String(val)
+  if (typeof val === 'string') return val.trim()
+  return ''
+}
+
+export function sanitizeUnitSpec(raw: unknown, req: ItemSpecRequirement): ItemUnitSpec {
+  const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+  const out: ItemUnitSpec = {}
+  if (req.childAge) {
+    const age = cleanStr(obj.age)
+    if (age) out.age = age
+  }
+  if (req.footSize) {
+    const footSize = cleanStr(obj.footSize)
+    if (footSize) out.footSize = footSize
+  }
+  if (req.height) {
+    const height = cleanStr(obj.height)
+    if (height) out.height = height
+  }
+  if (req.weight) {
+    const weight = cleanStr(obj.weight)
+    if (weight) out.weight = weight
+  }
+  if (req.clothingSize) {
+    const size = cleanStr(obj.clothingSize).toUpperCase()
+    if (size) out.clothingSize = size
+  }
+  return out
+}
+
+export function validateUnitSpec(spec: ItemUnitSpec, req: ItemSpecRequirement): string | null {
+  if (req.childAge) {
+    const age = Number(spec.age)
+    if (!Number.isInteger(age) || age < 3 || age > 12) {
+      return 'Child age must be between 3 and 12 years'
+    }
+  }
+  if (req.footSize) {
+    const foot = Number(spec.footSize)
+    if (!Number.isFinite(foot) || foot < 20 || foot > 52) {
+      return 'Foot size must be between 20 and 52 (EU)'
+    }
+  }
+  if (req.height) {
+    const height = Number(spec.height)
+    if (!Number.isFinite(height) || height < 70 || height > 230) {
+      return 'Height must be between 70 and 230 cm'
+    }
+  }
+  if (req.weight) {
+    const weight = Number(spec.weight)
+    if (!Number.isFinite(weight) || weight < 10 || weight > 180) {
+      return 'Weight must be between 10 and 180 kg'
+    }
+  }
+  if (req.clothingSize) {
+    if (!spec.clothingSize || !CLOTHING_SIZES.includes(spec.clothingSize as ClothingSize)) {
+      return 'Clothing size must be one of XS, S, M, L, XL, XXL, XXXL, XXXXL'
+    }
+  }
+  return null
+}
+
+function formatSingleSpec(spec: ItemUnitSpec): string {
+  const parts: string[] = []
+  if (spec.age) parts.push(`Age ${spec.age}`)
+  if (spec.footSize) parts.push(`EU ${spec.footSize}`)
+  if (spec.height) parts.push(`${spec.height} cm`)
+  if (spec.weight) parts.push(`${spec.weight} kg`)
+  if (spec.clothingSize) parts.push(`Size ${spec.clothingSize}`)
+  return parts.join(', ')
+}
+
+export function formatItemSpecsSummary(details: unknown): string {
+  if (!Array.isArray(details) || details.length === 0) return ''
+  const formatted = details
+    .filter((entry): entry is ItemUnitSpec => Boolean(entry) && typeof entry === 'object')
+    .map((entry) => formatSingleSpec(entry))
+    .filter(Boolean)
+
+  if (formatted.length === 0) return ''
+  if (formatted.length === 1) return formatted[0]
+  return formatted.map((text, idx) => `#${idx + 1}: ${text}`).join(' | ')
+}

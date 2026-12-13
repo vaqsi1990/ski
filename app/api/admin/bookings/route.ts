@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { normalizeLocale, sendRentalBookingEmail } from '@/lib/booking-email'
+import { formatItemSpecsSummary } from '@/lib/item-specs'
 import prisma from '@/lib/prisma'
 import { BookingStatus, LessonStatus } from '@/app/generated/prisma/enums'
 import type { Prisma } from '@/app/generated/prisma/client'
@@ -34,10 +35,10 @@ type SortableBookingItem = {
 
 function formatBooking(booking: BookingWithProducts) {
   const equipmentList = booking.products
-    .map(
-      (bp) =>
-        `${bp.quantity > 1 ? `${bp.quantity}× ` : ''}${bp.product.type.replace(/_/g, ' ')}${bp.product.size ? ` (${bp.product.size})` : ''}`,
-    )
+    .map((bp) => {
+      const specs = formatItemSpecsSummary(bp.details)
+      return `${bp.quantity > 1 ? `${bp.quantity}× ` : ''}${bp.product.type.replace(/_/g, ' ')}${!specs && bp.product.size ? ` (${bp.product.size})` : ''}${specs ? ` [${specs}]` : ''}`
+    })
     .join(', ')
   return {
     id: booking.id,
@@ -453,10 +454,10 @@ export async function POST(request: Request) {
     })
 
     const equipmentList = booking.products
-      .map(
-        (bp) =>
-          `${bp.quantity > 1 ? `${bp.quantity}× ` : ''}${bp.product.type.replace(/_/g, ' ')}${bp.product.size ? ` (${bp.product.size})` : ''}`,
-      )
+      .map((bp) => {
+        const specs = formatItemSpecsSummary(bp.details)
+        return `${bp.quantity > 1 ? `${bp.quantity}× ` : ''}${bp.product.type.replace(/_/g, ' ')}${!specs && bp.product.size ? ` (${bp.product.size})` : ''}${specs ? ` [${specs}]` : ''}`
+      })
       .join(', ')
 
     const emailResult = booking.status === BookingStatus.CONFIRMED
@@ -476,7 +477,11 @@ export async function POST(request: Request) {
           duration: booking.duration,
           numberOfPeople: booking.numberOfPeople,
           totalPrice: booking.totalPrice,
-          products: booking.products.map((bp) => ({ ...bp.product, quantity: bp.quantity })),
+          products: booking.products.map((bp) => ({
+            ...bp.product,
+            quantity: bp.quantity,
+            details: bp.details,
+          })),
         })
       : { sent: false, error: null }
 

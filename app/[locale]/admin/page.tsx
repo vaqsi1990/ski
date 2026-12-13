@@ -8,6 +8,7 @@ import { ProductType } from '@/app/generated/prisma/enums'
 import { z } from 'zod'
 import type { AdminSortOption } from '@/lib/date-range'
 import type { LessonClashInfo } from '@/lib/lesson-clashes'
+import { CLOTHING_SIZES } from '@/lib/item-specs'
 
 // Types
 type AdminStats = {
@@ -3664,9 +3665,11 @@ const AdminPage = () => {
                         }`}
                       >
                         <option value="">{t('equipment.form.selectSize')}</option>
-                        <option value="S">S</option>
-                        <option value="M">M</option>
-                        <option value="L">L</option>
+                        {CLOTHING_SIZES.map((sz) => (
+                          <option key={sz} value={sz}>
+                            {sz}
+                          </option>
+                        ))}
                       </select>
                       {equipmentFormErrors.size && (
                         <p className="text-red-500 text-xs mt-1">{equipmentFormErrors.size}</p>

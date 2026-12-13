@@ -118,7 +118,11 @@ export async function POST(request: Request) {
                 duration: booking.duration,
                 numberOfPeople: booking.numberOfPeople,
                 totalPrice: booking.totalPrice,
-                products: booking.products.map((bp) => ({ ...bp.product, quantity: bp.quantity })),
+                products: booking.products.map((bp) => ({
+                  ...bp.product,
+                  quantity: bp.quantity,
+                  details: bp.details,
+                })),
               }),
             ),
           )

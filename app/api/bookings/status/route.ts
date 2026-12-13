@@ -130,6 +130,7 @@ export async function GET(request: Request) {
           professional: bp.product.professional,
           price: bp.product.price,
           quantity: bp.quantity,
+          details: bp.details ?? null,
         })),
       })
     }

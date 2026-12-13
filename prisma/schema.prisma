@@ -28,9 +28,14 @@ enum ProductType {
 }
 
 enum ProductSize {
+  XS
   S
   M
   L
+  XL
+  XXL
+  XXXL
+  XXXXL
 }
 
 enum BookingStatus {
@@ -112,6 +117,7 @@ model BookingProduct {
   bookingId String   @db.Uuid
   productId String   @db.Uuid
   quantity  Int      @default(1)
+  details   Json?
   booking   Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
   product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
   createdAt DateTime @default(now()) @db.Timestamp(6)

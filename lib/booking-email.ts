@@ -3,6 +3,7 @@ import nodemailer from 'nodemailer'
 import ka from '@/messages/ka.json'
 import en from '@/messages/en.json'
 import ru from '@/messages/ru.json'
+import { formatItemSpecsSummary } from '@/lib/item-specs'
 
 export type AppLocale = 'ka' | 'en' | 'ru'
 export type EmailSendResult = { sent: boolean; error: string | null }
@@ -149,6 +150,7 @@ export type RentalProduct = {
   standard?: boolean | null
   professional?: boolean | null
   quantity?: number | null
+  details?: unknown
 }
 
 export type BookingParticipant = {
@@ -367,12 +369,14 @@ function formatProduct(locale: AppLocale, product: RentalProduct) {
   const text = labels(locale)
   let name = text.productType(product.type)
   if (product.description) name += ` (${product.description})`
-  if (product.size) name += ` — ${product.size}`
+  const specsSummary = formatItemSpecsSummary(product.details)
+  if (!specsSummary && product.size) name += ` — ${product.size}`
   const badges = [
     product.standard ? text.standard : '',
     product.professional ? text.professional : '',
   ].filter(Boolean)
   if (badges.length > 0) name += ` (${badges.join(', ')})`
+  if (specsSummary) name += ` [${specsSummary}]`
   const prefix = product.quantity && product.quantity > 1 ? `${product.quantity}× ` : ''
   return `${prefix}${name}`
 }

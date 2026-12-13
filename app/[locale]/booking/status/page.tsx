@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { useTranslations } from 'next-intl'
 import { Link } from '@/i18n/navigation'
+import { formatItemSpecsSummary } from '@/lib/item-specs'
 
 interface StatusLookupResult {
   kind: 'booking' | 'lesson'
@@ -28,6 +29,7 @@ interface StatusLookupResult {
     description?: string | null
     price: number
     quantity: number
+    details?: unknown
   }>
 }
 
@@ -205,13 +207,23 @@ export default function BookingStatusPage() {
                 <div className="border-t border-slate-100 pt-3">
                   <div className="text-slate-500">{tStatus('itemsTitle')}</div>
                   <ul className="mt-1.5 space-y-1">
-                    {result.items.map((item) => (
-                      <li key={item.id} className="font-medium text-slate-900">
-                        {item.quantity}× {tEquipment(item.type) || item.type.replace(/_/g, ' ')}
-                        {item.description ? ` (${item.description})` : ''}
-                        {item.size ? ` — ${item.size}` : ''}
-                      </li>
-                    ))}
+                    {result.items.map((item) => {
+                      const specsText = formatItemSpecsSummary(item.details)
+                      return (
+                        <li key={item.id} className="font-medium text-slate-900">
+                          <div>
+                            {item.quantity}× {tEquipment(item.type) || item.type.replace(/_/g, ' ')}
+                            {item.description ? ` (${item.description})` : ''}
+                            {!specsText && item.size ? ` — ${item.size}` : ''}
+                          </div>
+                          {specsText && (
+                            <div className="mt-0.5 text-xs font-normal text-slate-500">
+                              {specsText}
+                            </div>
+                          )}
+                        </li>
+                      )
+                    })}
                   </ul>
                 </div>
               )}

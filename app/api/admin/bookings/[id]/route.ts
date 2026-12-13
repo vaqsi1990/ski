@@ -4,6 +4,7 @@ import { BookingStatus } from '@/app/generated/prisma/enums'
 import type { Prisma } from '@/app/generated/prisma/client'
 import { sendRentalBookingEmail, sendReviewRequestEmail } from '@/lib/booking-email'
 import { businessDayStart, isYmd } from '@/lib/date-range'
+import { formatItemSpecsSummary } from '@/lib/item-specs'
 
 export const dynamic = 'force-dynamic'
 
@@ -26,10 +27,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     }
 
     const equipmentList = booking.products
-      .map(
-        (bp) =>
-          `${bp.quantity > 1 ? `${bp.quantity}× ` : ''}${bp.product.type.replace(/_/g, ' ')}${bp.product.size ? ` (${bp.product.size})` : ''}`,
-      )
+      .map((bp) => {
+        const specs = formatItemSpecsSummary(bp.details)
+        return `${bp.quantity > 1 ? `${bp.quantity}× ` : ''}${bp.product.type.replace(/_/g, ' ')}${!specs && bp.product.size ? ` (${bp.product.size})` : ''}${specs ? ` [${specs}]` : ''}`
+      })
       .join(', ')
 
     return NextResponse.json({
@@ -158,10 +159,10 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     })
 
     const equipmentList = booking.products
-      .map(
-        (bp) =>
-          `${bp.quantity > 1 ? `${bp.quantity}× ` : ''}${bp.product.type.replace(/_/g, ' ')}${bp.product.size ? ` (${bp.product.size})` : ''}`,
-      )
+      .map((bp) => {
+        const specs = formatItemSpecsSummary(bp.details)
+        return `${bp.quantity > 1 ? `${bp.quantity}× ` : ''}${bp.product.type.replace(/_/g, ' ')}${!specs && bp.product.size ? ` (${bp.product.size})` : ''}${specs ? ` [${specs}]` : ''}`
+      })
       .join(', ')
 
     let emailSent: boolean | null = null
@@ -196,7 +197,11 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         duration: booking.duration,
         numberOfPeople: booking.numberOfPeople,
         totalPrice: booking.totalPrice,
-        products: booking.products.map((bp) => ({ ...bp.product, quantity: bp.quantity })),
+        products: booking.products.map((bp) => ({
+          ...bp.product,
+          quantity: bp.quantity,
+          details: bp.details,
+        })),
       })
       emailSent = emailResult.sent
       emailError = emailResult.error

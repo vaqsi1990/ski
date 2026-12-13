@@ -25,6 +25,14 @@ import {
 } from '@/lib/date-range'
 import { doTimeRangesOverlap } from '@/lib/lesson-clashes'
 import { checkRateLimit, isHoneypotTriggered } from '@/lib/rate-limit'
+import {
+  formatItemSpecsSummary,
+  getItemSpecRequirement,
+  needsAnySpec,
+  sanitizeUnitSpec,
+  validateUnitSpec,
+  type ItemUnitSpec,
+} from '@/lib/item-specs'
 
 export const dynamic = 'force-dynamic'
 
@@ -72,8 +80,10 @@ function parseInputYmd(value: unknown): string | null {
   return formatTbilisiYmd(d)
 }
 
-function normalizeItems(body: Record<string, unknown>): Array<{ productId: string; quantity: number }> {
-  const merged = new Map<string, number>()
+function normalizeItems(
+  body: Record<string, unknown>,
+): Array<{ productId: string; quantity: number; details: unknown[] }> {
+  const merged = new Map<string, { quantity: number; details: unknown[] }>()
 
   if (Array.isArray(body.items)) {
     for (const raw of body.items) {
@@ -83,7 +93,16 @@ function normalizeItems(body: Record<string, unknown>): Array<{ productId: strin
       if (!productId) continue
       const qtyRaw = Number(row.quantity)
       const qty = Number.isFinite(qtyRaw) ? Math.min(20, Math.max(1, Math.floor(qtyRaw))) : 1
-      merged.set(productId, Math.min(20, (merged.get(productId) ?? 0) + qty))
+      const rowDetails = Array.isArray(row.details) ? row.details : []
+      const existing = merged.get(productId)
+      if (existing) {
+        merged.set(productId, {
+          quantity: Math.min(20, existing.quantity + qty),
+          details: [...existing.details, ...rowDetails],
+        })
+      } else {
+        merged.set(productId, { quantity: qty, details: rowDetails })
+      }
     }
   }
 
@@ -98,13 +117,18 @@ function normalizeItems(body: Record<string, unknown>): Array<{ productId: strin
       if (typeof rawId !== 'string') continue
       const id = rawId.trim()
       if (!id) continue
-      merged.set(id, Math.min(20, (merged.get(id) ?? 0) + 1))
+      const existing = merged.get(id)
+      merged.set(id, {
+        quantity: Math.min(20, (existing?.quantity ?? 0) + 1),
+        details: existing?.details ?? [],
+      })
     }
   }
 
-  return Array.from(merged.entries()).map(([productId, quantity]) => ({
+  return Array.from(merged.entries()).map(([productId, entry]) => ({
     productId,
-    quantity,
+    quantity: entry.quantity,
+    details: entry.details,
   }))
 }
 
@@ -383,6 +407,37 @@ export async function POST(request: Request) {
         }
       }
 
+      // Validate per-unit rider measurements, child ages (3–12), and clothing sizes
+      const sanitizedDetailsByProductId = new Map<string, ItemUnitSpec[]>()
+      for (const item of items) {
+        const product = productMap.get(item.productId)!
+        const req = getItemSpecRequirement(product.type)
+        if (!needsAnySpec(req)) continue
+
+        if (item.details.length < item.quantity) {
+          throw new BookingHttpError(
+            400,
+            `Please enter required measurements/size details for ${product.type.replace(/_/g, ' ')}`,
+            'MISSING_ITEM_SPECS',
+          )
+        }
+
+        const sanitizedUnits: ItemUnitSpec[] = []
+        for (let idx = 0; idx < item.quantity; idx++) {
+          const spec = sanitizeUnitSpec(item.details[idx], req)
+          const errMsg = validateUnitSpec(spec, req)
+          if (errMsg) {
+            throw new BookingHttpError(
+              400,
+              `${product.type.replace(/_/g, ' ')} (#${idx + 1}): ${errMsg}`,
+              'INVALID_ITEM_SPECS',
+            )
+          }
+          sanitizedUnits.push(spec)
+        }
+        sanitizedDetailsByProductId.set(item.productId, sanitizedUnits)
+      }
+
       // Always calculate totalPrice strictly on the server
       let dailyTotal = 0
       for (const item of items) {
@@ -489,10 +544,16 @@ export async function POST(request: Request) {
           status: BookingStatus.PENDING,
           locale,
           products: {
-            create: items.map((item) => ({
-              productId: item.productId,
-              quantity: item.quantity,
-            })),
+            create: items.map((item) => {
+              const unitDetails = sanitizedDetailsByProductId.get(item.productId)
+              return {
+                productId: item.productId,
+                quantity: item.quantity,
+                ...(unitDetails && unitDetails.length > 0
+                  ? { details: unitDetails as Prisma.InputJsonValue }
+                  : {}),
+              }
+            }),
           },
         },
         include: {
@@ -507,10 +568,10 @@ export async function POST(request: Request) {
 
     const { booking, createdLesson } = result
     const equipmentList = booking.products
-      .map(
-        (bp) =>
-          `${bp.quantity > 1 ? `${bp.quantity}× ` : ''}${bp.product.type}${bp.product.size ? ` (${bp.product.size})` : ''}`,
-      )
+      .map((bp) => {
+        const specs = formatItemSpecsSummary(bp.details)
+        return `${bp.quantity > 1 ? `${bp.quantity}× ` : ''}${bp.product.type}${!specs && bp.product.size ? ` (${bp.product.size})` : ''}${specs ? ` [${specs}]` : ''}`
+      })
       .join(', ')
 
     const lessonTotalPrice = createdLesson?.totalPrice ?? 0
@@ -534,7 +595,11 @@ export async function POST(request: Request) {
         duration: booking.duration,
         numberOfPeople: booking.numberOfPeople,
         totalPrice: booking.totalPrice,
-        products: booking.products.map((bp) => ({ ...bp.product, quantity: bp.quantity })),
+        products: booking.products.map((bp) => ({
+          ...bp.product,
+          quantity: bp.quantity,
+          details: bp.details,
+        })),
       })
       emailSent = emailResult.sent
 
