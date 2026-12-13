@@ -3614,17 +3614,21 @@ const AdminPage = () => {
                                            newType === ProductType.CHILD_SKI_SET || 
                                            newType === ProductType.CHILD_SNOWBOARD_SET
                         const isAccessory = newType === ProductType.ACCESSORY
-                        const isVehicle = newType === ProductType.QUAD_BIKE || 
-                                         newType === ProductType.BAG || 
-                                         newType === ProductType.BURAN || 
-                                         newType === ProductType.WRANGLER_JEEP
-                        setEquipmentFormData({ 
-                          ...equipmentFormData, 
-                          type: newType,
-                          size: sizeRequiringTypes.includes(newType) ? equipmentFormData.size : null,
-                          standard: (isChildType || isAccessory || isVehicle) ? false : equipmentFormData.standard,
-                          professional: (isChildType || isAccessory || isVehicle) ? false : equipmentFormData.professional,
-                        })
+                         const isVehicle = newType === ProductType.QUAD_BIKE || 
+                                          newType === ProductType.BAG || 
+                                          newType === ProductType.BURAN || 
+                                          newType === ProductType.WRANGLER_JEEP
+                         const isSpecial = newType === ProductType.STEP_ON ||
+                                          newType === ProductType.SKI_TOUR ||
+                                          newType === ProductType.SHORT_CARVING_SKIS ||
+                                          newType === ProductType.SPLITBOARD_SETUP
+                         setEquipmentFormData({ 
+                           ...equipmentFormData, 
+                           type: newType,
+                           size: sizeRequiringTypes.includes(newType) ? equipmentFormData.size : null,
+                           standard: (isChildType || isAccessory || isVehicle || isSpecial) ? false : equipmentFormData.standard,
+                           professional: (isChildType || isAccessory || isVehicle || isSpecial) ? false : equipmentFormData.professional,
+                         })
                       }}
                       className="w-full border border-gray-300 rounded-lg px-4 py-2 text-black"
                     >
@@ -3644,6 +3648,10 @@ const AdminPage = () => {
                       <option value="BAG">{t('equipment.types.BAG')}</option>
                       <option value="BURAN">{t('equipment.types.BURAN')}</option>
                       <option value="WRANGLER_JEEP">{t('equipment.types.WRANGLER_JEEP')}</option>
+                      <option value="STEP_ON">{t('equipment.types.STEP_ON')}</option>
+                      <option value="SKI_TOUR">{t('equipment.types.SKI_TOUR')}</option>
+                      <option value="SHORT_CARVING_SKIS">{t('equipment.types.SHORT_CARVING_SKIS')}</option>
+                      <option value="SPLITBOARD_SETUP">{t('equipment.types.SPLITBOARD_SETUP')}</option>
                     </select>
                   </div>
 
@@ -3684,7 +3692,11 @@ const AdminPage = () => {
                    equipmentFormData.type !== ProductType.QUAD_BIKE &&
                    equipmentFormData.type !== ProductType.BAG &&
                    equipmentFormData.type !== ProductType.BURAN &&
-                   equipmentFormData.type !== ProductType.WRANGLER_JEEP && (
+                   equipmentFormData.type !== ProductType.WRANGLER_JEEP &&
+                   equipmentFormData.type !== ProductType.STEP_ON &&
+                   equipmentFormData.type !== ProductType.SKI_TOUR &&
+                   equipmentFormData.type !== ProductType.SHORT_CARVING_SKIS &&
+                   equipmentFormData.type !== ProductType.SPLITBOARD_SETUP && (
                     <div className="space-y-3">
                       <div className="flex items-center">
                         <input
@@ -3827,6 +3839,10 @@ const AdminPage = () => {
             <option value="BAG">{t('equipment.types.BAG')}</option>
             <option value="BURAN">{t('equipment.types.BURAN')}</option>
             <option value="WRANGLER_JEEP">{t('equipment.types.WRANGLER_JEEP')}</option>
+            <option value="STEP_ON">{t('equipment.types.STEP_ON')}</option>
+            <option value="SKI_TOUR">{t('equipment.types.SKI_TOUR')}</option>
+            <option value="SHORT_CARVING_SKIS">{t('equipment.types.SHORT_CARVING_SKIS')}</option>
+            <option value="SPLITBOARD_SETUP">{t('equipment.types.SPLITBOARD_SETUP')}</option>
           </select>
         </div>
 
@@ -3929,6 +3945,10 @@ const AdminPage = () => {
                             item.type !== ProductType.BAG &&
                             item.type !== ProductType.BURAN &&
                             item.type !== ProductType.WRANGLER_JEEP &&
+                            item.type !== ProductType.STEP_ON &&
+                            item.type !== ProductType.SKI_TOUR &&
+                            item.type !== ProductType.SHORT_CARVING_SKIS &&
+                            item.type !== ProductType.SPLITBOARD_SETUP &&
                             (item.standard || item.professional) && (
                               <span className="ml-1.5 text-[11px] text-gray-500">
                                 {item.standard && item.professional

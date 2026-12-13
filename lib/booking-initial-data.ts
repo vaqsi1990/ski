@@ -1,5 +1,50 @@
 import prisma from '@/lib/prisma'
+import { ProductType } from '@/app/generated/prisma/enums'
 import type { CurrencyRate, ExchangeRatesResponse } from '@/components/Prices'
+
+export const SPECIAL_EQUIPMENT_SEEDS: Array<{
+  type: ProductType
+  price: number
+  description: string
+}> = [
+  { type: ProductType.STEP_ON, price: 150, description: 'Full day' },
+  { type: ProductType.SKI_TOUR, price: 180, description: 'Full day' },
+  { type: ProductType.SHORT_CARVING_SKIS, price: 120, description: 'Full day' },
+  { type: ProductType.SPLITBOARD_SETUP, price: 180, description: 'Full day' },
+]
+
+let specialProductsPromise: Promise<void> | null = null
+
+export async function ensureSpecialProducts(): Promise<void> {
+  if (!specialProductsPromise) {
+    specialProductsPromise = (async () => {
+      try {
+        const specialTypes = SPECIAL_EQUIPMENT_SEEDS.map((s) => s.type)
+        const existing = await prisma.product.findMany({
+          where: { type: { in: specialTypes } },
+          select: { type: true },
+        })
+        const existingSet = new Set(existing.map((row) => row.type))
+        const missing = SPECIAL_EQUIPMENT_SEEDS.filter((seed) => !existingSet.has(seed.type))
+        if (missing.length > 0) {
+          await prisma.product.createMany({
+            data: missing.map((seed) => ({
+              type: seed.type,
+              price: seed.price,
+              description: seed.description,
+              standard: false,
+              professional: false,
+            })),
+          })
+        }
+      } catch (error) {
+        specialProductsPromise = null
+        console.error('Failed to ensure special products', error)
+      }
+    })()
+  }
+  return specialProductsPromise
+}
 
 export type InitialProduct = {
   id: string
@@ -21,6 +66,7 @@ export const DEFAULT_LESSON_PRICING: Record<number, Record<number, number>> = {
 
 export async function getInitialProducts(): Promise<InitialProduct[]> {
   try {
+    await ensureSpecialProducts()
     const products = await prisma.product.findMany({
       orderBy: { createdAt: 'desc' },
       select: {

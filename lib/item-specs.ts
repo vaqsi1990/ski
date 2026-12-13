@@ -1,5 +1,15 @@
 export const CLOTHING_SIZES = ['XS', 'S', 'M', 'L', 'XL', 'XXL', 'XXXL', 'XXXXL'] as const
 export const CHILD_AGES = [3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const
+export const SPECIAL_PRODUCT_TYPES = new Set([
+  'STEP_ON',
+  'SKI_TOUR',
+  'SHORT_CARVING_SKIS',
+  'SPLITBOARD_SETUP',
+])
+
+export function isSpecialProductType(productType: string): boolean {
+  return SPECIAL_PRODUCT_TYPES.has(productType)
+}
 
 export type ClothingSize = (typeof CLOTHING_SIZES)[number]
 
@@ -79,6 +89,31 @@ export function getItemSpecRequirement(productType: string): ItemSpecRequirement
         height: false,
         weight: false,
         clothingSize: true,
+        childAge: false,
+      }
+    case 'STEP_ON':
+    case 'SPLITBOARD_SETUP':
+      return {
+        footSize: true,
+        height: true,
+        weight: false,
+        clothingSize: false,
+        childAge: false,
+      }
+    case 'SKI_TOUR':
+      return {
+        footSize: true,
+        height: true,
+        weight: true,
+        clothingSize: false,
+        childAge: false,
+      }
+    case 'SHORT_CARVING_SKIS':
+      return {
+        footSize: true,
+        height: false,
+        weight: true,
+        clothingSize: false,
         childAge: false,
       }
     default:

@@ -25,6 +25,10 @@ enum ProductType {
   BAG
   BURAN
   WRANGLER_JEEP
+  STEP_ON
+  SKI_TOUR
+  SHORT_CARVING_SKIS
+  SPLITBOARD_SETUP
 }
 
 enum ProductSize {

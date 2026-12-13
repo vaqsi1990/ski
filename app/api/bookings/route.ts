@@ -28,6 +28,7 @@ import { checkRateLimit, isHoneypotTriggered } from '@/lib/rate-limit'
 import {
   formatItemSpecsSummary,
   getItemSpecRequirement,
+  isSpecialProductType,
   needsAnySpec,
   sanitizeUnitSpec,
   validateUnitSpec,
@@ -344,6 +345,38 @@ export async function POST(request: Request) {
       }
 
       const productMap = new Map(products.map((p) => [p.id, p]))
+      const hasSpecial = products.some((p) => isSpecialProductType(p.type))
+      if (hasSpecial) {
+        if (items.length !== 1 || items[0].quantity !== 1) {
+          throw new BookingHttpError(
+            400,
+            'Special equipment can only be booked one item at a time without other items',
+            'SPECIAL_EXCLUSIVE',
+          )
+        }
+        if (lessonInput) {
+          throw new BookingHttpError(
+            400,
+            'Special equipment cannot be combined with a lesson in the same booking',
+            'SPECIAL_NO_LESSON',
+          )
+        }
+        if (guestCount !== 1) {
+          throw new BookingHttpError(
+            400,
+            'Special equipment bookings are limited to 1 guest',
+            'SPECIAL_SINGLE_GUEST',
+          )
+        }
+        if (days !== 1) {
+          throw new BookingHttpError(
+            400,
+            'Special equipment is booked for 1 full day',
+            'SPECIAL_SINGLE_DAY',
+          )
+        }
+      }
+
       const hasVehicle = products.some((p) => VEHICLE_TYPES.has(p.type))
 
       if (hasVehicle) {
