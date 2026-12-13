@@ -863,6 +863,18 @@
     "specialOtherBlocked": "დაბლოკილია — არჩეულია სხვა სპეციალური ნივთი",
     "chooseDayLabel": "აირჩიეთ დღე",
     "singleGuestLocked": "1 სტუმარი (ფიქსირებული)",
+    "productLabels": {
+      "gloves": "ხელთათმანები",
+      "pants": "შარვალი",
+      "jacket": "ქურთუკი",
+      "goggles": "სათვალე",
+      "helmet": "ჩაფხუტი",
+      "poles": "ჯოხები",
+      "skiBootsPoles": "თხილამურები, ჩექმები, ჯოხები",
+      "boardBoots": "სნოუბორდი, ჩექმები",
+      "snowboardWithoutBoots": "სნოუბორდი (ჩექმების გარეშე)",
+      "snowboardBindingsBoots": "სნოუბორდი, სამაგრები, ჩექმები"
+    },
     "lessonDate": "გაკვეთილის თარიღი",
     "lessonPeople": "მონაწილეთა რაოდენობა (1–4)",
     "oneContactNote": "გთხოვთ შეიყვანოთ საკონტაქტო ინფორმაცია თითოეული სტუმრისთვის.",

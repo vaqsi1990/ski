@@ -5,6 +5,7 @@ import { useSearchParams } from 'next/navigation'
 import { useLocale, useTranslations } from 'next-intl'
 import { Link, useRouter } from '@/i18n/navigation'
 import MobilePhoneInput from '@/components/MobilePhoneInput'
+import MobileDateInput from '@/components/MobileDateInput'
 import {
   CURRENCY_BUTTONS,
   formatConvertedAmount,
@@ -24,7 +25,7 @@ import {
   type ItemUnitSpec,
 } from '@/lib/item-specs'
 
-type EquipmentTab = 'ski' | 'accessories' | 'special' | 'vehicles'
+type EquipmentTab = 'ski' | 'accessories' | 'lessons' | 'special' | 'vehicles'
 
 type AvailabilitySlotInfo = {
   stock: number | null
@@ -158,8 +159,11 @@ function tabForProductType(type: string): EquipmentTab {
   return 'ski'
 }
 
-function tabFromUrlParam(typeParam: string | null): EquipmentTab {
+function tabFromUrlParam(typeParam: string | null, lessonFirst = false): EquipmentTab {
   if (!typeParam) return 'ski'
+  if ((typeParam === 'LESSONS' || typeParam === 'LESSON') && !lessonFirst) {
+    return 'lessons'
+  }
   if (typeParam === 'SPECIAL' || isSpecialProductType(typeParam)) {
     return 'special'
   }
@@ -248,7 +252,7 @@ export default function BookingClient({
       ? tabForProductType(
           initialProducts.find((p) => p.id === productIdFromUrl)?.type || '',
         )
-      : tabFromUrlParam(typeFromUrl),
+      : tabFromUrlParam(typeFromUrl, lessonFirst),
   )
   const [cart, setCart] = useState<Record<string, number>>(() =>
     productIdFromUrl ? { [productIdFromUrl]: 1 } : {},
@@ -307,18 +311,6 @@ export default function BookingClient({
   const [submitting, setSubmitting] = useState(false)
   const [confirmed, setConfirmed] = useState<ConfirmedSummary | null>(null)
   const [copiedRef, setCopiedRef] = useState(false)
-
-  // Scroll cleanly to #lesson-section if navigated explicitly via ?type=LESSONS on /booking
-  useEffect(() => {
-    if (!lessonFirst && (typeFromUrl === 'LESSONS' || typeFromUrl === 'LESSON')) {
-      requestAnimationFrame(() => {
-        document.getElementById('lesson-section')?.scrollIntoView({
-          behavior: 'smooth',
-          block: 'start',
-        })
-      })
-    }
-  }, [lessonFirst, typeFromUrl])
 
   // Only fetch fallback catalog or exchange rates client-side if SSR skipped them
   useEffect(() => {
@@ -454,17 +446,26 @@ export default function BookingClient({
   }, [includeLesson, lessonForm.date, lessonForm.duration])
 
   const sortedProducts = useMemo(() => {
-    return [...products].sort((a, b) => {
-      const orderA = TYPE_SORT_ORDER[a.type] ?? 99
-      const orderB = TYPE_SORT_ORDER[b.type] ?? 99
-      if (orderA !== orderB) return orderA - orderB
-      return a.price - b.price
-    })
+    return [...products]
+      .filter(
+        (p) =>
+          !(
+            p.type === 'ACCESSORY' &&
+            p.description?.trim().toLowerCase() === 'poles'
+          ),
+      )
+      .sort((a, b) => {
+        const orderA = TYPE_SORT_ORDER[a.type] ?? 99
+        const orderB = TYPE_SORT_ORDER[b.type] ?? 99
+        if (orderA !== orderB) return orderA - orderB
+        return a.price - b.price
+      })
   }, [products])
 
   const tabProducts = useMemo(() => {
     return sortedProducts.filter((p) => {
       if (isSpecialProductType(p.type)) return false
+      if (activeTab === 'lessons') return false
       if (activeTab === 'ski') return SKI_TAB_TYPES.has(p.type)
       if (activeTab === 'accessories') return ACCESSORY_TAB_TYPES.has(p.type)
       return VEHICLE_TAB_TYPES.has(p.type)
@@ -501,6 +502,7 @@ export default function BookingClient({
     const counts: Record<EquipmentTab, number> = {
       ski: 0,
       accessories: 0,
+      lessons: includeLesson ? 1 : 0,
       special: isSpecialMode ? 1 : 0,
       vehicles: 0,
     }
@@ -509,7 +511,14 @@ export default function BookingClient({
       counts[tabForProductType(item.product.type)] += item.quantity
     }
     return counts
-  }, [cartItems, isSpecialMode])
+  }, [cartItems, includeLesson, isSpecialMode])
+
+  // Keep guest count synced with lesson participant count when booking a lesson individually
+  useEffect(() => {
+    if (cartItems.length === 0 && includeLesson) {
+      setGroupSize(lessonForm.numberOfPeople)
+    }
+  }, [cartItems.length, includeLesson, lessonForm.numberOfPeople])
 
   const itemsNeedingSpecs = useMemo(
     () =>
@@ -580,6 +589,48 @@ export default function BookingClient({
 
   const grandTotalGel = Math.round((equipmentTotalGel + lessonTotalGel) * 100) / 100
 
+  const getProductDisplay = (product: InitialProduct) => {
+    const categoryLabel =
+      tEquipment(product.type) || product.type.replace(/_/g, ' ')
+    const rawDesc = product.description?.trim() || ''
+    const descKeyMap: Record<string, string> = {
+      gloves: 'gloves',
+      pants: 'pants',
+      jacket: 'jacket',
+      goggles: 'goggles',
+      helmet: 'helmet',
+      poles: 'poles',
+      'ski, boots, poles': 'skiBootsPoles',
+      'board, boots': 'boardBoots',
+      'snowboard (without boots)': 'snowboardWithoutBoots',
+      'snowboard; bindings; boots': 'snowboardBindingsBoots',
+    }
+    const mappedKey = descKeyMap[rawDesc.toLowerCase()]
+    const translatedDesc = mappedKey ? tFlow(`productLabels.${mappedKey}`) : rawDesc
+
+    const isNamedItemCategory =
+      product.type === 'ADULT_CLOTH' ||
+      product.type === 'CHILD_CLOTH' ||
+      product.type === 'ACCESSORY'
+
+    if (isNamedItemCategory && translatedDesc) {
+      return {
+        title: translatedDesc,
+        subtitle: categoryLabel,
+      }
+    }
+
+    const hideRedundantSubtitle =
+      !translatedDesc ||
+      rawDesc.toLowerCase() === 'ski' ||
+      translatedDesc.toLowerCase() === categoryLabel.toLowerCase()
+
+    return {
+      title: categoryLabel,
+      subtitle: hideRedundantSubtitle ? null : translatedDesc,
+    }
+  }
+
   const formatMoney = (gelAmount: number) => {
     if (currency === 'GEL' || !exchangeData?.rates) {
       return `${gelAmount} ₾`
@@ -640,13 +691,17 @@ export default function BookingClient({
     })
   }
 
-  const scrollToSpecialSection = () => {
-    requestAnimationFrame(() => {
-      document.getElementById('special-section')?.scrollIntoView({
-        behavior: 'smooth',
-        block: 'start',
-      })
-    })
+  const selectLessonsTab = () => {
+    if (isSpecialMode) return
+    const hasSnowboard = cartItems.some((i) => SNOWBOARD_GEAR_TYPES.has(i.product.type))
+    const hasSki = cartItems.some((i) => SKI_GEAR_TYPES.has(i.product.type))
+    setLessonForm((prev) => ({
+      ...prev,
+      lessonType: hasSnowboard && !hasSki ? 'SNOWBOARD' : prev.lessonType,
+      date: prev.date || startDate || '',
+    }))
+    setIncludeLesson(true)
+    setActiveTab('lessons')
   }
 
   const toggleSpecialProduct = (product: InitialProduct) => {
@@ -1000,8 +1055,27 @@ export default function BookingClient({
 
   const formattedNbgDate = formatNbgDate(exchangeData?.date)
   const maxEndDate = startDate ? addDaysYmd(startDate, 13) : undefined
+  const isStandaloneLessonTabView =
+    !lessonFirst && activeTab === 'lessons' && cartItems.length === 0
 
-  const rentalDatesInputs = isSpecialMode ? (
+  const rentalDatesInputs = isStandaloneLessonTabView ? (
+    <div className="max-w-sm">
+      <label
+        htmlFor="booking-top-lesson-date"
+        className="mb-1.5 block text-sm font-medium text-slate-700"
+      >
+        {tFlow('lessonDate')} *
+      </label>
+      <MobileDateInput
+        id="booking-top-lesson-date"
+        min={initialTodayYmd}
+        value={lessonForm.date}
+        onChange={handleLessonDateChange}
+        placeholder={tLessons('selectDate')}
+        hasError={Boolean(errors.lesson && !lessonForm.date)}
+      />
+    </div>
+  ) : isSpecialMode ? (
     <div className="max-w-sm">
       <label
         htmlFor="booking-special-day"
@@ -1009,15 +1083,13 @@ export default function BookingClient({
       >
         {tFlow('chooseDayLabel')} *
       </label>
-      <input
+      <MobileDateInput
         id="booking-special-day"
-        type="date"
         min={initialTodayYmd}
         value={startDate}
-        onChange={(e) => handleStartDateChange(e.target.value)}
-        className={`min-h-[44px] w-full rounded-xl border bg-white px-4 py-2.5 text-base text-slate-900 focus:border-[#08964c] focus:outline-none sm:text-sm ${
-          errors.dates ? 'border-red-500' : 'border-slate-200'
-        }`}
+        onChange={handleStartDateChange}
+        placeholder={t('selectStartDate')}
+        hasError={Boolean(errors.dates)}
       />
     </div>
   ) : (
@@ -1029,15 +1101,13 @@ export default function BookingClient({
         >
           {t('startDate')} *
         </label>
-        <input
+        <MobileDateInput
           id="booking-start-date"
-          type="date"
           min={initialTodayYmd}
           value={startDate}
-          onChange={(e) => handleStartDateChange(e.target.value)}
-          className={`min-h-[44px] w-full rounded-xl border bg-white px-4 py-2.5 text-base text-slate-900 focus:border-[#08964c] focus:outline-none sm:text-sm ${
-            errors.dates ? 'border-red-500' : 'border-slate-200'
-          }`}
+          onChange={handleStartDateChange}
+          placeholder={t('selectStartDate')}
+          hasError={Boolean(errors.dates)}
         />
       </div>
 
@@ -1048,16 +1118,14 @@ export default function BookingClient({
         >
           {t('endDate')} *
         </label>
-        <input
+        <MobileDateInput
           id="booking-end-date"
-          type="date"
           min={startDate || initialTodayYmd}
           max={maxEndDate}
           value={endDate}
-          onChange={(e) => setEndDate(e.target.value)}
-          className={`min-h-[44px] w-full rounded-xl border bg-white px-4 py-2.5 text-base text-slate-900 focus:border-[#08964c] focus:outline-none sm:text-sm ${
-            errors.dates ? 'border-red-500' : 'border-slate-200'
-          }`}
+          onChange={setEndDate}
+          placeholder={t('selectEndDate')}
+          hasError={Boolean(errors.dates)}
         />
       </div>
     </div>
@@ -1065,23 +1133,198 @@ export default function BookingClient({
 
   const rentalDatesSectionNode = (
     <section
-      data-has-error={errors.dates ? 'true' : undefined}
+      data-has-error={
+        errors.dates || (isStandaloneLessonTabView && errors.lesson && !lessonForm.date)
+          ? 'true'
+          : undefined
+      }
       className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs sm:p-6"
     >
       <h2 className="text-lg font-bold text-slate-900">
-        {isSpecialMode ? `1. ${tFlow('chooseDayLabel')}` : tFlow('stepDates')}
+        {isStandaloneLessonTabView
+          ? `1. ${tFlow('lessonDate')}`
+          : isSpecialMode
+            ? `1. ${tFlow('chooseDayLabel')}`
+            : tFlow('stepDates')}
       </h2>
       <div className="mt-4">{rentalDatesInputs}</div>
       {errors.dates && (
         <p className="mt-2 text-xs font-medium text-red-600">{errors.dates}</p>
       )}
+      {isStandaloneLessonTabView && errors.lesson && !lessonForm.date && (
+        <p className="mt-2 text-xs font-medium text-red-600">{errors.lesson}</p>
+      )}
     </section>
+  )
+
+  const lessonFormBodyNode = (
+    <div className="mt-5 space-y-4 border-t border-slate-200/80 pt-5">
+      <div className="grid grid-cols-2 gap-3">
+        {(['SKI', 'SNOWBOARD'] as const).map((kind) => {
+          const selected = lessonForm.lessonType === kind
+          return (
+            <button
+              key={kind}
+              type="button"
+              onClick={() => setLessonForm({ ...lessonForm, lessonType: kind })}
+              className={`min-h-[44px] cursor-pointer touch-manipulation rounded-xl border px-4 py-2.5 text-sm font-semibold transition-colors ${
+                selected
+                  ? 'border-[#08964c] bg-[#08964c] text-white'
+                  : 'border-slate-200 bg-white text-slate-800 hover:bg-slate-50'
+              }`}
+            >
+              {kind === 'SKI' ? tLessons('ski') : tLessons('snowboard')}
+            </button>
+          )
+        })}
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div>
+          <label
+            htmlFor="booking-lesson-date"
+            className="mb-1.5 block text-xs font-medium text-slate-700"
+          >
+            {tFlow('lessonDate')} *
+          </label>
+          <MobileDateInput
+            id="booking-lesson-date"
+            min={initialTodayYmd}
+            value={lessonForm.date}
+            onChange={handleLessonDateChange}
+            placeholder={tLessons('selectDate')}
+            hasError={Boolean(errors.lesson && !lessonForm.date)}
+          />
+        </div>
+
+        <div>
+          <label className="mb-1.5 block text-xs font-medium text-slate-700">
+            {tLessons('level')}
+          </label>
+          <select
+            value={lessonForm.level}
+            onChange={(e) =>
+              setLessonForm({ ...lessonForm, level: e.target.value })
+            }
+            className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-base text-slate-900 sm:text-sm"
+          >
+            <option value="BEGINNER">{tLessons('beginner')}</option>
+            <option value="INTERMEDIATE">{tLessons('intermediate')}</option>
+            <option value="EXPERT">{tLessons('expert')}</option>
+          </select>
+        </div>
+
+        <div>
+          <label className="mb-1.5 block text-xs font-medium text-slate-700">
+            {tLessons('language')}
+          </label>
+          <select
+            value={lessonForm.language}
+            onChange={(e) =>
+              setLessonForm({ ...lessonForm, language: e.target.value })
+            }
+            className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-base text-slate-900 sm:text-sm"
+          >
+            <option value="ENGLISH">{tLessons('english')}</option>
+            <option value="RUSSIAN">{tLessons('russian')}</option>
+            <option value="GEORGIAN">{tLessons('georgian')}</option>
+          </select>
+        </div>
+
+        <div>
+          <label className="mb-1.5 block text-xs font-medium text-slate-700">
+            {tLessons('duration')}
+          </label>
+          <select
+            value={lessonForm.duration}
+            onChange={(e) =>
+              setLessonForm({ ...lessonForm, duration: e.target.value })
+            }
+            className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-base text-slate-900 sm:text-sm"
+          >
+            <option value="1">1 {tLessons('hour')}</option>
+            <option value="2">2 {tLessons('hours')}</option>
+            <option value="3">3 {tLessons('hours')}</option>
+          </select>
+        </div>
+
+        <div>
+          <label className="mb-1.5 block text-xs font-medium text-slate-700">
+            {tFlow('lessonPeople')}
+          </label>
+          <select
+            value={lessonForm.numberOfPeople}
+            onChange={(e) => {
+              const nextPeople = e.target.value
+              setLessonForm({ ...lessonForm, numberOfPeople: nextPeople })
+              if (cartItems.length === 0) {
+                setGroupSize(nextPeople)
+              }
+            }}
+            className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-base text-slate-900 sm:text-sm"
+          >
+            <option value="1">1 {tLessons('person')}</option>
+            <option value="2">2 {tLessons('people')}</option>
+            <option value="3">3 {tLessons('people')}</option>
+            <option value="4">4 {tLessons('people')}</option>
+          </select>
+        </div>
+
+        <div className="flex items-end">
+          <div className="min-h-[44px] w-full rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-2.5 text-sm font-semibold text-[#08964c] tabular-nums">
+            {tLessons('totalPrice')}: {formatMoney(lessonTotalGel)}
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <label className="mb-2 block text-xs font-medium text-slate-700">
+          {tLessons('startTime')} *
+        </label>
+        <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+          {TIME_SLOTS.map((slot) => {
+            const info = lessonSlots[slot]
+            const disabled = info ? !info.available : false
+            const selected = lessonForm.startTime === slot
+            return (
+              <button
+                key={slot}
+                type="button"
+                disabled={disabled}
+                onClick={() => setLessonForm({ ...lessonForm, startTime: slot })}
+                className={`min-h-[44px] cursor-pointer touch-manipulation rounded-xl border px-3 py-2 text-center text-sm font-semibold tabular-nums transition-colors disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400 ${
+                  selected
+                    ? 'border-[#08964c] bg-[#08964c] text-white'
+                    : 'border-slate-200 bg-white text-slate-800 hover:border-[#08964c]/60'
+                }`}
+              >
+                <div>{slot}</div>
+                {disabled && (
+                  <div className="text-[10px] font-normal text-red-500">
+                    {tFlow('slotFull')}
+                  </div>
+                )}
+              </button>
+            )
+          })}
+        </div>
+        {errors.lesson && (
+          <p className="mt-1.5 text-xs font-medium text-red-600">
+            {errors.lesson}
+          </p>
+        )}
+      </div>
+    </div>
   )
 
   const equipmentSectionNode = (
     <section
       data-has-error={
-        errors.items || (lessonFirst && !isSpecialMode && errors.dates) ? 'true' : undefined
+        errors.items ||
+        (activeTab === 'lessons' && errors.lesson) ||
+        (lessonFirst && !isSpecialMode && errors.dates)
+          ? 'true'
+          : undefined
       }
       className={`rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs sm:p-6 ${
         isSpecialMode && activeTab !== 'special' ? 'opacity-75' : ''
@@ -1121,45 +1364,32 @@ export default function BookingClient({
           [
             { id: 'ski', label: tFlow('tabSki') },
             { id: 'accessories', label: tFlow('tabAccessories') },
-            { id: 'lessons', label: tFlow('tabLessons') },
+            ...(!lessonFirst ? [{ id: 'lessons' as const, label: tFlow('tabLessons') }] : []),
             { id: 'special', label: tFlow('tabSpecial') },
             { id: 'vehicles', label: tFlow('tabVehicles') },
           ] as const
         ).map((tab) => {
-          if (tab.id === 'lessons') {
-            return (
-              <button
-                key="lessons"
-                type="button"
-                disabled={isSpecialMode}
-                onClick={openBundleLessonSection}
-                className={`inline-flex min-h-[40px] cursor-pointer touch-manipulation items-center gap-2 rounded-full border px-4 py-1.5 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45 sm:text-sm ${
-                  includeLesson
-                    ? 'border-[#08964c] bg-emerald-50 text-[#08964c]'
-                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                }`}
-              >
-                <span>{tab.label}</span>
-                {includeLesson && (
-                  <span className="rounded-full bg-[#08964c] px-1.5 py-0.5 text-[11px] font-bold text-white">
-                    1
-                  </span>
-                )}
-              </button>
-            )
-          }
-
           const isActive = activeTab === tab.id
           const badgeCount = tabSelectedCounts[tab.id]
+          const isLessonsTab = tab.id === 'lessons'
           return (
             <button
               key={tab.id}
               type="button"
-              onClick={() => setActiveTab(tab.id)}
-              className={`inline-flex min-h-[40px] cursor-pointer touch-manipulation items-center gap-2 rounded-full border px-4 py-1.5 text-xs font-semibold transition-colors sm:text-sm ${
+              disabled={isLessonsTab && isSpecialMode}
+              onClick={() => {
+                if (isLessonsTab) {
+                  selectLessonsTab()
+                } else {
+                  setActiveTab(tab.id)
+                }
+              }}
+              className={`inline-flex min-h-[40px] cursor-pointer touch-manipulation items-center gap-2 rounded-full border px-4 py-1.5 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45 sm:text-sm ${
                 isActive
                   ? 'border-slate-900 bg-[#08964c] text-white'
-                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                  : badgeCount > 0 && isLessonsTab
+                    ? 'border-[#08964c] bg-emerald-50 text-[#08964c]'
+                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
               }`}
             >
               <span>{tab.label}</span>
@@ -1168,7 +1398,9 @@ export default function BookingClient({
                   className={`rounded-full px-1.5 py-0.5 text-[11px] font-bold ${
                     isActive
                       ? 'bg-white text-[#08964c]'
-                      : 'bg-emerald-50 text-[#08964c]'
+                      : isLessonsTab
+                        ? 'bg-[#08964c] text-white'
+                        : 'bg-emerald-50 text-[#08964c]'
                   }`}
                 >
                   {badgeCount}
@@ -1179,8 +1411,34 @@ export default function BookingClient({
         })}
       </div>
 
-      {/* Tab Content: Special Tab OR Regular Equipment Grid */}
-      {loading ? (
+      {/* Tab Content: Lessons Tab OR Special Tab OR Regular Equipment Grid */}
+      {activeTab === 'lessons' ? (
+        <div className="mt-5 rounded-xl border border-slate-200 bg-slate-50/60 p-4 sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-base font-bold text-slate-900">
+                {tFlow('lessonToggleTitle')}
+              </h3>
+              <p className="mt-0.5 text-xs text-slate-500">
+                {tFlow('lessonToggleSubtitle')}
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={isSpecialMode}
+              onClick={() => setIncludeLesson((prev) => !prev)}
+              className={`min-h-[40px] shrink-0 cursor-pointer touch-manipulation rounded-xl px-4 py-2 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45 sm:text-sm ${
+                includeLesson
+                  ? 'border border-red-200 bg-white text-red-600 hover:bg-red-50'
+                  : 'bg-[#08964c] text-white hover:bg-[#067a3e]'
+              }`}
+            >
+              {includeLesson ? tFlow('removeLessonBtn') : `+ ${tFlow('addLessonBtn')}`}
+            </button>
+          </div>
+          {includeLesson && lessonFormBodyNode}
+        </div>
+      ) : loading ? (
         <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
           {Array.from({ length: 4 }).map((_, idx) => (
             <div
@@ -1441,7 +1699,7 @@ export default function BookingClient({
                 <div>
                   <div className="flex items-start justify-between gap-2">
                     <h3 className="text-sm font-bold text-slate-900 sm:text-base">
-                      {tEquipment(product.type) || product.type.replace(/_/g, ' ')}
+                      {getProductDisplay(product).title}
                     </h3>
                     <span className="shrink-0 text-sm font-extrabold text-slate-900 tabular-nums">
                       {formatMoney(product.price)}
@@ -1452,8 +1710,10 @@ export default function BookingClient({
                     </span>
                   </div>
 
-                  {product.description && (
-                    <p className="mt-1 text-xs text-slate-500">{product.description}</p>
+                  {getProductDisplay(product).subtitle && (
+                    <p className="mt-1 text-xs text-slate-500">
+                      {getProductDisplay(product).subtitle}
+                    </p>
                   )}
 
                   <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
@@ -1571,8 +1831,7 @@ export default function BookingClient({
                   className="rounded-xl border border-slate-200 bg-white p-3.5 sm:p-4"
                 >
                   <div className="text-sm font-bold text-slate-900">
-                    {tEquipment(product.type) || product.type.replace(/_/g, ' ')}
-                    {product.description ? ` (${product.description})` : ''}
+                    {getProductDisplay(product).title}
                   </div>
 
                   <div className="mt-3 space-y-3">
@@ -1872,161 +2131,7 @@ export default function BookingClient({
         </div>
       )}
 
-      {includeLesson && (
-        <div className="mt-5 space-y-4 border-t border-slate-200/80 pt-5">
-          <div className="grid grid-cols-2 gap-3">
-            {(['SKI', 'SNOWBOARD'] as const).map((kind) => {
-              const selected = lessonForm.lessonType === kind
-              return (
-                <button
-                  key={kind}
-                  type="button"
-                  onClick={() => setLessonForm({ ...lessonForm, lessonType: kind })}
-                  className={`min-h-[44px] cursor-pointer touch-manipulation rounded-xl border px-4 py-2.5 text-sm font-semibold transition-colors ${
-                    selected
-                      ? 'border-[#08964c] bg-[#08964c] text-white'
-                      : 'border-slate-200 bg-white text-slate-800 hover:bg-slate-50'
-                  }`}
-                >
-                  {kind === 'SKI' ? tLessons('ski') : tLessons('snowboard')}
-                </button>
-              )
-            })}
-          </div>
-
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <label className="mb-1.5 block text-xs font-medium text-slate-700">
-                {tLessons('level')}
-              </label>
-              <select
-                value={lessonForm.level}
-                onChange={(e) =>
-                  setLessonForm({ ...lessonForm, level: e.target.value })
-                }
-                className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-base text-slate-900 sm:text-sm"
-              >
-                <option value="BEGINNER">{tLessons('beginner')}</option>
-                <option value="INTERMEDIATE">{tLessons('intermediate')}</option>
-                <option value="EXPERT">{tLessons('expert')}</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="mb-1.5 block text-xs font-medium text-slate-700">
-                {tLessons('language')}
-              </label>
-              <select
-                value={lessonForm.language}
-                onChange={(e) =>
-                  setLessonForm({ ...lessonForm, language: e.target.value })
-                }
-                className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-base text-slate-900 sm:text-sm"
-              >
-                <option value="ENGLISH">{tLessons('english')}</option>
-                <option value="RUSSIAN">{tLessons('russian')}</option>
-                <option value="GEORGIAN">{tLessons('georgian')}</option>
-              </select>
-            </div>
-
-            <div>
-              <label
-                htmlFor="booking-lesson-date"
-                className="mb-1.5 block text-xs font-medium text-slate-700"
-              >
-                {tFlow('lessonDate')} *
-              </label>
-              <input
-                id="booking-lesson-date"
-                type="date"
-                min={initialTodayYmd}
-                value={lessonForm.date}
-                onChange={(e) => handleLessonDateChange(e.target.value)}
-                className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-base text-slate-900 focus:border-[#08964c] focus:outline-none sm:text-sm"
-              />
-            </div>
-
-            <div>
-              <label className="mb-1.5 block text-xs font-medium text-slate-700">
-                {tLessons('duration')}
-              </label>
-              <select
-                value={lessonForm.duration}
-                onChange={(e) =>
-                  setLessonForm({ ...lessonForm, duration: e.target.value })
-                }
-                className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-base text-slate-900 sm:text-sm"
-              >
-                <option value="1">1 {tLessons('hour')}</option>
-                <option value="2">2 {tLessons('hours')}</option>
-                <option value="3">3 {tLessons('hours')}</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="mb-1.5 block text-xs font-medium text-slate-700">
-                {tFlow('lessonPeople')}
-              </label>
-              <select
-                value={lessonForm.numberOfPeople}
-                onChange={(e) =>
-                  setLessonForm({ ...lessonForm, numberOfPeople: e.target.value })
-                }
-                className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-base text-slate-900 sm:text-sm"
-              >
-                <option value="1">1 {tLessons('person')}</option>
-                <option value="2">2 {tLessons('people')}</option>
-                <option value="3">3 {tLessons('people')}</option>
-                <option value="4">4 {tLessons('people')}</option>
-              </select>
-            </div>
-
-            <div className="flex items-end">
-              <div className="min-h-[44px] w-full rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-2.5 text-sm font-semibold text-[#08964c] tabular-nums">
-                {tLessons('totalPrice')}: {formatMoney(lessonTotalGel)}
-              </div>
-            </div>
-          </div>
-
-          <div>
-            <label className="mb-2 block text-xs font-medium text-slate-700">
-              {tLessons('startTime')} *
-            </label>
-            <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
-              {TIME_SLOTS.map((slot) => {
-                const info = lessonSlots[slot]
-                const disabled = info ? !info.available : false
-                const selected = lessonForm.startTime === slot
-                return (
-                  <button
-                    key={slot}
-                    type="button"
-                    disabled={disabled}
-                    onClick={() => setLessonForm({ ...lessonForm, startTime: slot })}
-                    className={`min-h-[44px] cursor-pointer touch-manipulation rounded-xl border px-3 py-2 text-center text-sm font-semibold tabular-nums transition-colors disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400 ${
-                      selected
-                        ? 'border-[#08964c] bg-[#08964c] text-white'
-                        : 'border-slate-200 bg-white text-slate-800 hover:border-[#08964c]/60'
-                    }`}
-                  >
-                    <div>{slot}</div>
-                    {disabled && (
-                      <div className="text-[10px] font-normal text-red-500">
-                        {tFlow('slotFull')}
-                      </div>
-                    )}
-                  </button>
-                )
-              })}
-            </div>
-            {errors.lesson && (
-              <p className="mt-1.5 text-xs font-medium text-red-600">
-                {errors.lesson}
-              </p>
-            )}
-          </div>
-        </div>
-      )}
+      {includeLesson && lessonFormBodyNode}
     </section>
   )
 
@@ -2124,12 +2229,12 @@ export default function BookingClient({
                     <ul className="mt-1.5 space-y-1.5 text-slate-900">
                       {confirmed.items.map(({ product, quantity, details }) => {
                         const specsText = formatItemSpecsSummary(details)
+                        const display = getProductDisplay(product)
                         return (
                           <li key={product.id} className="flex justify-between gap-3">
                             <div>
                               <span>
-                                {quantity}× {tEquipment(product.type) || product.type.replace(/_/g, ' ')}
-                                {product.description ? ` (${product.description})` : ''}
+                                {quantity}× {display.title}
                                 {!specsText && product.size ? ` — ${product.size}` : ''}
                               </span>
                               {specsText && (
@@ -2235,14 +2340,16 @@ export default function BookingClient({
               <>
                 {rentalDatesSectionNode}
                 {equipmentSectionNode}
-                {lessonSectionNode}
+                {activeTab !== 'lessons' && lessonSectionNode}
               </>
             )}
 
             {/* Contact Details (one form per guest; locked to 1 guest for Special) */}
             <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs sm:p-6">
               <h2 className="text-lg font-bold text-slate-900">
-                {lessonFirst ? tFlow('stepContactShort') : tFlow('stepContact')}
+                {lessonFirst || isStandaloneLessonTabView
+                  ? tFlow('stepContactShort')
+                  : tFlow('stepContact')}
               </h2>
               <p className="mt-1 text-xs text-slate-500">{tFlow('oneContactNote')}</p>
 
@@ -2469,11 +2576,12 @@ export default function BookingClient({
                     const specsText = formatItemSpecsSummary(itemSpecs[product.id])
                     const isClothingItem =
                       product.type === 'ADULT_CLOTH' || product.type === 'CHILD_CLOTH'
+                    const display = getProductDisplay(product)
                     return (
                       <div key={product.id} className="flex items-start justify-between gap-3">
                         <div className="text-slate-700">
                           <span className="font-semibold text-slate-900">{quantity}×</span>{' '}
-                          {tEquipment(product.type) || product.type.replace(/_/g, ' ')}
+                          {display.title}
                           {!isClothingItem && !specsText && product.size ? ` (${product.size})` : ''}
                           {specsText && (
                             <div className="text-xs text-slate-500">{specsText}</div>

@@ -863,6 +863,18 @@
     "specialOtherBlocked": "Blocked while another item is selected",
     "chooseDayLabel": "Choose Day",
     "singleGuestLocked": "1 guest (fixed for Special)",
+    "productLabels": {
+      "gloves": "Gloves",
+      "pants": "Pants",
+      "jacket": "Jacket",
+      "goggles": "Goggles",
+      "helmet": "Helmet",
+      "poles": "Poles",
+      "skiBootsPoles": "Ski, Boots, Poles",
+      "boardBoots": "Board, Boots",
+      "snowboardWithoutBoots": "Snowboard (without boots)",
+      "snowboardBindingsBoots": "Snowboard, Bindings, Boots"
+    },
     "lessonDate": "Lesson Date",
     "lessonPeople": "Lesson Participants (1–4)",
     "oneContactNote": "Please enter contact details for each rider / guest.",

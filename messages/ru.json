@@ -863,6 +863,18 @@
     "specialOtherBlocked": "Недоступно пока выбрана другая позиция",
     "chooseDayLabel": "Выберите день",
     "singleGuestLocked": "1 гость (фиксировано)",
+    "productLabels": {
+      "gloves": "Перчатки",
+      "pants": "Брюки",
+      "jacket": "Куртка",
+      "goggles": "Очки",
+      "helmet": "Шлем",
+      "poles": "Палки",
+      "skiBootsPoles": "Лыжи, ботинки, палки",
+      "boardBoots": "Доска, ботинки",
+      "snowboardWithoutBoots": "Сноуборд (без ботинок)",
+      "snowboardBindingsBoots": "Сноуборд, крепления, ботинки"
+    },
     "lessonDate": "Дата урока",
     "lessonPeople": "Участников урока (1–4)",
     "oneContactNote": "Пожалуйста, укажите контактные данные для каждого гостя.",

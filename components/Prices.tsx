@@ -277,11 +277,6 @@ const CATEGORY_GROUPS: CategoryGroupDef[] = [
         defaultIncludes: 'accessory',
       },
       {
-        itemKey: 'polesStandard',
-        defaultPrice: '10 ₾',
-        defaultIncludes: 'accessory',
-      },
-      {
         itemKey: 'sledge',
         defaultPrice: '30 ₾',
         defaultIncludes: 'forSnow',

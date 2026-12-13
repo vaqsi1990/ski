@@ -342,13 +342,22 @@ video.hero-video::-webkit-media-controls-start-playback-button {
 
 /* Native date input consistency across iOS Safari & Android Chrome */
 input[type="date"] {
+  color-scheme: light;
   min-width: 0;
   max-width: 100%;
-  -webkit-appearance: none;
-  appearance: none;
-  display: block;
 }
 
-input[type="date"]::-webkit-date-and-time-value {
-  text-align: left;
+input[type="date"]::-webkit-calendar-picker-indicator {
+  cursor: pointer;
+}
+
+.mobile-date-native::-webkit-calendar-picker-indicator {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  opacity: 0;
+  cursor: pointer;
 }
