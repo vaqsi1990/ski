@@ -10,6 +10,7 @@ interface StatusLookupResult {
   bookingNumber: string
   status: string
   customerName: string
+  guests?: string[]
   startDate: string
   endDate: string
   startTime?: string | null
@@ -178,6 +179,15 @@ export default function BookingStatusPage() {
                 <span className="text-slate-500">{tStatus('customer')}</span>
                 <span className="font-semibold text-slate-900">{result.customerName}</span>
               </div>
+
+              {result.guests && result.guests.length > 1 && (
+                <div className="flex items-start justify-between gap-4">
+                  <span className="text-slate-500">{tFlow('guestsListTitle')}</span>
+                  <span className="text-right font-medium text-slate-900">
+                    {result.guests.join(', ')}
+                  </span>
+                </div>
+              )}
 
               <div className="flex justify-between">
                 <span className="text-slate-500">{tFlow('rentalDuration')}</span>

@@ -16,9 +16,9 @@ export default function Faq() {
       <div className="mx-auto max-w-4xl px-4 sm:px-6">
         <div className="mb-8 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <h2 className="text-2xl font-bold text-neutral-900 sm:text-3xl">
+            <h1 className="text-2xl font-bold text-neutral-900 sm:text-3xl">
               {t('title')}
-            </h2>
+            </h1>
             <div className="mt-2 h-1 w-12 bg-[#08964c]" />
             <p className="mt-3 max-w-2xl text-sm text-neutral-600 sm:text-base">
               {t('subtitle')}

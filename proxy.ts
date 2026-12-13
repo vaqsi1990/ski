@@ -5,7 +5,7 @@ import { ADMIN_SESSION_COOKIE, isValidAdminSession } from "@/lib/admin-session";
 
 const intlMiddleware = createMiddleware(routing);
 
-export async function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
   if (pathname.startsWith('/api/admin')) {

@@ -115,15 +115,20 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
     let emailSent: boolean | null = null
     let emailError: string | null = null
+    const transitionedToConfirmed =
+      existing.status !== LessonStatus.CONFIRMED && lesson.status === LessonStatus.CONFIRMED
+    const transitionedToCancelled =
+      existing.status !== LessonStatus.CANCELLED && lesson.status === LessonStatus.CANCELLED
     const shouldSendEmail =
-      body.resendEmail === true ||
-      (existing.status !== LessonStatus.CONFIRMED && lesson.status === LessonStatus.CONFIRMED)
+      body.resendEmail === true || transitionedToConfirmed || transitionedToCancelled
 
     if (shouldSendEmail) {
       const emailStatus =
-        body.resendEmail === true && lesson.status === LessonStatus.PENDING
-          ? LessonStatus.PENDING
-          : LessonStatus.CONFIRMED
+        lesson.status === LessonStatus.CANCELLED
+          ? LessonStatus.CANCELLED
+          : lesson.status === LessonStatus.PENDING
+            ? LessonStatus.PENDING
+            : LessonStatus.CONFIRMED
       const emailResult = await sendLessonBookingEmail({
         locale: lesson.locale,
         bookingId: lesson.bookingNumber || lesson.id,

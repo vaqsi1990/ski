@@ -406,6 +406,19 @@ export async function POST(request: Request) {
     const parsedDuration =
       duration !== undefined && duration !== null && duration !== '' ? parseInt(String(duration), 10) || null : null
 
+    const sanitizedParticipants = Array.isArray(body.participants)
+      ? body.participants
+          .filter((entry: unknown): entry is Record<string, unknown> => Boolean(entry) && typeof entry === 'object')
+          .map((person: Record<string, unknown>) => ({
+            firstName: typeof person.firstName === 'string' ? person.firstName.trim() : '',
+            lastName: typeof person.lastName === 'string' ? person.lastName.trim() : '',
+            email: typeof person.email === 'string' ? person.email.trim() : '',
+            phoneNumber: typeof person.phoneNumber === 'string' ? person.phoneNumber.trim() : '',
+            personalId: typeof person.personalId === 'string' ? person.personalId.trim() : '',
+          }))
+          .filter((p: { firstName: string; lastName: string; email: string }) => p.firstName || p.lastName || p.email)
+      : []
+
     const booking = await prisma.booking.create({
       data: {
         firstName,
@@ -413,6 +426,9 @@ export async function POST(request: Request) {
         phoneNumber,
         email,
         personalId,
+        ...(sanitizedParticipants.length > 0
+          ? { participants: sanitizedParticipants as Prisma.InputJsonValue }
+          : {}),
         numberOfPeople: numberOfPeople ? String(numberOfPeople) : null,
         startDate: parsedStartDate,
         endDate: parsedEndDate,

@@ -37,16 +37,18 @@ export async function POST(request: Request) {
       }
 
       const targetStatus = status as LessonStatus
-      const lessonsToNotify =
-        targetStatus === LessonStatus.CONFIRMED
-          ? await prisma.lesson.findMany({
-              where: {
-                id: { in: ids },
-                status: { not: LessonStatus.CONFIRMED },
-              },
-              include: { teacher: true },
-            })
-          : []
+      const shouldNotify =
+        targetStatus === LessonStatus.CONFIRMED ||
+        targetStatus === LessonStatus.CANCELLED
+      const lessonsToNotify = shouldNotify
+        ? await prisma.lesson.findMany({
+            where: {
+              id: { in: ids },
+              status: { not: targetStatus },
+            },
+            include: { teacher: true },
+          })
+        : []
 
       const lessonsForReview =
         targetStatus === LessonStatus.COMPLETED
@@ -72,7 +74,7 @@ export async function POST(request: Request) {
             sendLessonBookingEmail({
               locale: lesson.locale,
               bookingId: lesson.bookingNumber || lesson.id,
-              status: LessonStatus.CONFIRMED,
+              status: targetStatus,
               recipients: lessonRecipientsFromJson(lesson.participants, {
                 firstName: lesson.firstName,
                 lastName: lesson.lastName,

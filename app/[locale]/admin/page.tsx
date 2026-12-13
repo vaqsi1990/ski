@@ -240,6 +240,14 @@ type BookingFormData = {
   status: BookingStatus
 }
 
+type EditableGuest = {
+  firstName: string
+  lastName: string
+  email: string
+  phoneNumber: string
+  personalId: string
+}
+
 type EquipmentFormData = {
   type: ProductType
   price: string
@@ -391,6 +399,7 @@ const AdminPage = () => {
   const [viewingBooking, setViewingBooking] = useState<Booking | null>(null)
   const [submittingBooking, setSubmittingBooking] = useState(false)
   const [resendingEmail, setResendingEmail] = useState(false)
+  const [additionalGuests, setAdditionalGuests] = useState<EditableGuest[]>([])
 
   // Equipment state
   const [equipment, setEquipment] = useState<Product[]>([])
@@ -570,6 +579,7 @@ const AdminPage = () => {
     setBookingFormData(INITIAL_BOOKING_FORM)
     setBookingFormErrors({})
     setEditingBooking(null)
+    setAdditionalGuests([])
   }, [])
 
   const resetEquipmentForm = useCallback(() => {
@@ -1192,7 +1202,7 @@ const AdminPage = () => {
       setSelectedBookingTypes({})
       if (action === 'delete') {
         showSuccess(t('bulk.deletedSuccess', { count: json.deletedCount ?? items.length }))
-      } else if (status === 'CONFIRMED' && json.emailError) {
+      } else if ((status === 'CONFIRMED' || status === 'CANCELLED') && json.emailError) {
         showError(t('bookings.emailSendFailed', { reason: json.emailError }))
       } else {
         const baseMsg = t('bulk.updatedSuccess', { count: json.updatedCount ?? 0 })
@@ -1281,7 +1291,7 @@ const AdminPage = () => {
       setSelectedLessonIds(new Set())
       if (action === 'delete') {
         showSuccess(t('bulk.deletedSuccess', { count: json.deletedCount ?? ids.length }))
-      } else if (status === 'CONFIRMED' && json.emailError) {
+      } else if ((status === 'CONFIRMED' || status === 'CANCELLED') && json.emailError) {
         showError(t('bookings.emailSendFailed', { reason: json.emailError }))
       } else {
         showSuccess(t('bulk.updatedSuccess', { count: json.updatedCount ?? ids.length }))
@@ -1344,6 +1354,19 @@ const AdminPage = () => {
         ? booking.status
         : BookingStatus.PENDING) as BookingStatus,
     })
+    if (Array.isArray(booking.participants) && booking.participants.length > 1) {
+      setAdditionalGuests(
+        booking.participants.slice(1).map((g) => ({
+          firstName: g.firstName || '',
+          lastName: g.lastName || '',
+          email: g.email || '',
+          phoneNumber: g.phoneNumber || '',
+          personalId: g.personalId || '',
+        })),
+      )
+    } else {
+      setAdditionalGuests([])
+    }
     setShowBookingForm(true)
   }
 
@@ -1360,6 +1383,25 @@ const AdminPage = () => {
       }
       setSubmittingBooking(true)
 
+      const fullParticipants: EditableGuest[] = [
+        {
+          firstName: validated.firstName.trim(),
+          lastName: validated.lastName.trim(),
+          email: validated.email.trim(),
+          phoneNumber: validated.phoneNumber.trim(),
+          personalId: validated.personalId.trim(),
+        },
+        ...additionalGuests
+          .map((g) => ({
+            firstName: g.firstName.trim(),
+            lastName: g.lastName.trim(),
+            email: g.email.trim(),
+            phoneNumber: g.phoneNumber.trim(),
+            personalId: g.personalId.trim(),
+          }))
+          .filter((g) => g.firstName || g.lastName || g.email || g.phoneNumber || g.personalId),
+      ]
+
       if (editingBooking) {
         const existingFirstProductId = editingBooking.productIds?.[0] || editingBooking.productId || ''
         const payload: Record<string, unknown> = {
@@ -1368,6 +1410,7 @@ const AdminPage = () => {
           email: validated.email,
           phoneNumber: validated.phoneNumber,
           personalId: validated.personalId,
+          participants: fullParticipants,
           startDate: validated.startDate,
           endDate: validated.endDate,
           totalPrice: parseFloat(validated.totalPrice),
@@ -1389,11 +1432,15 @@ const AdminPage = () => {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
         })
+        const json = await response.json().catch(() => ({}))
         if (!response.ok) {
-          const error = await response.json().catch(() => ({}))
-          throw new Error(error.message || 'Failed to update booking')
+          throw new Error(json.message || 'Failed to update booking')
         }
-        showSuccess(t('bookings.updateSuccess'))
+        if (json.emailSent === false && json.emailError) {
+          showError(t('bookings.emailSendFailed', { reason: json.emailError }))
+        } else {
+          showSuccess(t('bookings.updateSuccess'))
+        }
       } else {
         const response = await fetch('/api/admin/bookings', {
           method: 'POST',
@@ -1404,6 +1451,7 @@ const AdminPage = () => {
             email: validated.email,
             phoneNumber: validated.phoneNumber,
             personalId: validated.personalId,
+            ...(fullParticipants.length > 1 ? { participants: fullParticipants } : {}),
             productIds: [validated.productId],
             startDate: validated.startDate,
             endDate: validated.endDate,
@@ -2715,6 +2763,116 @@ const AdminPage = () => {
                     </div>
                   </div>
 
+                  {/* Additional Guests Editor */}
+                  <div className="pt-3 border-t border-gray-200 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-semibold text-black">
+                        {t('bookings.additionalGuests')} ({additionalGuests.length})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = [
+                            ...additionalGuests,
+                            { firstName: '', lastName: '', email: '', phoneNumber: '', personalId: '' },
+                          ]
+                          setAdditionalGuests(next)
+                          setBookingFormData((prev) => ({
+                            ...prev,
+                            numberOfPeople: String(1 + next.length),
+                          }))
+                        }}
+                        className="px-3 py-1 rounded-lg border border-[#08964c] text-[#08964c] hover:bg-emerald-50 text-xs font-semibold"
+                      >
+                        + {t('bookings.addGuest')}
+                      </button>
+                    </div>
+
+                    {additionalGuests.map((guest, idx) => (
+                      <div
+                        key={idx}
+                        className="rounded-lg border border-gray-200 bg-gray-50 p-3 space-y-2"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-gray-700">
+                            {t('bookings.guestLabel', { number: idx + 2 })}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const next = additionalGuests.filter((_, i) => i !== idx)
+                              setAdditionalGuests(next)
+                              setBookingFormData((prev) => ({
+                                ...prev,
+                                numberOfPeople: String(Math.max(1, 1 + next.length)),
+                              }))
+                            }}
+                            className="text-xs font-medium text-red-600 hover:text-red-700"
+                          >
+                            {t('bookings.removeGuest')}
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <input
+                            type="text"
+                            placeholder={t('bookings.form.firstName')}
+                            value={guest.firstName}
+                            onChange={(e) =>
+                              setAdditionalGuests((prev) =>
+                                prev.map((g, i) => (i === idx ? { ...g, firstName: e.target.value } : g)),
+                              )
+                            }
+                            className="w-full border border-gray-300 rounded-lg px-3 py-1.5 text-xs text-black bg-white"
+                          />
+                          <input
+                            type="text"
+                            placeholder={t('bookings.form.lastName')}
+                            value={guest.lastName}
+                            onChange={(e) =>
+                              setAdditionalGuests((prev) =>
+                                prev.map((g, i) => (i === idx ? { ...g, lastName: e.target.value } : g)),
+                              )
+                            }
+                            className="w-full border border-gray-300 rounded-lg px-3 py-1.5 text-xs text-black bg-white"
+                          />
+                          <input
+                            type="email"
+                            placeholder={t('bookings.form.email')}
+                            value={guest.email}
+                            onChange={(e) =>
+                              setAdditionalGuests((prev) =>
+                                prev.map((g, i) => (i === idx ? { ...g, email: e.target.value } : g)),
+                              )
+                            }
+                            className="w-full border border-gray-300 rounded-lg px-3 py-1.5 text-xs text-black bg-white"
+                          />
+                          <input
+                            type="text"
+                            placeholder={t('bookings.form.phone')}
+                            value={guest.phoneNumber}
+                            onChange={(e) =>
+                              setAdditionalGuests((prev) =>
+                                prev.map((g, i) => (i === idx ? { ...g, phoneNumber: e.target.value } : g)),
+                              )
+                            }
+                            className="w-full border border-gray-300 rounded-lg px-3 py-1.5 text-xs text-black bg-white"
+                          />
+                          <input
+                            type="text"
+                            placeholder={t('bookings.form.personalId')}
+                            value={guest.personalId}
+                            onChange={(e) =>
+                              setAdditionalGuests((prev) =>
+                                prev.map((g, i) => (i === idx ? { ...g, personalId: e.target.value } : g)),
+                              )
+                            }
+                            className="sm:col-span-2 w-full border border-gray-300 rounded-lg px-3 py-1.5 text-xs text-black bg-white"
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
                   <div className="flex flex-col sm:flex-row gap-3 pt-4">
                     <button
                       type="submit"
@@ -3715,28 +3873,27 @@ const AdminPage = () => {
               ))}
           </div>
 
-          <div className="hidden md:block overflow-x-auto">
-            <div className="inline-block min-w-full align-middle">
-              <table className="min-w-full divide-y divide-gray-200">
-                <thead className="bg-gray-50">
-                  <tr>
-                    <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase tracking-wider w-32">
-                      {t('equipment.table.title')}
-                    </th>
-                    <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase tracking-wider hidden lg:table-cell w-80">
-                      {t('equipment.table.description')}
-                    </th>
-                    <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase tracking-wider w-28">
-                      {t('equipment.table.price')}
-                    </th>
-                    <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase tracking-wider hidden lg:table-cell w-24">
-                      {t('equipment.table.bookings')}
-                    </th>
-                    <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase tracking-wider w-40">
-                      {t('equipment.table.actions')}
-                    </th>
-                  </tr>
-                </thead>
+          <div className="hidden md:block">
+            <table className="w-full divide-y divide-gray-200">
+              <thead className="bg-gray-50">
+                <tr>
+                  <th className="px-2.5 py-2.5 text-left text-xs font-semibold text-black uppercase tracking-wider">
+                    {t('equipment.table.title')}
+                  </th>
+                  <th className="px-2.5 py-2.5 text-left text-xs font-semibold text-black uppercase tracking-wider">
+                    {t('equipment.table.description')}
+                  </th>
+                  <th className="px-2.5 py-2.5 text-left text-xs font-semibold text-black uppercase tracking-wider whitespace-nowrap">
+                    {t('equipment.table.price')}
+                  </th>
+                  <th className="px-2.5 py-2.5 text-left text-xs font-semibold text-black uppercase tracking-wider whitespace-nowrap">
+                    {t('equipment.table.bookings')}
+                  </th>
+                  <th className="px-2.5 py-2.5 text-left text-xs font-semibold text-black uppercase tracking-wider whitespace-nowrap">
+                    {t('equipment.table.actions')}
+                  </th>
+                </tr>
+              </thead>
               <tbody>
                 {equipmentLoading && (
                   <tr className="border-b border-gray-100">
@@ -3754,54 +3911,56 @@ const AdminPage = () => {
                 )}
                 {!equipmentLoading &&
                   equipment.map((item) => (
-                    <tr key={item.id} className="bg-white border-b border-gray-100 hover:bg-gray-50">
-                      <td className="px-3 py-3 text-xs md:text-sm text-black w-32">
-                        <div className="font-medium">
-                        {t(`equipment.types.${item.type}`)}
-                        {item.type === ProductType.ADULT_CLOTH && item.size && (
-                          <span className="ml-2 text-gray-500">({item.size})</span>
-                        )}
-                        {item.type !== ProductType.CHILD_CLOTH && 
-                         item.type !== ProductType.CHILD_SKI_SET && 
-                         item.type !== ProductType.CHILD_SNOWBOARD_SET &&
-                         item.type !== ProductType.ACCESSORY &&
-                         item.type !== ProductType.QUAD_BIKE &&
-                         item.type !== ProductType.BAG &&
-                         item.type !== ProductType.BURAN &&
-                         item.type !== ProductType.WRANGLER_JEEP && 
-                         (item.standard || item.professional) && (
-                          <span className="ml-2 text-xs text-gray-500">
-                            {item.standard && item.professional ? '(Standard, Professional)' : item.standard ? '(Standard)' : '(Professional)'}
-                          </span>
-                        )}
+                    <tr key={item.id} className="bg-white border-b border-gray-100 hover:bg-gray-50 align-top">
+                      <td className="px-2.5 py-2.5 text-xs text-black max-w-[200px]">
+                        <div className="font-medium break-words">
+                          {t(`equipment.types.${item.type}`)}
+                          {item.type === ProductType.ADULT_CLOTH && item.size && (
+                            <span className="ml-1.5 text-gray-500">({item.size})</span>
+                          )}
+                          {item.type !== ProductType.CHILD_CLOTH &&
+                            item.type !== ProductType.CHILD_SKI_SET &&
+                            item.type !== ProductType.CHILD_SNOWBOARD_SET &&
+                            item.type !== ProductType.ACCESSORY &&
+                            item.type !== ProductType.QUAD_BIKE &&
+                            item.type !== ProductType.BAG &&
+                            item.type !== ProductType.BURAN &&
+                            item.type !== ProductType.WRANGLER_JEEP &&
+                            (item.standard || item.professional) && (
+                              <span className="ml-1.5 text-[11px] text-gray-500">
+                                {item.standard && item.professional
+                                  ? '(Standard, Professional)'
+                                  : item.standard
+                                    ? '(Standard)'
+                                    : '(Professional)'}
+                              </span>
+                            )}
                         </div>
-                        {item.description && (
-                          <div className="text-gray-500 lg:hidden mt-1 text-xs">{t('equipment.table.description')}: {item.description}</div>
-                        )}
-                        <div className="text-gray-500 lg:hidden mt-1 text-xs">{t('equipment.table.bookings')}: {item.bookingsCount}</div>
                       </td>
-                      <td className="px-3 py-3 text-xs md:text-sm text-black hidden lg:table-cell w-80">
+                      <td className="px-2.5 py-2.5 text-xs text-black break-words max-w-[260px]">
                         {item.description ? (
-                          <div className="truncate" title={item.description}>
-                            {item.description}
-                          </div>
+                          <span>{item.description}</span>
                         ) : (
                           <span className="text-gray-400">—</span>
                         )}
                       </td>
-                      <td className="px-3 py-3 text-xs md:text-sm text-black whitespace-nowrap w-28">{formatCurrency(item.price)}</td>
-                      <td className="px-3 py-3 text-xs md:text-sm text-black hidden lg:table-cell w-24">{item.bookingsCount}</td>
-                      <td className="px-3 py-3">
-                        <div className="flex flex-col sm:flex-row gap-2">
+                      <td className="px-2.5 py-2.5 text-xs font-medium text-black whitespace-nowrap">
+                        {formatCurrency(item.price)}
+                      </td>
+                      <td className="px-2.5 py-2.5 text-xs text-black whitespace-nowrap">
+                        {item.bookingsCount}
+                      </td>
+                      <td className="px-2.5 py-2.5">
+                        <div className="flex flex-wrap items-center gap-2">
                           <button
                             onClick={() => handleEditEquipment(item)}
-                            className="w-full sm:w-auto flex text-xs md:text-sm items-center justify-center px-3 md:px-4 py-2 md:py-3 rounded-lg transition-colors bg-[#08964c] text-white hover:bg-[#067a3e]"
+                            className="px-3 py-1.5 rounded-lg text-xs font-medium bg-[#08964c] text-white hover:bg-[#067a3e] transition-colors whitespace-nowrap"
                           >
                             {t('equipment.edit')}
                           </button>
                           <button
                             onClick={() => handleDeleteEquipment(item.id)}
-                            className="w-full sm:w-auto text-red-600 hover:text-red-700 text-xs md:text-sm px-3 py-2 text-center"
+                            className="text-red-600 hover:text-red-700 text-xs font-medium px-2 py-1.5 whitespace-nowrap"
                           >
                             {t('equipment.delete')}
                           </button>
@@ -3812,7 +3971,6 @@ const AdminPage = () => {
               </tbody>
             </table>
           </div>
-        </div>
         </div>
       </>
     )
@@ -4241,210 +4399,200 @@ const AdminPage = () => {
               })}
           </div>
 
-          <div className="hidden md:block overflow-x-auto">
-            <div className="inline-block min-w-full align-middle">
-              <table className="min-w-full divide-y divide-gray-200">
-                <thead className="bg-gray-50">
-                  <tr>
-                    <th className="px-2 py-3 text-left w-10">
-                      <input
-                        type="checkbox"
-                        checked={sortedLessons.length > 0 && sortedLessons.every((l) => selectedLessonIds.has(l.id))}
-                        onChange={(e) => {
-                          const next = new Set(selectedLessonIds)
-                          if (e.target.checked) {
-                            sortedLessons.forEach((l) => next.add(l.id))
-                          } else {
-                            sortedLessons.forEach((l) => next.delete(l.id))
-                          }
-                          setSelectedLessonIds(next)
-                        }}
-                        className="rounded border-gray-300 accent-[#08964c] text-[#08964c] focus:ring-[#08964c]"
-                        title={t('selectAll')}
-                      />
-                    </th>
-                    <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase tracking-wider whitespace-nowrap">
-                      {t('lessons.table.bookingNumber')}
-                    </th>
-                    <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase tracking-wider">
-                      {t('lessons.table.customer')}
-                    </th>
-                    <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase tracking-wider hidden lg:table-cell">
-                      {t('lessons.table.type')}
-                    </th>
-                    <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase tracking-wider">
-                      {t('lessons.table.instructor')}
-                    </th>
-                    <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase tracking-wider">
-                      {t('lessons.table.date')}
-                    </th>
-                    <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase tracking-wider hidden lg:table-cell">
-                      {t('lessons.table.time')}
-                    </th>
-                    <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase tracking-wider hidden xl:table-cell">
-                      {t('lessons.table.details')}
-                    </th>
-                    <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase tracking-wider hidden lg:table-cell">
-                      {t('lessons.table.price')}
-                    </th>
-                    <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase tracking-wider">
-                      {t('lessons.table.status')}
-                    </th>
-                    <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase tracking-wider">
-                      {t('lessons.table.actions')}
-                    </th>
+          <div className="hidden md:block">
+            <table className="w-full divide-y divide-gray-200">
+              <thead className="bg-gray-50">
+                <tr>
+                  <th className="px-2 py-2.5 text-left w-8">
+                    <input
+                      type="checkbox"
+                      checked={sortedLessons.length > 0 && sortedLessons.every((l) => selectedLessonIds.has(l.id))}
+                      onChange={(e) => {
+                        const next = new Set(selectedLessonIds)
+                        if (e.target.checked) {
+                          sortedLessons.forEach((l) => next.add(l.id))
+                        } else {
+                          sortedLessons.forEach((l) => next.delete(l.id))
+                        }
+                        setSelectedLessonIds(next)
+                      }}
+                      className="rounded border-gray-300 accent-[#08964c] text-[#08964c] focus:ring-[#08964c]"
+                      title={t('selectAll')}
+                    />
+                  </th>
+                  <th className="px-2 py-2.5 text-left text-xs font-semibold text-black uppercase tracking-wider whitespace-nowrap">
+                    {t('lessons.table.bookingNumber')}
+                  </th>
+                  <th className="px-2 py-2.5 text-left text-xs font-semibold text-black uppercase tracking-wider">
+                    {t('lessons.table.customer')}
+                  </th>
+                  <th className="px-2 py-2.5 text-left text-xs font-semibold text-black uppercase tracking-wider">
+                    {t('lessons.table.details')}
+                  </th>
+                  <th className="px-2 py-2.5 text-left text-xs font-semibold text-black uppercase tracking-wider">
+                    {t('lessons.table.instructor')}
+                  </th>
+                  <th className="px-2 py-2.5 text-left text-xs font-semibold text-black uppercase tracking-wider whitespace-nowrap">
+                    {t('lessons.table.date')}
+                  </th>
+                  <th className="px-2 py-2.5 text-left text-xs font-semibold text-black uppercase tracking-wider whitespace-nowrap">
+                    {t('lessons.table.price')}
+                  </th>
+                  <th className="px-2 py-2.5 text-left text-xs font-semibold text-black uppercase tracking-wider">
+                    {t('lessons.table.status')}
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {lessonsLoading && (
+                  <tr className="border-b border-gray-100">
+                    <td className="py-3 px-4 text-[16px] text-black" colSpan={8}>
+                      {t('lessons.loading')}
+                    </td>
                   </tr>
-                </thead>
-                <tbody>
-                  {lessonsLoading && (
-                    <tr className="border-b border-gray-100">
-                      <td className="py-3 px-4 text-[16px] text-black" colSpan={11}>
-                        {t('lessons.loading')}
-                      </td>
-                    </tr>
-                  )}
-                  {!lessonsLoading && sortedLessons.length === 0 && (
-                    <tr className="border-b border-gray-100">
-                      <td className="py-3 px-4 text-[16px] text-black" colSpan={11}>
-                        {t('lessons.empty')}
-                      </td>
-                    </tr>
-                  )}
-                  {!lessonsLoading &&
-                    sortedLessons.map((lesson) => {
-                      const isSelected = selectedLessonIds.has(lesson.id)
-                      const hasClashes = Boolean(lesson.clashes && lesson.clashes.length > 0)
-                      const isUnassigned = !lesson.teacherId && lesson.status !== 'CANCELLED'
-                      return (
-                        <tr
-                          key={lesson.id}
-                          className={`border-b border-gray-100 hover:bg-gray-50 ${
-                            hasClashes
-                              ? 'bg-red-50/40'
-                              : isSelected
-                                ? 'bg-emerald-50'
+                )}
+                {!lessonsLoading && sortedLessons.length === 0 && (
+                  <tr className="border-b border-gray-100">
+                    <td className="py-3 px-4 text-[16px] text-black" colSpan={8}>
+                      {t('lessons.empty')}
+                    </td>
+                  </tr>
+                )}
+                {!lessonsLoading &&
+                  sortedLessons.map((lesson) => {
+                    const isSelected = selectedLessonIds.has(lesson.id)
+                    const hasClashes = Boolean(lesson.clashes && lesson.clashes.length > 0)
+                    const isUnassigned = !lesson.teacherId && lesson.status !== 'CANCELLED'
+                    return (
+                      <tr
+                        key={lesson.id}
+                        className={`border-b border-gray-100 hover:bg-gray-50 align-top ${
+                          hasClashes
+                            ? 'bg-red-50/40'
+                            : isSelected
+                              ? 'bg-emerald-50'
+                              : isUnassigned
+                                ? 'bg-amber-50/40'
+                                : 'bg-white'
+                        }`}
+                      >
+                        <td className="px-2 py-2.5">
+                          <input
+                            type="checkbox"
+                            checked={isSelected}
+                            onChange={(e) => {
+                              const next = new Set(selectedLessonIds)
+                              if (e.target.checked) next.add(lesson.id)
+                              else next.delete(lesson.id)
+                              setSelectedLessonIds(next)
+                            }}
+                            className="rounded border-gray-300 accent-[#08964c] text-[#08964c] focus:ring-[#08964c]"
+                          />
+                        </td>
+                        <td className="px-2 py-2.5 text-xs whitespace-nowrap">
+                          {lesson.bookingNumber ? (
+                            <span className="font-mono text-xs font-semibold px-2 py-0.5 rounded bg-emerald-50 text-[#08964c] border border-emerald-200">
+                              {lesson.bookingNumber}
+                            </span>
+                          ) : (
+                            '—'
+                          )}
+                        </td>
+                        <td className="px-2 py-2.5 text-xs text-black max-w-[160px]">
+                          <div className="font-medium break-words">{lesson.customer}</div>
+                          {lesson.phoneNumber && (
+                            <div className="text-[11px] text-gray-600 mt-0.5">{lesson.phoneNumber}</div>
+                          )}
+                          {lesson.email && (
+                            <div className="text-[11px] text-gray-500 break-all">{lesson.email}</div>
+                          )}
+                        </td>
+                        <td className="px-2 py-2.5 text-xs text-black">
+                          <div className="font-medium">
+                            {lesson.lessonType === 'SKI' ? t('lessons.type.ski') : t('lessons.type.snowboard')}
+                          </div>
+                          <div className="text-[11px] text-gray-600 mt-0.5">
+                            {lesson.numberOfPeople}{' '}
+                            {lesson.numberOfPeople === 1 ? t('lessons.person') : t('lessons.people')} ·{' '}
+                            {lesson.duration} {lesson.duration === 1 ? t('lessons.hour') : t('lessons.hours')}
+                          </div>
+                          <div className="text-[11px] text-gray-500">
+                            {t(`lessons.level.${lesson.level.toLowerCase()}`)} ·{' '}
+                            {t(`lessons.language.${lesson.language.toLowerCase()}`)}
+                          </div>
+                        </td>
+                        <td className="px-2 py-2.5 text-xs text-black">
+                          <select
+                            value={lesson.teacherId ?? ''}
+                            onChange={(e) => handleLessonTeacherChange(lesson.id, e.target.value || null)}
+                            className={`w-full max-w-[160px] border rounded px-2 py-1 text-xs text-black ${
+                              hasClashes
+                                ? 'border-red-400 bg-white'
                                 : isUnassigned
-                                  ? 'bg-amber-50/40'
-                                  : 'bg-white'
-                          }`}
-                        >
-                          <td className="px-2 py-3">
-                            <input
-                              type="checkbox"
-                              checked={isSelected}
-                              onChange={(e) => {
-                                const next = new Set(selectedLessonIds)
-                                if (e.target.checked) next.add(lesson.id)
-                                else next.delete(lesson.id)
-                                setSelectedLessonIds(next)
-                              }}
-                              className="rounded border-gray-300 accent-[#08964c] text-[#08964c] focus:ring-[#08964c]"
-                            />
-                          </td>
-                          <td className="px-3 py-3 text-xs md:text-sm whitespace-nowrap">
-                            {lesson.bookingNumber ? (
-                              <span className="font-mono text-xs font-semibold px-2 py-0.5 rounded bg-emerald-50 text-[#08964c] border border-emerald-200">
-                                {lesson.bookingNumber}
-                              </span>
-                            ) : (
-                              '—'
-                            )}
-                          </td>
-                          <td className="px-3 py-3 text-xs md:text-sm text-black">
-                            <div className="font-medium">{lesson.customer}</div>
-                          </td>
-                          <td className="px-3 py-3 text-xs md:text-sm text-black hidden lg:table-cell">
-                            <div className="font-medium">
-                              {lesson.lessonType === 'SKI' ? t('lessons.type.ski') : t('lessons.type.snowboard')}
-                            </div>
-                            <div className="text-gray-500 text-xs mt-1">
-                              {t(`lessons.level.${lesson.level.toLowerCase()}`)}
-                            </div>
-                            <div className="text-gray-500 text-xs mt-1">
-                              {t(`lessons.language.${lesson.language.toLowerCase()}`)}
-                            </div>
-                          </td>
-                          <td className="px-3 py-3 text-xs md:text-sm text-black">
-                            <select
-                              value={lesson.teacherId ?? ''}
-                              onChange={(e) => handleLessonTeacherChange(lesson.id, e.target.value || null)}
-                              className={`w-full max-w-[200px] border rounded px-2 py-1 text-xs text-black ${
-                                hasClashes
-                                  ? 'border-red-400 bg-white'
-                                  : isUnassigned
-                                    ? 'border-amber-400 bg-amber-50/60'
-                                    : 'border-gray-300 bg-white'
-                              }`}
-                              title={t('lessons.assignInstructor')}
-                            >
-                              <option value="">— {t('lessons.noInstructor')}</option>
-                              {teachers.map((teacher) => {
-                                const busy = lesson.busyTeachers?.[teacher.id]
-                                const busySuffix =
-                                  busy && busy.length > 0
-                                    ? ` (⚠ ${t('lessons.clash.busyWith', { time: `${busy[0].startTime}–${busy[0].endTime}` })})`
-                                    : ''
-                                return (
-                                  <option key={teacher.id} value={teacher.id}>
-                                    {teacher.firstname} {teacher.lastname}{busySuffix}
-                                  </option>
-                                )
+                                  ? 'border-amber-400 bg-amber-50/60'
+                                  : 'border-gray-300 bg-white'
+                            }`}
+                            title={t('lessons.assignInstructor')}
+                          >
+                            <option value="">— {t('lessons.noInstructor')}</option>
+                            {teachers.map((teacher) => {
+                              const busy = lesson.busyTeachers?.[teacher.id]
+                              const busySuffix =
+                                busy && busy.length > 0
+                                  ? ` (⚠ ${t('lessons.clash.busyWith', { time: `${busy[0].startTime}–${busy[0].endTime}` })})`
+                                  : ''
+                              return (
+                                <option key={teacher.id} value={teacher.id}>
+                                  {teacher.firstname} {teacher.lastname}
+                                  {busySuffix}
+                                </option>
+                              )
+                            })}
+                          </select>
+                          {hasClashes && (
+                            <div className="mt-1 px-2 py-0.5 rounded bg-red-50 border border-red-200 text-[11px] font-medium text-red-700 max-w-[160px]">
+                              ⚠{' '}
+                              {t('lessons.clash.warningBanner', {
+                                items: lesson.clashes!
+                                  .map((c) => `${c.bookingNumber || c.customer} (${c.startTime}–${c.endTime})`)
+                                  .join(', '),
                               })}
-                            </select>
-                            {hasClashes && (
-                              <div className="mt-1 px-2 py-0.5 rounded bg-red-50 border border-red-200 text-[11px] font-medium text-red-700 max-w-[220px]">
-                                ⚠{' '}
-                                {t('lessons.clash.warningBanner', {
-                                  items: lesson.clashes!
-                                    .map((c) => `${c.bookingNumber || c.customer} (${c.startTime}–${c.endTime})`)
-                                    .join(', '),
-                                })}
-                              </div>
-                            )}
-                          </td>
-                          <td className="px-3 py-3 text-xs md:text-sm text-black whitespace-nowrap">
-                            {formatDate(lesson.date)}
-                          </td>
-                          <td className="px-3 py-3 text-xs md:text-sm text-black hidden lg:table-cell whitespace-nowrap">
-                            {lesson.startTime}
-                          </td>
-                          <td className="px-3 py-3 text-xs md:text-sm text-black hidden xl:table-cell">
-                            <div className="text-xs">
-                              <div>{lesson.numberOfPeople} {lesson.numberOfPeople === 1 ? t('lessons.person') : t('lessons.people')}</div>
-                              <div className="text-gray-500 mt-1">{lesson.duration} {lesson.duration === 1 ? t('lessons.hour') : t('lessons.hours')}</div>
-                              <div className="text-gray-500 mt-1">{t(`lessons.level.${lesson.level.toLowerCase()}`)}</div>
-                              <div className="text-gray-500 mt-1">{t(`lessons.language.${lesson.language.toLowerCase()}`)}</div>
                             </div>
-                          </td>
-                          <td className="px-3 py-3 text-xs md:text-sm text-black hidden lg:table-cell">
-                            {formatCurrency(lesson.totalPrice)}
-                          </td>
-                          <td className="px-3 py-3">
+                          )}
+                        </td>
+                        <td className="px-2 py-2.5 text-xs text-black whitespace-nowrap leading-snug">
+                          <div>{formatDate(lesson.date)}</div>
+                          <div className="text-[11px] text-gray-500">{lesson.startTime}</div>
+                        </td>
+                        <td className="px-2 py-2.5 text-xs font-medium text-black whitespace-nowrap">
+                          {formatCurrency(lesson.totalPrice)}
+                        </td>
+                        <td className="px-2 py-2.5">
+                          <div className="flex flex-col items-start gap-1.5">
                             <select
                               value={lesson.status}
                               onChange={(e) => handleLessonStatusChange(lesson.id, e.target.value)}
-                              className={`text-xs md:text-sm font-medium px-2 md:px-3 py-1 rounded-full border-0 w-full sm:w-auto ${statusBadgeClass(lesson.status)}`}
+                              className={`text-xs font-medium px-2 py-1 rounded-full border-0 max-w-[125px] ${statusBadgeClass(lesson.status)}`}
                             >
                               <option value="PENDING" className="bg-white text-black">{t('lessons.status.pending')}</option>
                               <option value="CONFIRMED" className="bg-white text-black">{t('lessons.status.confirmed')}</option>
                               <option value="CANCELLED" className="bg-white text-black">{t('lessons.status.cancelled')}</option>
                               <option value="COMPLETED" className="bg-white text-black">{t('lessons.status.completed')}</option>
                             </select>
-                          </td>
-                          <td className="px-3 py-3">
                             <button
+                              type="button"
                               onClick={() => handleDeleteLesson(lesson.id)}
-                              className="text-red-600 hover:text-red-700 text-xs md:text-sm whitespace-nowrap"
+                              className="text-red-600 hover:text-red-700 text-xs whitespace-nowrap"
                             >
                               {t('lessons.delete')}
                             </button>
-                          </td>
-                        </tr>
-                      )
-                    })}
-                </tbody>
-              </table>
-            </div>
+                          </div>
+                        </td>
+                      </tr>
+                    )
+                  })}
+              </tbody>
+            </table>
           </div>
           {!lessonsLoading && lessonsPagination.total > 0 && (
             <div className="mt-4 pt-4 border-t border-gray-200 flex flex-col sm:flex-row items-center justify-between gap-3">
@@ -4576,64 +4724,63 @@ const AdminPage = () => {
               ))}
           </div>
 
-          <div className="hidden md:block overflow-x-auto">
-            <div className="inline-block min-w-full align-middle">
-              <table className="min-w-full divide-y divide-gray-200">
-                <thead className="bg-gray-50">
-                  <tr>
-                    <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase tracking-wider">
-                      {t('customers.table.name')}
-                    </th>
-                    <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase tracking-wider hidden md:table-cell">
-                      {t('customers.table.email')}
-                    </th>
-                    <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase tracking-wider hidden lg:table-cell">
-                      {t('customers.table.phone')}
-                    </th>
-                    <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase tracking-wider hidden sm:table-cell">
-                      {t('customers.table.bookings')}
-                    </th>
-                    <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase tracking-wider hidden lg:table-cell">
-                      {t('customers.table.totalSpent')}
-                    </th>
-                    <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase tracking-wider hidden xl:table-cell">
-                      {t('customers.table.lastBooking')}
-                    </th>
-                  </tr>
-                </thead>
+          <div className="hidden md:block">
+            <table className="w-full divide-y divide-gray-200">
+              <thead className="bg-gray-50">
+                <tr>
+                  <th className="px-2.5 py-2.5 text-left text-xs font-semibold text-black uppercase tracking-wider">
+                    {t('customers.table.name')}
+                  </th>
+                  <th className="px-2.5 py-2.5 text-left text-xs font-semibold text-black uppercase tracking-wider">
+                    {t('customers.table.email')} / {t('customers.table.phone')}
+                  </th>
+                  <th className="px-2.5 py-2.5 text-left text-xs font-semibold text-black uppercase tracking-wider whitespace-nowrap">
+                    {t('customers.table.bookings')}
+                  </th>
+                  <th className="px-2.5 py-2.5 text-left text-xs font-semibold text-black uppercase tracking-wider whitespace-nowrap">
+                    {t('customers.table.totalSpent')}
+                  </th>
+                  <th className="px-2.5 py-2.5 text-left text-xs font-semibold text-black uppercase tracking-wider whitespace-nowrap">
+                    {t('customers.table.lastBooking')}
+                  </th>
+                </tr>
+              </thead>
               <tbody>
                 {customersLoading && (
                   <tr className="border-b border-gray-100">
-                    <td className="py-3 px-4 text-[16px] text-black" colSpan={6}>
+                    <td className="py-3 px-4 text-[16px] text-black" colSpan={5}>
                       {t('customers.loading')}
                     </td>
                   </tr>
                 )}
                 {!customersLoading && customers.length === 0 && (
                   <tr className="border-b border-gray-100">
-                    <td className="py-3 px-4 text-[16px] text-black" colSpan={6}>
+                    <td className="py-3 px-4 text-[16px] text-black" colSpan={5}>
                       {t('customers.empty')}
                     </td>
                   </tr>
                 )}
                 {!customersLoading &&
                   customers.map((customer, index) => (
-                    <tr key={index} className="bg-white border-b border-gray-100 hover:bg-gray-50">
-                      <td className="px-3 py-3 text-xs md:text-sm text-black">
-                        <div className="font-medium">{customer.firstName} {customer.lastName}</div>
-                        <div className="text-gray-500 md:hidden mt-1 text-xs">{customer.email}</div>
-                        <div className="text-gray-500 lg:hidden mt-1 text-xs">{customer.phoneNumber}</div>
-                        <div className="text-gray-500 sm:hidden mt-1 text-xs">{t('customers.table.bookings')}: {customer.bookingsCount}</div>
-                        <div className="text-gray-500 lg:hidden mt-1 text-xs">{formatCurrency(customer.totalSpent)}</div>
-                        <div className="text-gray-500 xl:hidden mt-1 text-xs">
-                          {customer.lastBooking ? formatDate(customer.lastBooking) : '—'}
-                        </div>
+                    <tr key={index} className="bg-white border-b border-gray-100 hover:bg-gray-50 align-top">
+                      <td className="px-2.5 py-2.5 text-xs text-black font-medium break-words max-w-[180px]">
+                        {customer.firstName} {customer.lastName}
                       </td>
-                      <td className="px-3 py-3 text-xs md:text-sm text-black hidden md:table-cell">{customer.email}</td>
-                      <td className="px-3 py-3 text-xs md:text-sm text-black hidden lg:table-cell">{customer.phoneNumber}</td>
-                      <td className="px-3 py-3 text-xs md:text-sm text-black hidden sm:table-cell">{customer.bookingsCount}</td>
-                      <td className="px-3 py-3 text-xs md:text-sm text-black hidden lg:table-cell">{formatCurrency(customer.totalSpent)}</td>
-                      <td className="px-3 py-3 text-xs md:text-sm text-black hidden xl:table-cell">
+                      <td className="px-2.5 py-2.5 text-xs text-black max-w-[240px]">
+                        {customer.email && (
+                          <div className="break-all text-gray-800">{customer.email}</div>
+                        )}
+                        {customer.phoneNumber && (
+                          <div className="text-[11px] text-gray-600 mt-0.5">{customer.phoneNumber}</div>
+                        )}
+                      </td>
+                      <td className="px-2.5 py-2.5 text-xs text-black whitespace-nowrap">
+                        {customer.bookingsCount}
+                      </td>
+                      <td className="px-2.5 py-2.5 text-xs font-medium text-black whitespace-nowrap">
+                        {formatCurrency(customer.totalSpent)}
+                      </td>
+                      <td className="px-2.5 py-2.5 text-xs text-black whitespace-nowrap">
                         {customer.lastBooking ? formatDate(customer.lastBooking) : '—'}
                       </td>
                     </tr>
@@ -4641,7 +4788,6 @@ const AdminPage = () => {
               </tbody>
             </table>
           </div>
-        </div>
         </div>
       </>
     )

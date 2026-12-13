@@ -8,6 +8,7 @@ import "../globals.css"
 import type { Metadata } from 'next'
 import { generateMetadataForPage } from '@/lib/metadata'
 import Footer from '@/components/Footer';
+import FloatingWhatsApp from '@/components/FloatingWhatsApp';
 import StructuredData from '@/components/StructuredData';
 
 const geistSans = Geist({
@@ -100,6 +101,7 @@ export default async function LocaleLayout({
           <Header />
           {children}
           <Footer />
+          <FloatingWhatsApp />
         </NextIntlClientProvider>
       </body>
     </html>

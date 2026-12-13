@@ -53,6 +53,21 @@ function matchesAnyParticipant(
   return false
 }
 
+function extractGuestNames(participantsJson: unknown, fallbackName: string): string[] {
+  if (Array.isArray(participantsJson)) {
+    const names = participantsJson
+      .filter((entry): entry is Record<string, unknown> => Boolean(entry) && typeof entry === 'object')
+      .map((person) => {
+        const first = typeof person.firstName === 'string' ? person.firstName.trim() : ''
+        const last = typeof person.lastName === 'string' ? person.lastName.trim() : ''
+        return `${first} ${last}`.trim()
+      })
+      .filter(Boolean)
+    if (names.length > 0) return names
+  }
+  return fallbackName ? [fallbackName] : []
+}
+
 export async function GET(request: Request) {
   try {
     const rate = checkRateLimit(request, 'booking-status', 20, 10 * 60 * 1000)
@@ -92,11 +107,14 @@ export async function GET(request: Request) {
         return NextResponse.json({ message: 'Booking not found' }, { status: 404 })
       }
 
+      const customerName = `${booking.firstName} ${booking.lastName}`.trim()
+
       return NextResponse.json({
         kind: 'booking',
         bookingNumber: booking.bookingNumber,
         status: booking.status,
-        customerName: `${booking.firstName} ${booking.lastName}`.trim(),
+        customerName,
+        guests: extractGuestNames(booking.participants, customerName),
         startDate: booking.startDate,
         endDate: booking.endDate,
         startTime: booking.startTime,
@@ -130,11 +148,14 @@ export async function GET(request: Request) {
         return NextResponse.json({ message: 'Booking not found' }, { status: 404 })
       }
 
+      const customerName = `${lesson.firstName} ${lesson.lastName}`.trim()
+
       return NextResponse.json({
         kind: 'lesson',
         bookingNumber: lesson.bookingNumber,
         status: lesson.status,
-        customerName: `${lesson.firstName} ${lesson.lastName}`.trim(),
+        customerName,
+        guests: extractGuestNames(lesson.participants, customerName),
         startDate: lesson.date,
         endDate: lesson.date,
         startTime: lesson.startTime,

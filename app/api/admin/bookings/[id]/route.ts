@@ -75,6 +75,37 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     if (body.email) updateData.email = body.email
     if (body.phoneNumber) updateData.phoneNumber = body.phoneNumber
     if (body.personalId !== undefined) updateData.personalId = body.personalId
+    if (Array.isArray(body.participants)) {
+      const sanitizedParticipants = body.participants
+        .filter((entry: unknown): entry is Record<string, unknown> => Boolean(entry) && typeof entry === 'object')
+        .map((person: Record<string, unknown>) => ({
+          firstName: typeof person.firstName === 'string' ? person.firstName.trim() : '',
+          lastName: typeof person.lastName === 'string' ? person.lastName.trim() : '',
+          email: typeof person.email === 'string' ? person.email.trim() : '',
+          phoneNumber: typeof person.phoneNumber === 'string' ? person.phoneNumber.trim() : '',
+          personalId: typeof person.personalId === 'string' ? person.personalId.trim() : '',
+        }))
+        .filter((p: { firstName: string; lastName: string; email: string }) => p.firstName || p.lastName || p.email)
+
+      if (sanitizedParticipants.length > 0) {
+        updateData.participants = sanitizedParticipants as Prisma.InputJsonValue
+        if (!body.firstName && sanitizedParticipants[0].firstName) {
+          updateData.firstName = sanitizedParticipants[0].firstName
+        }
+        if (!body.lastName && sanitizedParticipants[0].lastName) {
+          updateData.lastName = sanitizedParticipants[0].lastName
+        }
+        if (!body.email && sanitizedParticipants[0].email) {
+          updateData.email = sanitizedParticipants[0].email
+        }
+        if (!body.phoneNumber && sanitizedParticipants[0].phoneNumber) {
+          updateData.phoneNumber = sanitizedParticipants[0].phoneNumber
+        }
+        if (body.personalId === undefined && sanitizedParticipants[0].personalId) {
+          updateData.personalId = sanitizedParticipants[0].personalId
+        }
+      }
+    }
     if (body.numberOfPeople !== undefined) {
       updateData.numberOfPeople = body.numberOfPeople ? String(body.numberOfPeople) : null
     }
@@ -135,15 +166,20 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
     let emailSent: boolean | null = null
     let emailError: string | null = null
+    const transitionedToConfirmed =
+      existing.status !== BookingStatus.CONFIRMED && booking.status === BookingStatus.CONFIRMED
+    const transitionedToCancelled =
+      existing.status !== BookingStatus.CANCELLED && booking.status === BookingStatus.CANCELLED
     const shouldSendEmail =
-      body.resendEmail === true ||
-      (existing.status !== BookingStatus.CONFIRMED && booking.status === BookingStatus.CONFIRMED)
+      body.resendEmail === true || transitionedToConfirmed || transitionedToCancelled
 
     if (shouldSendEmail) {
       const emailStatus =
-        body.resendEmail === true && booking.status === BookingStatus.PENDING
-          ? BookingStatus.PENDING
-          : BookingStatus.CONFIRMED
+        booking.status === BookingStatus.CANCELLED
+          ? BookingStatus.CANCELLED
+          : booking.status === BookingStatus.PENDING
+            ? BookingStatus.PENDING
+            : BookingStatus.CONFIRMED
       const emailResult = await sendRentalBookingEmail({
         locale: booking.locale,
         to: booking.email,

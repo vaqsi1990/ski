@@ -17,20 +17,27 @@ const copy = {
   ka: {
     pendingBookingSubject: (ref: string, item: string) => `ჯავშანი მიღებულია (${ref}) — ${item}`,
     bookingSubject: (item: string) => `ჯავშანი დადასტურებულია — ${item}`,
+    cancelledBookingSubject: (ref: string) => `ჯავშანი გაუქმებულია (${ref}) — Ski Rent Fanatic`,
     pendingLessonSubject: (ref: string) => `გაკვეთილის მოთხოვნა მიღებულია (${ref}) — Ski Rent Fanatic`,
     lessonSubject: 'გაკვეთილი დადასტურებულია — Ski Rent Fanatic',
+    cancelledLessonSubject: (ref: string) => `გაკვეთილი გაუქმებულია (${ref}) — Ski Rent Fanatic`,
     staffNewBookingSubject: (name: string, item: string) => `ახალი ჯავშანი — ${name} — ${item}`,
     staffBookingSubject: (name: string, item: string) => `დადასტურებული ჯავშანი — ${name} — ${item}`,
+    staffCancelledBookingSubject: (name: string, ref: string) => `გაუქმებული ჯავშანი (${ref}) — ${name}`,
     staffNewLessonSubject: (name: string) => `ახალი გაკვეთილი — ${name}`,
     staffLessonSubject: (name: string) => `დადასტურებული გაკვეთილი — ${name}`,
+    staffCancelledLessonSubject: (name: string, ref: string) => `გაუქმებული გაკვეთილი (${ref}) — ${name}`,
     greeting: (name: string) => `გამარჯობა, ${name}`,
     hello: 'გამარჯობა',
     pendingBookingIntro: 'მადლობა! თქვენი ჯავშნის მოთხოვნა მიღებულია და ჩვენი გუნდი მალე დაგიდასტურებთ.',
     bookingIntro: 'თქვენი ჯავშანი დადასტურებულია. ქვემოთ იხილავთ ჯავშნის დეტალებს.',
+    cancelledBookingIntro: 'გაცნობებთ, რომ თქვენი ჯავშანი გაუქმებულია. თუ გსურთ ახალი ჯავშნის გაფორმება, დაგვიკავშირდით ნებისმიერ დროს.',
     pendingLessonIntro: 'მადლობა! თქვენი გაკვეთილის მოთხოვნა მიღებულია და ჩვენი გუნდი მალე დაგიდასტურებთ.',
     lessonIntro: 'თქვენი გაკვეთილი დადასტურებულია. ქვემოთ იხილავთ დეტალებს.',
+    cancelledLessonIntro: 'გაცნობებთ, რომ თქვენი გაკვეთილის ჯავშანი გაუქმებულია. კითხვების შემთხვევაში დაგვიკავშირდით.',
     staffNewIntro: 'საიტიდან ახალი ჯავშანი შემოვიდა.',
     staffIntro: 'ჯავშანი დადასტურდა.',
+    staffCancelledIntro: 'ჯავშანი გაუქმდა.',
     reference: 'ჯავშნის ნომერი',
     bookingRefLabel: 'ჯავშნის კოდი',
     fullName: 'სახელი და გვარი',
@@ -39,6 +46,7 @@ const copy = {
     daysWord: 'დღე',
     pendingNote: 'სტატუსი: დასტურის მოლოდინში. დადასტურებისთანავე მიიღებთ საბოლოო შეტყობინებას.',
     confirmedNote: 'თქვენი ჯავშანი დადასტურებულია! გელით ახალ გუდაურში (Redco IV ბლოკი).',
+    cancelledNote: 'ეს ჯავშანი გაუქმებულია. გადახდა საჭირო არ არის — ახალი ჯავშნისთვის მოგვწერეთ WhatsApp-ში ან ეწვიეთ ვებგვერდს.',
     payOnSite: 'გადახდა ადგილზე — გაქირავების პუნქტში მისვლისას',
     checkStatusCta: 'სტატუსის შემოწმება',
     whatsappCta: 'მოგვწერეთ WhatsApp-ში',
@@ -51,20 +59,27 @@ const copy = {
   en: {
     pendingBookingSubject: (ref: string, item: string) => `Booking received (${ref}) — ${item}`,
     bookingSubject: (item: string) => `Booking confirmed — ${item}`,
+    cancelledBookingSubject: (ref: string) => `Booking cancelled (${ref}) — Ski Rent Fanatic`,
     pendingLessonSubject: (ref: string) => `Lesson request received (${ref}) — Ski Rent Fanatic`,
     lessonSubject: 'Lesson confirmed — Ski Rent Fanatic',
+    cancelledLessonSubject: (ref: string) => `Lesson cancelled (${ref}) — Ski Rent Fanatic`,
     staffNewBookingSubject: (name: string, item: string) => `New booking — ${name} — ${item}`,
     staffBookingSubject: (name: string, item: string) => `Confirmed booking — ${name} — ${item}`,
+    staffCancelledBookingSubject: (name: string, ref: string) => `Cancelled booking (${ref}) — ${name}`,
     staffNewLessonSubject: (name: string) => `New lesson — ${name}`,
     staffLessonSubject: (name: string) => `Confirmed lesson — ${name}`,
+    staffCancelledLessonSubject: (name: string, ref: string) => `Cancelled lesson (${ref}) — ${name}`,
     greeting: (name: string) => `Hello, ${name}`,
     hello: 'Hello',
     pendingBookingIntro: 'Thank you! We received your booking request and our team will confirm it shortly.',
     bookingIntro: 'Great news — your booking is confirmed. Your full reservation details are below.',
+    cancelledBookingIntro: 'Your booking has been cancelled. If you would like to rebook or adjust your dates, feel free to contact us anytime.',
     pendingLessonIntro: 'Thank you! We received your lesson request and our team will confirm it shortly.',
     lessonIntro: 'Great news — your ski/snowboard lesson is confirmed. Full details are below.',
+    cancelledLessonIntro: 'Your ski/snowboard lesson booking has been cancelled. Please reach out if you would like to reschedule.',
     staffNewIntro: 'A new booking was submitted on the website.',
     staffIntro: 'A booking has been confirmed.',
+    staffCancelledIntro: 'A booking was cancelled.',
     reference: 'Booking reference',
     bookingRefLabel: 'Booking Reference',
     fullName: 'Name',
@@ -73,6 +88,7 @@ const copy = {
     daysWord: 'days',
     pendingNote: 'Status: Pending confirmation. We will send another email as soon as our shop confirms your reservation.',
     confirmedNote: 'Confirmed! Your gear or instructor will be ready for you at Redco IV Block, New Gudauri.',
+    cancelledNote: 'This booking is cancelled and no payment is due. Contact us on WhatsApp or visit skirentfanatic.ge anytime to rebook.',
     payOnSite: 'Pay on site at pickup • No online prepayment required',
     checkStatusCta: 'Check Booking Status',
     whatsappCta: 'WhatsApp Us',
@@ -85,20 +101,27 @@ const copy = {
   ru: {
     pendingBookingSubject: (ref: string, item: string) => `Заявка на бронирование (${ref}) — ${item}`,
     bookingSubject: (item: string) => `Бронирование подтверждено — ${item}`,
+    cancelledBookingSubject: (ref: string) => `Бронирование отменено (${ref}) — Ski Rent Fanatic`,
     pendingLessonSubject: (ref: string) => `Заявка на урок получена (${ref}) — Ski Rent Fanatic`,
     lessonSubject: 'Урок подтверждён — Ski Rent Fanatic',
+    cancelledLessonSubject: (ref: string) => `Урок отменён (${ref}) — Ski Rent Fanatic`,
     staffNewBookingSubject: (name: string, item: string) => `Новое бронирование — ${name} — ${item}`,
     staffBookingSubject: (name: string, item: string) => `Подтверждено — ${name} — ${item}`,
+    staffCancelledBookingSubject: (name: string, ref: string) => `Отменено (${ref}) — ${name}`,
     staffNewLessonSubject: (name: string) => `Новый урок — ${name}`,
     staffLessonSubject: (name: string) => `Подтверждённый урок — ${name}`,
+    staffCancelledLessonSubject: (name: string, ref: string) => `Урок отменён (${ref}) — ${name}`,
     greeting: (name: string) => `Здравствуйте, ${name}`,
     hello: 'Здравствуйте',
     pendingBookingIntro: 'Спасибо! Мы получили вашу заявку на бронирование и скоро подтвердим её.',
     bookingIntro: 'Отличные новости — ваше бронирование подтверждено. Детали заказа ниже.',
+    cancelledBookingIntro: 'Ваше бронирование отменено. Если хотите оформить новый заказ или выбрать другие даты, напишите нам в любое время.',
     pendingLessonIntro: 'Спасибо! Мы получили вашу заявку на урок и скоро подтвердим её.',
     lessonIntro: 'Отличные новости — ваш урок подтверждён. Детали ниже.',
+    cancelledLessonIntro: 'Ваше бронирование урока отменено. Свяжитесь с нами, если захотите перенести занятие.',
     staffNewIntro: 'На сайте оформлено новое бронирование.',
     staffIntro: 'Бронирование подтверждено.',
+    staffCancelledIntro: 'Бронирование отменено.',
     reference: 'Номер бронирования',
     bookingRefLabel: 'Код бронирования',
     fullName: 'Имя и фамилия',
@@ -107,6 +130,7 @@ const copy = {
     daysWord: 'дн.',
     pendingNote: 'Статус: ожидает подтверждения. Как только мы подтвердим бронь, вы получите письмо.',
     confirmedNote: 'Подтверждено! Снаряжение или инструктор будут ждать вас в Новом Гудаури (Redco IV Блок).',
+    cancelledNote: 'Бронирование отменено, оплата не требуется. Чтобы оформить новую бронь, напишите нам в WhatsApp или на сайте.',
     payOnSite: 'Оплата на месте при получении',
     checkStatusCta: 'Проверить статус',
     whatsappCta: 'Написать в WhatsApp',
@@ -371,6 +395,7 @@ function daysLabel(locale: AppLocale, count: number) {
 function statusNote(locale: AppLocale, status: string) {
   if (status === 'PENDING') return copy[locale].pendingNote
   if (status === 'CONFIRMED') return copy[locale].confirmedNote
+  if (status === 'CANCELLED') return copy[locale].cancelledNote
   return null
 }
 
@@ -387,10 +412,11 @@ function renderEmail(options: {
   const text = copy[options.locale]
   const siteLabels = labels(options.locale)
   const isConfirmed = options.status === 'CONFIRMED'
+  const isCancelled = options.status === 'CANCELLED'
   const statusText = siteLabels.status(options.status)
-  const statusBg = isConfirmed ? '#ecfdf5' : '#fffbeb'
-  const statusColor = isConfirmed ? '#08964c' : '#b45309'
-  const statusBorder = isConfirmed ? '#a7f3d0' : '#fde68a'
+  const statusBg = isCancelled ? '#fef2f2' : isConfirmed ? '#ecfdf5' : '#fffbeb'
+  const statusColor = isCancelled ? '#b91c1c' : isConfirmed ? '#08964c' : '#b45309'
+  const statusBorder = isCancelled ? '#fecaca' : isConfirmed ? '#a7f3d0' : '#fde68a'
   const statusUrl = `${SITE_URL}/${options.locale}/booking/status?ref=${encodeURIComponent(options.bookingRef)}`
 
   const rows = options.details
@@ -436,7 +462,7 @@ function renderEmail(options: {
                 </table>
                 <table role="presentation" width="100%" cellpadding="0" cellspacing="0">${rows}</table>
                 ${noteHtml}
-                <div style="margin:18px 0 0;padding:12px 16px;background:#f1f5f9;border-radius:10px;font-size:14px;line-height:1.5;color:#0f172a;font-weight:700;">${escapeHtml(text.payOnSite)}</div>
+                ${isCancelled ? '' : `<div style="margin:18px 0 0;padding:12px 16px;background:#f1f5f9;border-radius:10px;font-size:14px;line-height:1.5;color:#0f172a;font-weight:700;">${escapeHtml(text.payOnSite)}</div>`}
                 <table role="presentation" cellpadding="0" cellspacing="0" style="margin:22px 0 0;">
                   <tr>
                     <td style="padding-right:10px;">
@@ -476,7 +502,7 @@ function renderEmail(options: {
     ...options.details.map((detail) => `${detail.label}: ${detail.value}`),
     '',
     options.note || '',
-    text.payOnSite,
+    isCancelled ? '' : text.payOnSite,
     '',
     `${text.checkStatusCta}: ${statusUrl}`,
     `${text.whatsappCta}: ${WHATSAPP_URL}`,
@@ -644,17 +670,24 @@ function rentalDetails(
 
 export async function sendRentalBookingEmail(input: RentalEmailInput): Promise<EmailSendResult> {
   try {
-    if (input.status !== 'PENDING' && input.status !== 'CONFIRMED') {
+    if (input.status !== 'PENDING' && input.status !== 'CONFIRMED' && input.status !== 'CANCELLED') {
       return { sent: false, error: null }
     }
     const isPending = input.status === 'PENDING'
+    const isCancelled = input.status === 'CANCELLED'
     const locale = normalizeLocale(input.locale)
     const text = copy[locale]
     const equipment = input.products.map((product) => formatProduct(locale, product)).join(', ') || '—'
-    const intro = isPending ? text.pendingBookingIntro : text.bookingIntro
-    const subject = isPending
-      ? text.pendingBookingSubject(input.bookingId, equipment)
-      : text.bookingSubject(equipment)
+    const intro = isCancelled
+      ? text.cancelledBookingIntro
+      : isPending
+        ? text.pendingBookingIntro
+        : text.bookingIntro
+    const subject = isCancelled
+      ? text.cancelledBookingSubject(input.bookingId)
+      : isPending
+        ? text.pendingBookingSubject(input.bookingId, equipment)
+        : text.bookingSubject(equipment)
     const primaryFallback: BookingParticipant = {
       firstName: input.firstName,
       lastName: input.lastName,
@@ -719,10 +752,16 @@ export async function sendRentalBookingEmail(input: RentalEmailInput): Promise<E
       }
     }
 
-    const staffIntroText = isPending ? copy.ka.staffNewIntro : copy.ka.staffIntro
-    const staffSubjectText = isPending
-      ? copy.ka.staffNewBookingSubject(customerName, staffEquipment)
-      : copy.ka.staffBookingSubject(customerName, staffEquipment)
+    const staffIntroText = isCancelled
+      ? copy.ka.staffCancelledIntro
+      : isPending
+        ? copy.ka.staffNewIntro
+        : copy.ka.staffIntro
+    const staffSubjectText = isCancelled
+      ? copy.ka.staffCancelledBookingSubject(customerName, input.bookingId)
+      : isPending
+        ? copy.ka.staffNewBookingSubject(customerName, staffEquipment)
+        : copy.ka.staffBookingSubject(customerName, staffEquipment)
 
     const staff = renderEmail({
       locale: staffLocale,
@@ -785,14 +824,23 @@ function lessonDetails(input: LessonEmailInput, locale: AppLocale, recipient?: L
 
 export async function sendLessonBookingEmail(input: LessonEmailInput): Promise<EmailSendResult> {
   try {
-    if (input.status !== 'PENDING' && input.status !== 'CONFIRMED') {
+    if (input.status !== 'PENDING' && input.status !== 'CONFIRMED' && input.status !== 'CANCELLED') {
       return { sent: false, error: null }
     }
     const isPending = input.status === 'PENDING'
+    const isCancelled = input.status === 'CANCELLED'
     const locale = normalizeLocale(input.locale)
     const text = copy[locale]
-    const intro = isPending ? text.pendingLessonIntro : text.lessonIntro
-    const subject = isPending ? text.pendingLessonSubject(input.bookingId) : text.lessonSubject
+    const intro = isCancelled
+      ? text.cancelledLessonIntro
+      : isPending
+        ? text.pendingLessonIntro
+        : text.lessonIntro
+    const subject = isCancelled
+      ? text.cancelledLessonSubject(input.bookingId)
+      : isPending
+        ? text.pendingLessonSubject(input.bookingId)
+        : text.lessonSubject
     const unique = new Map<string, LessonRecipient>()
     for (const recipient of input.recipients) {
       const email = recipient.email?.trim()
@@ -835,11 +883,17 @@ export async function sendLessonBookingEmail(input: LessonEmailInput): Promise<E
       staffDetails.push({ label: copy.ka.fullName, value: staffNames.join('; ') })
     }
     const primary = input.recipients[0]
-    const staffIntroText = isPending ? copy.ka.staffNewIntro : copy.ka.staffIntro
+    const staffIntroText = isCancelled
+      ? copy.ka.staffCancelledIntro
+      : isPending
+        ? copy.ka.staffNewIntro
+        : copy.ka.staffIntro
     const staffNameStr = `${primary?.firstName || ''} ${primary?.lastName || ''}`.trim()
-    const staffSubjectText = isPending
-      ? copy.ka.staffNewLessonSubject(staffNameStr)
-      : copy.ka.staffLessonSubject(staffNameStr)
+    const staffSubjectText = isCancelled
+      ? copy.ka.staffCancelledLessonSubject(staffNameStr, input.bookingId)
+      : isPending
+        ? copy.ka.staffNewLessonSubject(staffNameStr)
+        : copy.ka.staffLessonSubject(staffNameStr)
 
     const staff = renderEmail({
       locale: 'ka',
