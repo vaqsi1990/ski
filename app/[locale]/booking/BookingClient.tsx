@@ -2189,9 +2189,7 @@ export default function BookingClient({
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-bold text-slate-900">
-            {lessonFirst ? tFlow('lessonFirstStepTitle') : tFlow('stepLesson')}
-          </h2>
+         
           <p className="mt-0.5 text-xs text-slate-500">
             {tFlow('lessonToggleSubtitle')}
           </p>
@@ -2432,14 +2430,20 @@ export default function BookingClient({
               <>
                 {rentalDatesSectionNode}
                 {equipmentSectionNode}
-                {activeTab !== 'lessons' && lessonSectionNode}
+                {activeTab !== 'lessons' &&
+                  activeTab !== 'special' &&
+                  !isSpecialMode &&
+                  lessonSectionNode}
               </>
             )}
 
             {/* Contact Details (one form per guest; locked to 1 guest for Special) */}
             <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs sm:p-6">
               <h2 className="text-lg font-bold text-slate-900">
-                {lessonFirst || isStandaloneLessonTabView
+                {lessonFirst ||
+                activeTab === 'lessons' ||
+                activeTab === 'special' ||
+                isSpecialMode
                   ? tFlow('stepContactShort')
                   : tFlow('stepContact')}
               </h2>
