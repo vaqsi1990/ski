@@ -115,6 +115,29 @@ export function formatTbilisiYmd(date: Date): string {
   return getTodayTbilisiYmd(date)
 }
 
+/** Current hour (0-23) in the business timezone (Asia/Tbilisi, UTC+4). */
+export function getCurrentTbilisiHour(now: Date = new Date()): number {
+  const shifted = new Date(now.getTime() + BUSINESS_UTC_OFFSET_MS)
+  return shifted.getUTCHours()
+}
+
+/** Enumerates every calendar date ("YYYY-MM-DD") from `startYmd` through `endYmd` inclusive. */
+export function enumerateYmdRange(
+  startYmd: string,
+  endYmd: string,
+  maxDays = 60,
+): string[] {
+  if (!isYmd(startYmd) || !isYmd(endYmd) || endYmd < startYmd) return []
+  const days: string[] = []
+  let current = startYmd
+  for (let i = 0; i < maxDays; i++) {
+    days.push(current)
+    if (current >= endYmd) break
+    current = addDaysYmd(current, 1)
+  }
+  return days
+}
+
 /** Splits a search query on whitespace into up to 5 non-empty tokens. */
 export function tokenizeSearch(raw: string | null | undefined): string[] {
   if (!raw) return []

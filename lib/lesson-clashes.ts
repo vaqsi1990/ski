@@ -9,6 +9,41 @@ export type LessonTimeCandidate = {
   customer?: string
 }
 
+export const ALLOWED_TIME_SLOTS = [
+  '10:00',
+  '11:00',
+  '12:00',
+  '13:00',
+  '14:00',
+  '15:00',
+] as const
+
+export function isValidSlotStartTime(value: string): boolean {
+  return (ALLOWED_TIME_SLOTS as readonly string[]).includes(value)
+}
+
+export function getPeakConcurrentLessons(
+  slotStart: string,
+  durationHours: number,
+  dayLessons: Array<{ startTime: string; duration: number }>,
+): number {
+  const startMin = parseTimeToMinutes(slotStart)
+  if (startMin === null || !Number.isFinite(durationHours) || durationHours <= 0) {
+    return 0
+  }
+  const slices = Math.max(1, Math.ceil(durationHours))
+  let peak = 0
+  for (let i = 0; i < slices; i++) {
+    const sliceStartMin = startMin + i * 60
+    const sliceStart = `${String(Math.floor(sliceStartMin / 60)).padStart(2, '0')}:${String(sliceStartMin % 60).padStart(2, '0')}`
+    const concurrent = dayLessons.filter((lesson) =>
+      doTimeRangesOverlap(sliceStart, 1, lesson.startTime, lesson.duration),
+    ).length
+    if (concurrent > peak) peak = concurrent
+  }
+  return peak
+}
+
 export type LessonClashInfo = {
   id: string
   bookingNumber: string | null

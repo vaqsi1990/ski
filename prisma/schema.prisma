@@ -140,7 +140,7 @@ model Teacher {
 
 model Lesson {
   id            String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  bookingNumber String         @unique @default(dbgenerated("('LSN-' || regexp_replace(nextval('lesson_number_seq')::text, '^([0-9])$', '0\\1'))"))
+  bookingNumber String         @unique @default(dbgenerated("next_lesson_booking_number()"))
   teacherId     String?        @db.Uuid
   teacher       Teacher?       @relation(fields: [teacherId], references: [id], onDelete: SetNull)
   numberOfPeople Int           // 1-4 people

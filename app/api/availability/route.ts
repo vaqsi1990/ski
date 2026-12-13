@@ -1,7 +1,14 @@
 import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { BookingStatus } from '@/app/generated/prisma/enums'
-import { businessDayEnd, businessDayStart, isYmd } from '@/lib/date-range'
+import {
+  businessDayEnd,
+  businessDayStart,
+  enumerateYmdRange,
+  formatTbilisiYmd,
+  isYmd,
+} from '@/lib/date-range'
+import { doTimeRangesOverlap } from '@/lib/lesson-clashes'
 
 export const dynamic = 'force-dynamic'
 
@@ -49,7 +56,10 @@ export async function GET(request: Request) {
           endDate: { gte: rangeStart },
         },
         select: {
+          startDate: true,
+          endDate: true,
           startTime: true,
+          duration: true,
           products: {
             select: {
               productId: true,
@@ -59,6 +69,15 @@ export async function GET(request: Request) {
         },
       }),
     ])
+
+    const requestedDays = enumerateYmdRange(startDate, endDate, 60)
+    const bookingSpans = overlappingBookings.map((b) => ({
+      startYmd: formatTbilisiYmd(b.startDate),
+      endYmd: formatTbilisiYmd(b.endDate),
+      startTime: b.startTime,
+      duration: b.duration && b.duration > 0 ? b.duration : 1,
+      products: b.products,
+    }))
 
     const availability: Record<
       string,
@@ -74,43 +93,58 @@ export async function GET(request: Request) {
       const isVehicle = VEHICLE_TYPES.has(product.type)
 
       if (!isVehicle) {
-        let booked = 0
-        for (const booking of overlappingBookings) {
-          for (const item of booking.products) {
-            if (item.productId === product.id) {
-              booked += item.quantity || 1
+        let peakBooked = 0
+        for (const dayYmd of requestedDays) {
+          let dayBooked = 0
+          for (const booking of bookingSpans) {
+            if (booking.startYmd > dayYmd || booking.endYmd < dayYmd) continue
+            for (const item of booking.products) {
+              if (item.productId === product.id) {
+                dayBooked += item.quantity || 1
+              }
             }
           }
+          if (dayBooked > peakBooked) peakBooked = dayBooked
         }
         availability[product.id] = {
           stock: product.stock,
-          booked,
-          remaining: product.stock === null ? null : Math.max(0, product.stock - booked),
+          booked: peakBooked,
+          remaining: product.stock === null ? null : Math.max(0, product.stock - peakBooked),
         }
         continue
       }
 
-      // Compute per-slot availability for vehicles
+      // Compute peak per-slot availability for vehicles across requested days
       const slotsMap: Record<
         string,
         { stock: number | null; booked: number; remaining: number | null }
       > = {}
 
       for (const slot of VEHICLE_SLOTS) {
-        let bookedForSlot = 0
-        for (const booking of overlappingBookings) {
-          if (booking.startTime && booking.startTime !== slot) continue
-          for (const item of booking.products) {
-            if (item.productId === product.id) {
-              bookedForSlot += item.quantity || 1
+        let peakForSlot = 0
+        for (const dayYmd of requestedDays) {
+          let daySlotBooked = 0
+          for (const booking of bookingSpans) {
+            if (booking.startYmd > dayYmd || booking.endYmd < dayYmd) continue
+            if (
+              booking.startTime &&
+              !doTimeRangesOverlap(slot, 1, booking.startTime, booking.duration)
+            ) {
+              continue
+            }
+            for (const item of booking.products) {
+              if (item.productId === product.id) {
+                daySlotBooked += item.quantity || 1
+              }
             }
           }
+          if (daySlotBooked > peakForSlot) peakForSlot = daySlotBooked
         }
         slotsMap[slot] = {
           stock: product.stock,
-          booked: bookedForSlot,
+          booked: peakForSlot,
           remaining:
-            product.stock === null ? null : Math.max(0, product.stock - bookedForSlot),
+            product.stock === null ? null : Math.max(0, product.stock - peakForSlot),
         }
       }
       vehicleSlots[product.id] = slotsMap

@@ -19,24 +19,27 @@ export async function ensureSpecialProducts(): Promise<void> {
   if (!specialProductsPromise) {
     specialProductsPromise = (async () => {
       try {
-        const specialTypes = SPECIAL_EQUIPMENT_SEEDS.map((s) => s.type)
-        const existing = await prisma.product.findMany({
-          where: { type: { in: specialTypes } },
-          select: { type: true },
-        })
-        const existingSet = new Set(existing.map((row) => row.type))
-        const missing = SPECIAL_EQUIPMENT_SEEDS.filter((seed) => !existingSet.has(seed.type))
-        if (missing.length > 0) {
-          await prisma.product.createMany({
-            data: missing.map((seed) => ({
-              type: seed.type,
-              price: seed.price,
-              description: seed.description,
-              standard: false,
-              professional: false,
-            })),
+        await prisma.$transaction(async (tx) => {
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(7281903)`
+          const specialTypes = SPECIAL_EQUIPMENT_SEEDS.map((s) => s.type)
+          const existing = await tx.product.findMany({
+            where: { type: { in: specialTypes } },
+            select: { type: true },
           })
-        }
+          const existingSet = new Set(existing.map((row) => row.type))
+          const missing = SPECIAL_EQUIPMENT_SEEDS.filter((seed) => !existingSet.has(seed.type))
+          if (missing.length > 0) {
+            await tx.product.createMany({
+              data: missing.map((seed) => ({
+                type: seed.type,
+                price: seed.price,
+                description: seed.description,
+                standard: false,
+                professional: false,
+              })),
+            })
+          }
+        })
       } catch (error) {
         specialProductsPromise = null
         console.error('Failed to ensure special products', error)
@@ -88,19 +91,24 @@ export async function getInitialProducts(): Promise<InitialProduct[]> {
 }
 
 export async function getInitialLessonPricing(): Promise<Record<number, Record<number, number>>> {
+  const matrix: Record<number, Record<number, number>> = {
+    1: { ...DEFAULT_LESSON_PRICING[1] },
+    2: { ...DEFAULT_LESSON_PRICING[2] },
+    3: { ...DEFAULT_LESSON_PRICING[3] },
+    4: { ...DEFAULT_LESSON_PRICING[4] },
+  }
   try {
     const pricing = await prisma.lessonPricing.findMany({
       orderBy: [{ numberOfPeople: 'asc' }, { duration: 'asc' }],
     })
-    const matrix: Record<number, Record<number, number>> = {}
     for (const p of pricing) {
       if (!matrix[p.numberOfPeople]) matrix[p.numberOfPeople] = {}
       matrix[p.numberOfPeople][p.duration] = p.price
     }
-    return Object.keys(matrix).length > 0 ? matrix : DEFAULT_LESSON_PRICING
+    return matrix
   } catch (error) {
     console.error('Failed to preload initial lesson pricing', error)
-    return DEFAULT_LESSON_PRICING
+    return matrix
   }
 }
 
