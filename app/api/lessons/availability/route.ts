@@ -2,22 +2,17 @@ import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { LessonStatus } from '@/app/generated/prisma/enums'
 import {
+  getCurrentTbilisiHour,
   getTodayTbilisiYmd,
   isYmd,
   utcDayEnd,
   utcDayStart,
 } from '@/lib/date-range'
-import { doTimeRangesOverlap } from '@/lib/lesson-clashes'
+import { getPeakConcurrentLessons } from '@/lib/lesson-clashes'
 
 export const dynamic = 'force-dynamic'
 
 const LESSON_SLOTS = ['10:00', '11:00', '12:00', '13:00', '14:00', '15:00']
-const BUSINESS_UTC_OFFSET_MS = 4 * 60 * 60 * 1000
-
-function getCurrentTbilisiHour(now: Date = new Date()): number {
-  const shifted = new Date(now.getTime() + BUSINESS_UTC_OFFSET_MS)
-  return shifted.getUTCHours()
-}
 
 export async function GET(request: Request) {
   try {
@@ -61,9 +56,7 @@ export async function GET(request: Request) {
     for (const slot of LESSON_SLOTS) {
       const slotHour = parseInt(slot.split(':')[0], 10)
       const isPast = isPastDay || (date === todayYmd && slotHour <= currentHour)
-      const booked = dayLessons.filter((lesson) =>
-        doTimeRangesOverlap(slot, duration, lesson.startTime, lesson.duration),
-      ).length
+      const booked = getPeakConcurrentLessons(slot, duration, dayLessons)
 
       const remaining =
         totalInstructors > 0 ? Math.max(0, totalInstructors - booked) : null

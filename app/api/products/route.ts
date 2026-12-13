@@ -9,8 +9,11 @@ export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url)
     const type = searchParams.get('type')
-    const page = parseInt(searchParams.get('page') || '1')
-    const limit = parseInt(searchParams.get('limit') || '50')
+    const rawPage = Number(searchParams.get('page') || '1')
+    const rawLimit = Number(searchParams.get('limit') || '50')
+    const page = Number.isFinite(rawPage) && rawPage >= 1 ? Math.floor(rawPage) : 1
+    const limit =
+      Number.isFinite(rawLimit) && rawLimit >= 1 ? Math.min(200, Math.floor(rawLimit)) : 50
     const skip = (page - 1) * limit
 
     const where: Prisma.ProductWhereInput = {}

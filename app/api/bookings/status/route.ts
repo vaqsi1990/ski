@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
+import { formatTbilisiYmd, formatUtcYmd } from '@/lib/date-range'
 import { checkRateLimit } from '@/lib/rate-limit'
 
 export const dynamic = 'force-dynamic'
@@ -16,11 +17,18 @@ function matchesContact(email: string, phoneNumber: string, input: string): bool
     return true
   }
 
+  if (cleanInput.includes('@')) {
+    return false
+  }
+
   const inputDigits = digitsOnly(input)
   const storedDigits = digitsOnly(phoneNumber)
-  if (inputDigits.length >= 6 && storedDigits.length >= 6) {
+  if (!storedDigits || !inputDigits) return false
+  if (storedDigits === inputDigits && inputDigits.length >= 6) {
+    return true
+  }
+  if (inputDigits.length >= 8 && storedDigits.length >= 8) {
     return (
-      storedDigits === inputDigits ||
       storedDigits.endsWith(inputDigits) ||
       inputDigits.endsWith(storedDigits)
     )
@@ -115,8 +123,8 @@ export async function GET(request: Request) {
         status: booking.status,
         customerName,
         guests: extractGuestNames(booking.participants, customerName),
-        startDate: booking.startDate,
-        endDate: booking.endDate,
+        startDate: formatTbilisiYmd(booking.startDate),
+        endDate: formatTbilisiYmd(booking.endDate),
         startTime: booking.startTime,
         duration: booking.duration,
         numberOfPeople: booking.numberOfPeople,
@@ -157,8 +165,8 @@ export async function GET(request: Request) {
         status: lesson.status,
         customerName,
         guests: extractGuestNames(lesson.participants, customerName),
-        startDate: lesson.date,
-        endDate: lesson.date,
+        startDate: formatUtcYmd(lesson.date),
+        endDate: formatUtcYmd(lesson.date),
         startTime: lesson.startTime,
         duration: lesson.duration,
         numberOfPeople: String(lesson.numberOfPeople),
