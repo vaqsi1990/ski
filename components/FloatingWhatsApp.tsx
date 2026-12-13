@@ -14,13 +14,18 @@ export default function FloatingWhatsApp() {
     return null;
   }
 
+  const hasMobileStickyCheckout =
+    pathname === '/booking' || pathname === '/lessons';
+
   return (
     <a
       href={`https://wa.me/${WHATSAPP_NUMBER}`}
       target="_blank"
       rel="noopener noreferrer"
       aria-label={tFlow('whatsappFloatLabel')}
-      className="fixed bottom-5 right-5 z-40 inline-flex items-center gap-2 rounded-full bg-[#08964c] px-4 py-3 text-sm font-semibold text-white shadow-lg ring-1 ring-black/10 transition-all hover:scale-105 hover:bg-[#067a3e] focus:outline-none focus:ring-2 focus:ring-[#08964c] focus:ring-offset-2"
+      className={`fixed right-4 z-40 inline-flex items-center gap-2 rounded-full bg-[#08964c] px-4 py-3 text-sm font-semibold text-white shadow-lg ring-1 ring-black/10 transition-all hover:scale-105 hover:bg-[#067a3e] focus:outline-none focus:ring-2 focus:ring-[#08964c] focus:ring-offset-2 lg:bottom-5 lg:right-5 ${
+        hasMobileStickyCheckout ? 'bottom-24' : 'bottom-5'
+      }`}
     >
       <svg
         className="h-5 w-5 shrink-0 fill-current"

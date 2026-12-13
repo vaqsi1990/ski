@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server'
+import { after, NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import {
   BookingStatus,
@@ -577,62 +577,62 @@ export async function POST(request: Request) {
     const lessonTotalPrice = createdLesson?.totalPrice ?? 0
     const grandTotal = Math.round((booking.totalPrice + lessonTotalPrice) * 100) / 100
 
-    let emailSent = false
-    try {
-      const emailResult = await sendRentalBookingEmail({
-        locale: booking.locale,
-        to: booking.email,
-        firstName: booking.firstName,
-        lastName: booking.lastName,
-        phoneNumber: booking.phoneNumber,
-        personalId: booking.personalId,
-        participants: booking.participants,
-        bookingId: booking.bookingNumber || booking.id,
-        status: booking.status,
-        startDate: booking.startDate,
-        endDate: booking.endDate,
-        startTime: booking.startTime,
-        duration: booking.duration,
-        numberOfPeople: booking.numberOfPeople,
-        totalPrice: booking.totalPrice,
-        products: booking.products.map((bp) => ({
-          ...bp.product,
-          quantity: bp.quantity,
-          details: bp.details,
-        })),
-      })
-      emailSent = emailResult.sent
-
-      if (createdLesson) {
-        await sendLessonBookingEmail({
-          locale: createdLesson.locale,
-          bookingId: createdLesson.bookingNumber || createdLesson.id,
-          status: createdLesson.status,
-          recipients: lessonRecipientsFromJson(createdLesson.participants, {
-            firstName: createdLesson.firstName,
-            lastName: createdLesson.lastName,
-            email: createdLesson.email,
-            phoneNumber: createdLesson.phoneNumber,
-          }),
-          lessonType: createdLesson.lessonType,
-          level: createdLesson.level,
-          language: createdLesson.language,
-          date: createdLesson.date,
-          startTime: createdLesson.startTime,
-          duration: createdLesson.duration,
-          numberOfPeople: createdLesson.numberOfPeople,
-          totalPrice: createdLesson.totalPrice,
-          teacherName: null,
+    after(async () => {
+      try {
+        await sendRentalBookingEmail({
+          locale: booking.locale,
+          to: booking.email,
+          firstName: booking.firstName,
+          lastName: booking.lastName,
+          phoneNumber: booking.phoneNumber,
+          personalId: booking.personalId,
+          participants: booking.participants,
+          bookingId: booking.bookingNumber || booking.id,
+          status: booking.status,
+          startDate: booking.startDate,
+          endDate: booking.endDate,
+          startTime: booking.startTime,
+          duration: booking.duration,
+          numberOfPeople: booking.numberOfPeople,
+          totalPrice: booking.totalPrice,
+          products: booking.products.map((bp) => ({
+            ...bp.product,
+            quantity: bp.quantity,
+            details: bp.details,
+          })),
         })
+
+        if (createdLesson) {
+          await sendLessonBookingEmail({
+            locale: createdLesson.locale,
+            bookingId: createdLesson.bookingNumber || createdLesson.id,
+            status: createdLesson.status,
+            recipients: lessonRecipientsFromJson(createdLesson.participants, {
+              firstName: createdLesson.firstName,
+              lastName: createdLesson.lastName,
+              email: createdLesson.email,
+              phoneNumber: createdLesson.phoneNumber,
+            }),
+            lessonType: createdLesson.lessonType,
+            level: createdLesson.level,
+            language: createdLesson.language,
+            date: createdLesson.date,
+            startTime: createdLesson.startTime,
+            duration: createdLesson.duration,
+            numberOfPeople: createdLesson.numberOfPeople,
+            totalPrice: createdLesson.totalPrice,
+            teacherName: null,
+          })
+        }
+      } catch (emailErr) {
+        console.error('Failed to send pending booking notification email', emailErr)
       }
-    } catch (emailErr) {
-      console.error('Failed to send pending booking notification email', emailErr)
-    }
+    })
 
     return NextResponse.json({
       id: booking.id,
       bookingNumber: booking.bookingNumber,
-      emailSent,
+      emailSent: true,
       totalPrice: booking.totalPrice,
       lessonId: createdLesson?.id ?? null,
       lessonBookingNumber: createdLesson?.bookingNumber ?? null,

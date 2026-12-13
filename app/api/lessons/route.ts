@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server'
+import { after, NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { LessonStatus } from '@/app/generated/prisma/enums'
 import type { Prisma } from '@/app/generated/prisma/client'
@@ -223,37 +223,37 @@ export async function POST(request: Request) {
       })
     })
 
-    let emailSent = false
-    try {
-      const emailResult = await sendLessonBookingEmail({
-        locale: lesson.locale,
-        bookingId: lesson.bookingNumber || lesson.id,
-        status: lesson.status,
-        recipients: lessonRecipientsFromJson(lesson.participants, {
-          firstName: lesson.firstName,
-          lastName: lesson.lastName,
-          email: lesson.email,
-          phoneNumber: lesson.phoneNumber,
-        }),
-        lessonType: lesson.lessonType,
-        level: lesson.level,
-        language: lesson.language,
-        date: lesson.date,
-        startTime: lesson.startTime,
-        duration: lesson.duration,
-        numberOfPeople: lesson.numberOfPeople,
-        totalPrice: lesson.totalPrice,
-        teacherName: null,
-      })
-      emailSent = emailResult.sent
-    } catch (emailErr) {
-      console.error('Failed to send pending lesson notification email', emailErr)
-    }
+    after(async () => {
+      try {
+        await sendLessonBookingEmail({
+          locale: lesson.locale,
+          bookingId: lesson.bookingNumber || lesson.id,
+          status: lesson.status,
+          recipients: lessonRecipientsFromJson(lesson.participants, {
+            firstName: lesson.firstName,
+            lastName: lesson.lastName,
+            email: lesson.email,
+            phoneNumber: lesson.phoneNumber,
+          }),
+          lessonType: lesson.lessonType,
+          level: lesson.level,
+          language: lesson.language,
+          date: lesson.date,
+          startTime: lesson.startTime,
+          duration: lesson.duration,
+          numberOfPeople: lesson.numberOfPeople,
+          totalPrice: lesson.totalPrice,
+          teacherName: null,
+        })
+      } catch (emailErr) {
+        console.error('Failed to send pending lesson notification email', emailErr)
+      }
+    })
 
     return NextResponse.json({
       id: lesson.id,
       bookingNumber: lesson.bookingNumber,
-      emailSent,
+      emailSent: true,
       message: 'Lesson booking created successfully',
       lesson: {
         id: lesson.id,

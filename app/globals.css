@@ -339,3 +339,16 @@ video.hero-video::-webkit-media-controls-start-playback-button {
   opacity: 0 !important;
   pointer-events: none !important;
 }
+
+/* Native date input consistency across iOS Safari & Android Chrome */
+input[type="date"] {
+  min-width: 0;
+  max-width: 100%;
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+}
+
+input[type="date"]::-webkit-date-and-time-value {
+  text-align: left;
+}
