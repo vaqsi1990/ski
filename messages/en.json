@@ -42,16 +42,16 @@
       "skis": {
         "name": "Skis/Snowboards",
         "description": "Premium quality skis for all skill levels",
-        "price": "From £25/Day"
+        "price": "From 50₾/Day"
       },
       "accessories": {
         "name": "Accessories",
-        "price": "From £15/Day"
+        "price": "From 10₾/Day"
       },
       "snowboards": {
         "name": "Cars",
         "description": "High-performance snowboards for all riders",
-        "price": "From £50/Day"
+        "price": "From 70₾/Day"
       },
       "lessons": {
         "name": "Lessons",

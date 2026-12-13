@@ -12,6 +12,7 @@ const pages: Array<{
   { path: '/items', priority: 0.9, changeFrequency: 'daily' },
   { path: '/lessons', priority: 0.9, changeFrequency: 'weekly' },
   { path: '/booking', priority: 0.8, changeFrequency: 'weekly' },
+  { path: '/questions', priority: 0.7, changeFrequency: 'monthly' },
   { path: '/about', priority: 0.7, changeFrequency: 'monthly' },
 ];
 

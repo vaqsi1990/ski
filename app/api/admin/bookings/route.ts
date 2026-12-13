@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { requireAdminSession } from '@/lib/admin-session'
 import { normalizeLocale, sendRentalBookingEmail } from '@/lib/booking-email'
 import { formatItemSpecsSummary } from '@/lib/item-specs'
 import prisma from '@/lib/prisma'
@@ -8,6 +9,7 @@ import {
   type AdminSortOption,
   businessDayEnd,
   businessDayStart,
+  formatTbilisiYmd,
   getTodayTbilisiYmd,
   isYmd,
   normalizeYmdRange,
@@ -89,6 +91,12 @@ function formatLesson(lesson: LessonWithTeacher) {
     participants: lesson.participants ?? null,
     equipment: `${lessonTypeLabel} Lesson (${levelLabel}, ${lesson.numberOfPeople} ${lesson.numberOfPeople === 1 ? 'person' : 'people'}, ${lesson.duration}h)`,
     productIds: [],
+    lessonType: lesson.lessonType,
+    level: lesson.level,
+    language: lesson.language,
+    startTime: lesson.startTime,
+    duration: lesson.duration,
+    numberOfPeople: String(lesson.numberOfPeople),
     startDate: dateString,
     endDate: dateString,
     status: lesson.status,
@@ -98,6 +106,15 @@ function formatLesson(lesson: LessonWithTeacher) {
   }
 }
 
+function toNormalizedSortYmd(val: Date | string): string {
+  if (typeof val === 'string') {
+    if (isYmd(val)) return val
+    const parsed = new Date(val)
+    return Number.isNaN(parsed.getTime()) ? val : formatTbilisiYmd(parsed)
+  }
+  return formatTbilisiYmd(val)
+}
+
 function mergeAndSort<T extends SortableBookingItem>(
   formattedBookings: T[],
   formattedLessons: T[],
@@ -105,10 +122,11 @@ function mergeAndSort<T extends SortableBookingItem>(
 ): T[] {
   return [...formattedBookings, ...formattedLessons].sort((a, b) => {
     if (mode !== 'created_desc') {
-      const dateA = new Date(a.startDate).getTime()
-      const dateB = new Date(b.startDate).getTime()
-      const primary = mode === 'date_asc' ? dateA - dateB : dateB - dateA
-      if (primary !== 0) return primary
+      const ymdA = toNormalizedSortYmd(a.startDate)
+      const ymdB = toNormalizedSortYmd(b.startDate)
+      if (ymdA !== ymdB) {
+        return mode === 'date_asc' ? ymdA.localeCompare(ymdB) : ymdB.localeCompare(ymdA)
+      }
     }
     const createdA = new Date(a.createdAt).getTime()
     const createdB = new Date(b.createdAt).getTime()
@@ -118,6 +136,9 @@ function mergeAndSort<T extends SortableBookingItem>(
 }
 
 export async function GET(request: Request) {
+  const unauthorized = await requireAdminSession(request)
+  if (unauthorized) return unauthorized
+
   try {
     const { searchParams } = new URL(request.url)
     const status = searchParams.get('status')
@@ -376,6 +397,9 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const unauthorized = await requireAdminSession(request)
+  if (unauthorized) return unauthorized
+
   try {
     const body = await request.json()
     const {
@@ -396,14 +420,37 @@ export async function POST(request: Request) {
     } = body
 
     // Support both old format (single productId) and new format (productIds array)
-    const productIdArray = productIds || (body.productId ? [body.productId] : [])
+    const rawProductIds: unknown[] = Array.isArray(productIds)
+      ? productIds
+      : body.productId
+        ? [body.productId]
+        : []
+    const productIdArray = Array.from(
+      new Set(rawProductIds.filter((id): id is string => typeof id === 'string' && id.trim() !== '')),
+    )
 
-    if (!productIdArray || productIdArray.length === 0 || !firstName || !lastName || !phoneNumber || !email || !personalId || !startDate || !endDate || totalPrice === undefined || totalPrice === '') {
+    if (productIdArray.length === 0 || !firstName || !lastName || !phoneNumber || !email || !personalId || !startDate || !endDate || totalPrice === undefined || totalPrice === '') {
       return NextResponse.json({ message: 'Missing required fields' }, { status: 400 })
+    }
+
+    if (!Object.values(BookingStatus).includes(status as BookingStatus)) {
+      return NextResponse.json({ message: 'Invalid booking status' }, { status: 400 })
+    }
+
+    const parsedPrice = Number(totalPrice)
+    if (!Number.isFinite(parsedPrice) || parsedPrice < 0) {
+      return NextResponse.json({ message: 'Total price must be a non-negative number' }, { status: 400 })
     }
 
     const parsedStartDate = typeof startDate === 'string' && isYmd(startDate) ? businessDayStart(startDate)! : new Date(startDate)
     const parsedEndDate = typeof endDate === 'string' && isYmd(endDate) ? businessDayStart(endDate)! : new Date(endDate)
+    if (Number.isNaN(parsedStartDate.getTime()) || Number.isNaN(parsedEndDate.getTime())) {
+      return NextResponse.json({ message: 'Invalid startDate or endDate' }, { status: 400 })
+    }
+    if (parsedEndDate < parsedStartDate) {
+      return NextResponse.json({ message: 'End date must be on or after start date' }, { status: 400 })
+    }
+
     const parsedDuration =
       duration !== undefined && duration !== null && duration !== '' ? parseInt(String(duration), 10) || null : null
 
@@ -435,7 +482,7 @@ export async function POST(request: Request) {
         endDate: parsedEndDate,
         startTime: startTime ? String(startTime) : null,
         duration: parsedDuration,
-        totalPrice: parseFloat(totalPrice),
+        totalPrice: parsedPrice,
         status: status as BookingStatus,
         locale: normalizeLocale(locale),
         products: {

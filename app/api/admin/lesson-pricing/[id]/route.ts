@@ -1,9 +1,13 @@
 import { NextResponse } from 'next/server'
+import { requireAdminSession } from '@/lib/admin-session'
 import prisma from '@/lib/prisma'
 
 export const dynamic = 'force-dynamic'
 
 export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const unauthorized = await requireAdminSession(request)
+  if (unauthorized) return unauthorized
+
   try {
     const { id } = await params
 

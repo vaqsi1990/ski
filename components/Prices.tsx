@@ -448,7 +448,7 @@ export function NbgCurrencyBar({
       </div>
 
       {exchangeData && (
-        <div className="mt-2.5 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 md:text-16px] text-[14px] text-slate-500">
+        <div className="mt-2.5 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-[14px] md:text-[16px] text-slate-500">
           <span className="md:text-[16px] text-[14px] text-slate-600">
             {t('nbgRateLabel')}:
            
@@ -620,7 +620,7 @@ export default function Prices() {
           <button
             type="button"
             onClick={() => setSelectedCategory('all')}
-            className={`inline-flex cursor-pointer items-center gap-2 rounded-full border px-4 py-1.5 text-xs md:text-16px] text-[14px] transition-colors sm:text-sm ${
+            className={`inline-flex cursor-pointer items-center gap-2 rounded-full border px-4 py-1.5 text-xs md:text-[16px] transition-colors sm:text-sm ${
               selectedCategory === 'all'
                 ? 'border-slate-900 bg-[#08964c] text-white'
                 : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50'
@@ -725,7 +725,7 @@ export default function Prices() {
                           )}
 
                           {itemDef.tier === 'standard' && (
-                            <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] md:text-[16px] text-[14px] text-slate-600">
+                            <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
                               {t('standard')}
                             </span>
                           )}
@@ -747,7 +747,7 @@ export default function Prices() {
                       <div className="flex items-center justify-between gap-4 sm:justify-end">
                         <div className="flex flex-col sm:items-end">
                           <div className="flex items-baseline gap-1">
-                            <span className="md:text-16px] text-[14px] font-bold text-slate-900 tabular-nums">
+                            <span className="text-[14px] md:text-[16px] font-bold text-slate-900 tabular-nums">
                               {convertedPrice}
                             </span>
                             <span className="text-xs text-slate-400">
@@ -755,7 +755,7 @@ export default function Prices() {
                             </span>
                           </div>
                           {currency !== 'GEL' && (
-                            <span className="md:text-16px] text-[14px] text-slate-400 tabular-nums">
+                            <span className="text-[14px] md:text-[16px] text-slate-400 tabular-nums">
                               {rawPrice}
                             </span>
                           )}

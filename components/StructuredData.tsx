@@ -179,7 +179,7 @@ export default function StructuredData({
     });
   }
 
-  if (type === 'home' && faqItems && faqItems.length > 0) {
+  if (type === 'questions' && faqItems && faqItems.length > 0) {
     pageSchemas.push({
       '@type': 'FAQPage',
       mainEntity: faqItems.map((item) => ({
@@ -198,9 +198,6 @@ export default function StructuredData({
       '@type': 'OfferCatalog',
       name: 'Ski Rent Fanatic Gudauri Rental Price List',
       url: currentUrl,
-      provider: {
-        '@id': `${baseUrl}/#business`,
-      },
       itemListElement: [
         {
           '@type': 'Offer',

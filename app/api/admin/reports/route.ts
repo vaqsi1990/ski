@@ -1,38 +1,59 @@
 import { NextResponse } from 'next/server'
+import { requireAdminSession } from '@/lib/admin-session'
 import prisma from '@/lib/prisma'
-import { BookingStatus } from '@/app/generated/prisma/enums'
+import { BookingStatus, LessonStatus } from '@/app/generated/prisma/enums'
+import {
+  addDaysYmd,
+  businessDayEnd,
+  businessDayStart,
+  formatTbilisiYmd,
+  getTodayTbilisiYmd,
+  isYmd,
+} from '@/lib/date-range'
 
 export const dynamic = 'force-dynamic'
 
 export async function GET(request: Request) {
+  const unauthorized = await requireAdminSession(request)
+  if (unauthorized) return unauthorized
+
   try {
     const { searchParams } = new URL(request.url)
-    const startDate = searchParams.get('startDate')
-    const endDate = searchParams.get('endDate')
+    const startDateParam = searchParams.get('startDate')
+    const endDateParam = searchParams.get('endDate')
 
-    const dateFilter: {
-      createdAt?: { gte?: Date; lte?: Date }
-    } = {}
-
-    if (startDate) {
-      dateFilter.createdAt = { gte: new Date(startDate) }
+    if (startDateParam && !isYmd(startDateParam)) {
+      return NextResponse.json({ message: 'Invalid startDate (expected YYYY-MM-DD)' }, { status: 400 })
     }
-    if (endDate) {
-      dateFilter.createdAt = {
-        ...dateFilter.createdAt,
-        lte: new Date(endDate),
-      }
+    if (endDateParam && !isYmd(endDateParam)) {
+      return NextResponse.json({ message: 'Invalid endDate (expected YYYY-MM-DD)' }, { status: 400 })
+    }
+
+    const createdAtFilter: { gte?: Date; lte?: Date } = {}
+    if (startDateParam) createdAtFilter.gte = businessDayStart(startDateParam)!
+    if (endDateParam) createdAtFilter.lte = businessDayEnd(endDateParam)!
+
+    const dateFilter = Object.keys(createdAtFilter).length > 0 ? { createdAt: createdAtFilter } : {}
+
+    const twelveMonthsStartYmd = addDaysYmd(getTodayTbilisiYmd(), -365)
+    const monthlyCreatedAtFilter = {
+      gte: startDateParam ? businessDayStart(startDateParam)! : businessDayStart(twelveMonthsStartYmd)!,
+      ...(endDateParam ? { lte: businessDayEnd(endDateParam)! } : {}),
     }
 
     const [
-      totalRevenue,
-      confirmedRevenue,
-      totalBookings,
+      bookingTotalRevenue,
+      bookingConfirmedRevenue,
+      totalBookingsCount,
       bookingsByStatus,
-      bookingsByMonth,
-      topProducts,
+      lessonTotalRevenue,
+      lessonConfirmedRevenue,
+      totalLessonsCount,
+      lessonsByStatus,
+      recentBookingsDates,
+      recentLessonsDates,
+      bookingProductLines,
     ] = await Promise.all([
-      // Total revenue (all confirmed, picked up, returned, and completed bookings)
       prisma.booking.aggregate({
         _sum: { totalPrice: true },
         where: {
@@ -42,8 +63,6 @@ export async function GET(request: Request) {
           },
         },
       }),
-
-      // Confirmed bookings revenue
       prisma.booking.aggregate({
         _sum: { totalPrice: true },
         where: {
@@ -51,95 +70,127 @@ export async function GET(request: Request) {
           status: BookingStatus.CONFIRMED,
         },
       }),
-
-      // Total bookings count
-      prisma.booking.count({
-        where: dateFilter,
-      }),
-
-      // Bookings by status
+      prisma.booking.count({ where: dateFilter }),
       prisma.booking.groupBy({
         by: ['status'],
         _count: { status: true },
         where: dateFilter,
       }),
-
-      // Bookings by month (last 12 months) - simplified approach
-      (async () => {
-        const twelveMonthsAgo = new Date()
-        twelveMonthsAgo.setMonth(twelveMonthsAgo.getMonth() - 12)
-        
-        const whereClause: {
-          createdAt?: { gte?: Date; lte?: Date }
-        } = {
-          createdAt: {
-            gte: startDate ? new Date(startDate) : twelveMonthsAgo,
-          },
-        }
-        
-        if (endDate) {
-          whereClause.createdAt = {
-            ...whereClause.createdAt,
-            lte: new Date(endDate),
-          }
-        }
-        
-        const bookings = await prisma.booking.findMany({
-          where: whereClause,
-          select: { createdAt: true },
-        })
-        
-        // Group by month
-        const monthMap = new Map<string, number>()
-        bookings.forEach((booking) => {
-          const month = booking.createdAt.toISOString().substring(0, 7) // YYYY-MM
-          monthMap.set(month, (monthMap.get(month) || 0) + 1)
-        })
-        
-        return Array.from(monthMap.entries())
-          .map(([month, count]) => ({ month, count: BigInt(count) }))
-          .sort((a, b) => b.month.localeCompare(a.month))
-          .slice(0, 12)
-      })(),
-
-      // Top products by bookings
-      prisma.product.findMany({
-        take: 10,
-        include: {
-          _count: {
-            select: { bookingProducts: true },
+      prisma.lesson.aggregate({
+        _sum: { totalPrice: true },
+        where: {
+          ...dateFilter,
+          status: { in: [LessonStatus.CONFIRMED, LessonStatus.COMPLETED] },
+        },
+      }),
+      prisma.lesson.aggregate({
+        _sum: { totalPrice: true },
+        where: {
+          ...dateFilter,
+          status: LessonStatus.CONFIRMED,
+        },
+      }),
+      prisma.lesson.count({ where: dateFilter }),
+      prisma.lesson.groupBy({
+        by: ['status'],
+        _count: { status: true },
+        where: dateFilter,
+      }),
+      prisma.booking.findMany({
+        where: { createdAt: monthlyCreatedAtFilter },
+        select: { createdAt: true },
+      }),
+      prisma.lesson.findMany({
+        where: { createdAt: monthlyCreatedAtFilter },
+        select: { createdAt: true },
+      }),
+      prisma.bookingProduct.findMany({
+        where: {
+          booking: {
+            ...dateFilter,
+            status: { notIn: [BookingStatus.CANCELLED, BookingStatus.NO_SHOW] },
           },
         },
-        orderBy: {
-          bookingProducts: {
-            _count: 'desc',
+        select: {
+          quantity: true,
+          product: {
+            select: {
+              id: true,
+              type: true,
+              price: true,
+              size: true,
+            },
           },
         },
       }),
     ])
 
+    const statusCountMap = new Map<string, number>()
+    for (const item of bookingsByStatus) {
+      statusCountMap.set(item.status, (statusCountMap.get(item.status) || 0) + item._count.status)
+    }
+    for (const item of lessonsByStatus) {
+      statusCountMap.set(item.status, (statusCountMap.get(item.status) || 0) + item._count.status)
+    }
+
+    const monthMap = new Map<string, number>()
+    for (const b of recentBookingsDates) {
+      const month = formatTbilisiYmd(b.createdAt).substring(0, 7)
+      monthMap.set(month, (monthMap.get(month) || 0) + 1)
+    }
+    for (const l of recentLessonsDates) {
+      const month = formatTbilisiYmd(l.createdAt).substring(0, 7)
+      monthMap.set(month, (monthMap.get(month) || 0) + 1)
+    }
+
+    const productQtyMap = new Map<
+      string,
+      { id: string; type: string; price: number; size: string | null; count: number }
+    >()
+    for (const line of bookingProductLines) {
+      const existing = productQtyMap.get(line.product.id)
+      const qty = line.quantity || 1
+      if (existing) {
+        existing.count += qty
+      } else {
+        productQtyMap.set(line.product.id, {
+          id: line.product.id,
+          type: line.product.type,
+          price: line.product.price,
+          size: line.product.size,
+          count: qty,
+        })
+      }
+    }
+
+    const topProducts = Array.from(productQtyMap.values())
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 10)
+
     return NextResponse.json({
       revenue: {
-        total: totalRevenue._sum.totalPrice ?? 0,
-        confirmed: confirmedRevenue._sum.totalPrice ?? 0,
+        total: (bookingTotalRevenue._sum.totalPrice ?? 0) + (lessonTotalRevenue._sum.totalPrice ?? 0),
+        confirmed:
+          (bookingConfirmedRevenue._sum.totalPrice ?? 0) +
+          (lessonConfirmedRevenue._sum.totalPrice ?? 0),
       },
       bookings: {
-        total: totalBookings,
-        byStatus: bookingsByStatus.map((item) => ({
-          status: item.status,
-          count: item._count.status,
+        total: totalBookingsCount + totalLessonsCount,
+        byStatus: Array.from(statusCountMap.entries()).map(([status, count]) => ({
+          status,
+          count,
         })),
-        byMonth: bookingsByMonth.map((item) => ({
-          month: item.month,
-          count: Number(item.count),
-        })),
+        byMonth: Array.from(monthMap.entries())
+          .map(([month, count]) => ({ month, count }))
+          .sort((a, b) => b.month.localeCompare(a.month))
+          .slice(0, 12),
       },
       topProducts: topProducts.map((product) => ({
         id: product.id,
         type: product.type,
         price: product.price,
         size: product.size,
-        bookingsCount: product._count.bookingProducts,
+        bookingsCount: product.count,
       })),
     })
   } catch (error) {

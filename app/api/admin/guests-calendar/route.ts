@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { requireAdminSession } from '@/lib/admin-session'
 import prisma from '@/lib/prisma'
 import { BookingStatus } from '@/app/generated/prisma/enums'
 import {
@@ -6,6 +7,7 @@ import {
   businessDayEnd,
   businessDayStart,
   formatUtcYmd,
+  getTodayTbilisiYmd,
   isYmd,
   utcDayEnd,
   utcDayStart,
@@ -19,7 +21,17 @@ function daysInMonth(year: number, month: number) {
   return new Date(year, month, 0).getDate()
 }
 
+function resolveRentalGuestCount(numberOfPeople: string | null, participants: unknown): number {
+  const parsed = numberOfPeople ? parseInt(numberOfPeople, 10) : NaN
+  if (Number.isInteger(parsed) && parsed > 0) return parsed
+  if (Array.isArray(participants) && participants.length > 0) return participants.length
+  return 1
+}
+
 export async function GET(request: Request) {
+  const unauthorized = await requireAdminSession(request)
+  if (unauthorized) return unauthorized
+
   try {
     const { searchParams } = new URL(request.url)
     const dateFrom = searchParams.get('dateFrom')
@@ -41,8 +53,9 @@ export async function GET(request: Request) {
       startYmd = dateFrom
       endYmd = dateTo
     } else {
-      year = parseInt(searchParams.get('year') || String(new Date().getFullYear()), 10)
-      month = parseInt(searchParams.get('month') || String(new Date().getMonth() + 1), 10)
+      const todayParts = getTodayTbilisiYmd().split('-')
+      year = parseInt(searchParams.get('year') || todayParts[0], 10)
+      month = parseInt(searchParams.get('month') || todayParts[1], 10)
       if (month < 1 || month > 12 || !Number.isFinite(year)) {
         return NextResponse.json({ message: 'Invalid year or month' }, { status: 400 })
       }
@@ -80,7 +93,7 @@ export async function GET(request: Request) {
           startDate: { lte: businessDayEnd(endYmd)! },
           endDate: { gte: businessDayStart(startYmd)! },
         },
-        select: { startDate: true, endDate: true },
+        select: { startDate: true, endDate: true, numberOfPeople: true, participants: true },
       }),
       prisma.lesson.findMany({
         where: {
@@ -94,9 +107,10 @@ export async function GET(request: Request) {
     for (const booking of bookings) {
       const bStart = booking.startDate.getTime()
       const bEnd = booking.endDate.getTime()
+      const guestsForBooking = resolveRentalGuestCount(booking.numberOfPeople, booking.participants)
       for (const day of dayBounds) {
         if (bStart <= day.endMs && bEnd >= day.startMs) {
-          dates[day.key] += 1
+          dates[day.key] += guestsForBooking
         }
       }
     }

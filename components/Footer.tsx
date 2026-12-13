@@ -134,7 +134,7 @@ export default function Footer() {
                 </Link>
               </li>
               <li>
-                <Link href="/booking?type=VEHICLES" className="text-neutral-400 transition-colors hover:text-white">
+                <Link href="/booking?type=SKI" className="text-neutral-400 transition-colors hover:text-white">
                   {t('service2')}
                 </Link>
               </li>

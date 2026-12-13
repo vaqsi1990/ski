@@ -1,17 +1,33 @@
 import { NextResponse } from 'next/server'
+import { requireAdminSession } from '@/lib/admin-session'
 import prisma from '@/lib/prisma'
 
 export const dynamic = 'force-dynamic'
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const unauthorized = await requireAdminSession(request)
+  if (unauthorized) return unauthorized
+
   try {
     const { id } = await params
     const body = await request.json()
     const { firstname, lastname } = body
 
     const updateData: { firstname?: string; lastname?: string } = {}
-    if (firstname !== undefined) updateData.firstname = String(firstname).trim()
-    if (lastname !== undefined) updateData.lastname = String(lastname).trim()
+    if (firstname !== undefined) {
+      const cleanFirst = String(firstname).trim()
+      if (!cleanFirst) {
+        return NextResponse.json({ message: 'First name cannot be empty' }, { status: 400 })
+      }
+      updateData.firstname = cleanFirst
+    }
+    if (lastname !== undefined) {
+      const cleanLast = String(lastname).trim()
+      if (!cleanLast) {
+        return NextResponse.json({ message: 'Last name cannot be empty' }, { status: 400 })
+      }
+      updateData.lastname = cleanLast
+    }
 
     if (Object.keys(updateData).length === 0) {
       return NextResponse.json({ message: 'No fields to update' }, { status: 400 })
@@ -35,6 +51,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 }
 
 export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const unauthorized = await requireAdminSession(request)
+  if (unauthorized) return unauthorized
+
   try {
     const { id } = await params
     await prisma.teacher.delete({

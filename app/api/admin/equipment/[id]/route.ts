@@ -1,10 +1,14 @@
 import { NextResponse } from 'next/server'
+import { requireAdminSession } from '@/lib/admin-session'
 import prisma from '@/lib/prisma'
 import { ProductType, ProductSize } from '@/app/generated/prisma/enums'
 
 export const dynamic = 'force-dynamic'
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const unauthorized = await requireAdminSession(request)
+  if (unauthorized) return unauthorized
+
   try {
     const { id } = await params
     const product = await prisma.product.findUnique({
@@ -40,9 +44,20 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 }
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const unauthorized = await requireAdminSession(request)
+  if (unauthorized) return unauthorized
+
   try {
     const { id } = await params
     const body = await request.json()
+
+    const existing = await prisma.product.findUnique({
+      where: { id },
+      select: { id: true, type: true, size: true },
+    })
+    if (!existing) {
+      return NextResponse.json({ message: 'Product not found' }, { status: 404 })
+    }
 
     const updateData: {
       type?: ProductType
@@ -57,13 +72,22 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     if (body.type && Object.values(ProductType).includes(body.type)) {
       updateData.type = body.type as ProductType
     }
-    if (body.price !== undefined) updateData.price = parseFloat(body.price)
-    
+    if (body.price !== undefined) {
+      const parsedPrice = Number(body.price)
+      if (!Number.isFinite(parsedPrice) || parsedPrice <= 0) {
+        return NextResponse.json({ message: 'Price must be a positive number' }, { status: 400 })
+      }
+      updateData.price = parsedPrice
+    }
+
+    const effectiveType = updateData.type ?? existing.type
     const sizeRequiringTypes: ProductType[] = [ProductType.ADULT_CLOTH]
-    if (body.size !== undefined) {
-      const productType = (body.type || updateData.type) as ProductType
-      const shouldHaveSize = productType && sizeRequiringTypes.includes(productType)
-      if (shouldHaveSize && body.size && Object.values(ProductSize).includes(body.size)) {
+    const shouldHaveSize = sizeRequiringTypes.includes(effectiveType)
+
+    if (!shouldHaveSize) {
+      updateData.size = null
+    } else if (body.size !== undefined) {
+      if (body.size && Object.values(ProductSize).includes(body.size)) {
         updateData.size = body.size as ProductSize
       } else {
         updateData.size = null
@@ -112,6 +136,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 }
 
 export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const unauthorized = await requireAdminSession(request)
+  if (unauthorized) return unauthorized
+
   try {
     const { id } = await params
     await prisma.product.delete({

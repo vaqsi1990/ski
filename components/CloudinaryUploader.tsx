@@ -2,7 +2,7 @@
 "use client";
 
 import { UploadButton } from "@/utils/uploadthing";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Image from "next/image";
 type ImageUploadProps = {
   onChange: (urls: string[]) => void;
@@ -11,6 +11,10 @@ type ImageUploadProps = {
 
 const ImageUpload = ({ onChange, value }: ImageUploadProps): React.JSX.Element => {
   const [imageUrls, setImageUrls] = useState<string[]>(value || []);
+
+  useEffect(() => {
+    setImageUrls(value || []);
+  }, [value]);
 
   const handleUploadComplete = (res: { url: string }[]) => {
     const urls = res.map((file) => file.url);
@@ -55,6 +59,7 @@ const ImageUpload = ({ onChange, value }: ImageUploadProps): React.JSX.Element =
                   {index + 1}
                 </div>
                 <button
+                  type="button"
                   onClick={() => {
                     const newUrls = imageUrls.filter((_, i) => i !== index);
                     setImageUrls(newUrls);

@@ -1,6 +1,6 @@
 'use client'
 
-import React from 'react'
+import React, { useEffect, useState } from 'react'
 
 type CountryOption = {
   code: string
@@ -38,18 +38,25 @@ const DIAL_MATCH_ORDER = COUNTRY_OPTIONS.filter((c) => c.dial !== '+').sort(
   (a, b) => b.dial.length - a.dial.length,
 )
 
-function parsePhoneValue(value: string): { dial: string; national: string } {
+function parsePhoneValue(
+  value: string,
+  preferredDial?: string,
+): { dial: string; national: string } {
   const trimmed = value.trim()
   if (!trimmed) {
-    return { dial: '+995', national: '' }
+    return { dial: preferredDial || '+995', national: '' }
   }
 
   const digits = trimmed.replace(/\D/g, '')
   if (!digits) {
-    return { dial: '+', national: '' }
+    return { dial: preferredDial || '+', national: '' }
   }
 
   const withPlus = `+${digits}`
+  if (preferredDial === '+7' && withPlus.startsWith('+7')) {
+    return { dial: '+7', national: digits.slice(1) }
+  }
+
   for (const option of DIAL_MATCH_ORDER) {
     if (withPlus.startsWith(option.dial)) {
       const rest = digits.slice(option.dial.length - 1)
@@ -66,7 +73,7 @@ function parsePhoneValue(value: string): { dial: string; national: string } {
     return { dial: '+995', national: digits }
   }
 
-  return { dial: '+', national: digits }
+  return { dial: preferredDial || '+', national: digits }
 }
 
 type MobilePhoneInputProps = {
@@ -84,22 +91,35 @@ export default function MobilePhoneInput({
   hasError = false,
   placeholder = '577 61 41 51',
 }: MobilePhoneInputProps) {
-  const { dial, national } = parsePhoneValue(value)
+  const [selectedDial, setSelectedDial] = useState<string>(() => parsePhoneValue(value).dial)
+
+  useEffect(() => {
+    if (!value.trim()) return
+    const parsed = parsePhoneValue(value, selectedDial)
+    setSelectedDial(parsed.dial)
+  }, [value, selectedDial])
+
+  const parsed = parsePhoneValue(value, selectedDial)
+  const dial = selectedDial
+  const national = parsed.national
 
   const handleDialChange = (nextDial: string) => {
+    setSelectedDial(nextDial)
     const cleanNational = national.replace(/\D/g, '')
     if (nextDial === '+') {
-      onChange(cleanNational ? `+${cleanNational}` : '+')
+      onChange(cleanNational ? `+${cleanNational}` : '')
       return
     }
     const dialDigits = nextDial.replace(/\D/g, '')
-    onChange(`${dialDigits}${cleanNational}`)
+    onChange(cleanNational ? `${dialDigits}${cleanNational}` : '')
   }
 
   const handleNationalChange = (rawInput: string) => {
     const trimmed = rawInput.trim()
     if (trimmed.startsWith('+')) {
       const allDigits = trimmed.replace(/\D/g, '')
+      const reparsed = parsePhoneValue(allDigits ? `+${allDigits}` : '+')
+      setSelectedDial(reparsed.dial)
       onChange(allDigits ? `+${allDigits}` : '+')
       return
     }
@@ -113,6 +133,14 @@ export default function MobilePhoneInput({
       return
     }
     const dialDigits = dial.replace(/\D/g, '')
+    if (
+      dialDigits.length > 0 &&
+      cleanDigits.startsWith(dialDigits) &&
+      cleanDigits.length >= dialDigits.length + 7
+    ) {
+      onChange(cleanDigits)
+      return
+    }
     onChange(`${dialDigits}${cleanDigits}`)
   }
 

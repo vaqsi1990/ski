@@ -101,8 +101,8 @@ export function generateMetadataForPage(
       images: [
         {
           url: ogImageUrl,
-          width: 1200,
-          height: 630,
+          width: 1600,
+          height: 914,
           alt: ogAlt[locale] || ogAlt.en,
         },
       ],

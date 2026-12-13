@@ -1,5 +1,5 @@
 import { NextIntlClientProvider } from 'next-intl'
-import { getMessages } from "next-intl/server";
+import { getMessages, setRequestLocale } from "next-intl/server";
 import { notFound } from 'next/navigation'
 import {routing} from '@/i18n/routing';
 import Header from '@/components/Header'
@@ -88,6 +88,7 @@ export default async function LocaleLayout({
     notFound();
   }
 
+  setRequestLocale(locale);
   const messages = await getMessages()
 
   // Locale is already using proper ISO 639-1 language codes (ka, en, ru)

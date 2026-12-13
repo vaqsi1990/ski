@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useEffect, useState } from 'react'
+import React, { Suspense, useEffect, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { useTranslations } from 'next-intl'
 import { Link } from '@/i18n/navigation'
@@ -46,7 +46,7 @@ function statusBadgeStyle(status: string): string {
   return 'bg-amber-100 text-amber-800'
 }
 
-export default function BookingStatusPage() {
+function BookingStatusContent() {
   const searchParams = useSearchParams()
   const initialRef = searchParams.get('ref') || ''
   const tStatus = useTranslations('bookingFlow.statusPage')
@@ -85,6 +85,9 @@ export default function BookingStatusPage() {
       })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) {
+        if (res.status === 404) {
+          throw new Error(tStatus('notFound'))
+        }
         throw new Error(data.message || tStatus('notFound'))
       }
       setResult(data as StatusLookupResult)
@@ -96,6 +99,7 @@ export default function BookingStatusPage() {
   }
 
   const formatDateOnly = (iso: string) => {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso
     const d = new Date(iso)
     if (Number.isNaN(d.getTime())) return iso
     return d.toISOString().slice(0, 10)
@@ -277,5 +281,13 @@ export default function BookingStatusPage() {
         </div>
       </div>
     </div>
+  )
+}
+
+export default function BookingStatusPage() {
+  return (
+    <Suspense fallback={null}>
+      <BookingStatusContent />
+    </Suspense>
   )
 }

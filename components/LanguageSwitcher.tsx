@@ -28,28 +28,21 @@ const LanguageSwitcher = () => {
     // Construct the new URL with the new locale and preserved query params
     if (typeof window !== 'undefined') {
       const currentPath = window.location.pathname
-      // Remove current locale prefix if present
-      const localePrefix = `/${locale}`
-      let pathWithoutLocale = currentPath
-      
-      // Check if path starts with any locale prefix
-      for (const loc of routing.locales) {
-        if (currentPath.startsWith(`/${loc}`)) {
-          pathWithoutLocale = currentPath.slice(`/${loc}`.length)
-          break
-        }
-      }
-      
-      // Ensure path starts with /
-      if (!pathWithoutLocale.startsWith('/')) {
+      const localeMatch = currentPath.match(/^\/(ka|en|ru)(?=\/|$)/)
+      let pathWithoutLocale = localeMatch
+        ? currentPath.slice(localeMatch[0].length)
+        : currentPath
+
+      if (pathWithoutLocale && !pathWithoutLocale.startsWith('/')) {
         pathWithoutLocale = `/${pathWithoutLocale}`
       }
-      
-      // Build new path with new locale
-      const newLocalePath = `/${newLocale}${pathWithoutLocale}`
+
+      const newLocalePath =
+        pathWithoutLocale === '/' || pathWithoutLocale === ''
+          ? `/${newLocale}`
+          : `/${newLocale}${pathWithoutLocale}`
       const fullUrl = queryString ? `${newLocalePath}?${queryString}` : newLocalePath
-      
-      // Navigate to the new URL, preserving query parameters
+
       window.location.href = fullUrl
     } else {
       // Fallback for SSR

@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { requireAdminSession } from '@/lib/admin-session'
 import prisma from '@/lib/prisma'
 import { BookingStatus, LessonStatus } from '@/app/generated/prisma/enums'
 import {
@@ -7,6 +8,8 @@ import {
   sendRentalBookingEmail,
   sendReviewRequestEmail,
 } from '@/lib/booking-email'
+import { formatUtcYmd } from '@/lib/date-range'
+import { partitionNonClashingLessonIds } from '@/lib/lesson-clashes'
 
 export const dynamic = 'force-dynamic'
 
@@ -18,6 +21,9 @@ type BulkItemInput = {
 }
 
 export async function POST(request: Request) {
+  const unauthorized = await requireAdminSession(request)
+  if (unauthorized) return unauthorized
+
   try {
     const body = await request.json()
     const action = body?.action as string | undefined
@@ -161,95 +167,169 @@ export async function POST(request: Request) {
       if (lessonIds.length > 0) {
         if (isLessonStatus) {
           const targetLessonStatus = status as LessonStatus
-          const shouldNotifyLessons =
-            targetLessonStatus === LessonStatus.CONFIRMED ||
-            targetLessonStatus === LessonStatus.CANCELLED
-          const lessonsToNotify = shouldNotifyLessons
-            ? await prisma.lesson.findMany({
-                where: {
-                  id: { in: lessonIds },
-                  status: { not: targetLessonStatus },
-                },
-                include: { teacher: true },
-              })
-            : []
+          let targetLessonIds = lessonIds
 
-          const lessonsForReview =
-            targetLessonStatus === LessonStatus.COMPLETED
+          if (targetLessonStatus !== LessonStatus.CANCELLED) {
+            const targetLessons = await prisma.lesson.findMany({
+              where: { id: { in: lessonIds } },
+              select: {
+                id: true,
+                bookingNumber: true,
+                teacherId: true,
+                date: true,
+                startTime: true,
+                duration: true,
+                status: true,
+                firstName: true,
+                lastName: true,
+              },
+            })
+            const teacherIds = Array.from(
+              new Set(targetLessons.map((l) => l.teacherId).filter((tid): tid is string => Boolean(tid))),
+            )
+            const dates = targetLessons.map((l) => l.date)
+            const minDate = dates.length > 0 ? new Date(Math.min(...dates.map((d) => d.getTime()))) : null
+            const maxDate = dates.length > 0 ? new Date(Math.max(...dates.map((d) => d.getTime()))) : null
+            const existingActive =
+              teacherIds.length > 0 && minDate && maxDate
+                ? await prisma.lesson.findMany({
+                    where: {
+                      teacherId: { in: teacherIds },
+                      id: { notIn: lessonIds },
+                      status: { not: LessonStatus.CANCELLED },
+                      date: { gte: minDate, lte: maxDate },
+                    },
+                    select: {
+                      id: true,
+                      bookingNumber: true,
+                      teacherId: true,
+                      date: true,
+                      startTime: true,
+                      duration: true,
+                      status: true,
+                      firstName: true,
+                      lastName: true,
+                    },
+                  })
+                : []
+
+            const partitioned = partitionNonClashingLessonIds(
+              targetLessons.map((l) => ({
+                id: l.id,
+                bookingNumber: l.bookingNumber,
+                teacherId: l.teacherId,
+                date: formatUtcYmd(l.date),
+                startTime: l.startTime,
+                duration: l.duration,
+                status: l.status,
+                customer: `${l.firstName} ${l.lastName}`.trim(),
+              })),
+              existingActive.map((l) => ({
+                id: l.id,
+                bookingNumber: l.bookingNumber,
+                teacherId: l.teacherId,
+                date: formatUtcYmd(l.date),
+                startTime: l.startTime,
+                duration: l.duration,
+                status: l.status,
+                customer: `${l.firstName} ${l.lastName}`.trim(),
+              })),
+            )
+            targetLessonIds = partitioned.allowedIds
+            skippedCount += partitioned.skippedIds.length
+          }
+
+          if (targetLessonIds.length > 0) {
+            const shouldNotifyLessons =
+              targetLessonStatus === LessonStatus.CONFIRMED ||
+              targetLessonStatus === LessonStatus.CANCELLED
+            const lessonsToNotify = shouldNotifyLessons
               ? await prisma.lesson.findMany({
                   where: {
-                    id: { in: lessonIds },
-                    reviewEmailSentAt: null,
-                    status: { not: LessonStatus.COMPLETED },
+                    id: { in: targetLessonIds },
+                    status: { not: targetLessonStatus },
                   },
+                  include: { teacher: true },
                 })
               : []
 
-          const updatedLessons = await prisma.lesson.updateMany({
-            where: { id: { in: lessonIds } },
-            data: { status: targetLessonStatus },
-          })
-          updatedCount += updatedLessons.count
+            const lessonsForReview =
+              targetLessonStatus === LessonStatus.COMPLETED
+                ? await prisma.lesson.findMany({
+                    where: {
+                      id: { in: targetLessonIds },
+                      reviewEmailSentAt: null,
+                      status: { not: LessonStatus.COMPLETED },
+                    },
+                  })
+                : []
 
-          if (lessonsToNotify.length > 0) {
-            const lessonEmailResults = await Promise.allSettled(
-              lessonsToNotify.map((lesson) =>
-                sendLessonBookingEmail({
-                  locale: lesson.locale,
-                  bookingId: lesson.bookingNumber || lesson.id,
-                  status: targetLessonStatus,
-                  recipients: lessonRecipientsFromJson(lesson.participants, {
-                    firstName: lesson.firstName,
-                    lastName: lesson.lastName,
-                    email: lesson.email,
-                    phoneNumber: lesson.phoneNumber,
+            const updatedLessons = await prisma.lesson.updateMany({
+              where: { id: { in: targetLessonIds } },
+              data: { status: targetLessonStatus },
+            })
+            updatedCount += updatedLessons.count
+
+            if (lessonsToNotify.length > 0) {
+              const lessonEmailResults = await Promise.allSettled(
+                lessonsToNotify.map((lesson) =>
+                  sendLessonBookingEmail({
+                    locale: lesson.locale,
+                    bookingId: lesson.bookingNumber || lesson.id,
+                    status: targetLessonStatus,
+                    recipients: lessonRecipientsFromJson(lesson.participants, {
+                      firstName: lesson.firstName,
+                      lastName: lesson.lastName,
+                      email: lesson.email,
+                      phoneNumber: lesson.phoneNumber,
+                    }),
+                    lessonType: lesson.lessonType,
+                    level: lesson.level,
+                    language: lesson.language,
+                    date: lesson.date,
+                    startTime: lesson.startTime,
+                    duration: lesson.duration,
+                    numberOfPeople: lesson.numberOfPeople,
+                    totalPrice: lesson.totalPrice,
+                    teacherName: lesson.teacher
+                      ? `${lesson.teacher.firstname} ${lesson.teacher.lastname}`
+                      : null,
                   }),
-                  lessonType: lesson.lessonType,
-                  level: lesson.level,
-                  language: lesson.language,
-                  date: lesson.date,
-                  startTime: lesson.startTime,
-                  duration: lesson.duration,
-                  numberOfPeople: lesson.numberOfPeople,
-                  totalPrice: lesson.totalPrice,
-                  teacherName: lesson.teacher
-                    ? `${lesson.teacher.firstname} ${lesson.teacher.lastname}`
-                    : null,
+                ),
+              )
+              for (const res of lessonEmailResults) {
+                if (res.status === 'fulfilled') {
+                  if (res.value.sent) emailSentCount++
+                  else if (!emailError && res.value.error) emailError = res.value.error
+                }
+              }
+            }
+
+            if (lessonsForReview.length > 0) {
+              const sentIds: string[] = []
+              await Promise.allSettled(
+                lessonsForReview.map(async (l) => {
+                  const sent = await sendReviewRequestEmail({
+                    locale: l.locale,
+                    to: l.email,
+                    firstName: l.firstName,
+                    lastName: l.lastName,
+                    bookingId: l.bookingNumber || l.id,
+                    kind: 'lesson',
+                  })
+                  if (sent) sentIds.push(l.id)
                 }),
-              ),
-            )
-            for (const res of lessonEmailResults) {
-              if (res.status === 'fulfilled') {
-                if (res.value.sent) emailSentCount++
-                else if (!emailError && res.value.error) emailError = res.value.error
+              )
+              if (sentIds.length > 0) {
+                await prisma.lesson.updateMany({
+                  where: { id: { in: sentIds } },
+                  data: { reviewEmailSentAt: new Date() },
+                })
               }
             }
           }
-
-          if (lessonsForReview.length > 0) {
-            const sentIds: string[] = []
-            await Promise.allSettled(
-              lessonsForReview.map(async (l) => {
-                const sent = await sendReviewRequestEmail({
-                  locale: l.locale,
-                  to: l.email,
-                  firstName: l.firstName,
-                  lastName: l.lastName,
-                  bookingId: l.bookingNumber || l.id,
-                  kind: 'lesson',
-                })
-                if (sent) sentIds.push(l.id)
-              }),
-            )
-            if (sentIds.length > 0) {
-              await prisma.lesson.updateMany({
-                where: { id: { in: sentIds } },
-                data: { reviewEmailSentAt: new Date() },
-              })
-            }
-          }
         } else {
-          skippedCount = lessonIds.length
+          skippedCount += lessonIds.length
         }
       }
 

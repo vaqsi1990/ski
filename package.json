@@ -12,7 +12,6 @@
   "dependencies": {
     "@prisma/adapter-pg": "^7.2.0",
     "@prisma/client": "^7.2.0",
-    "@types/react-datepicker": "^6.2.0",
     "@uploadthing/react": "^7.3.3",
     "dotenv": "^17.2.3",
     "framer-motion": "^12.23.26",
@@ -34,6 +33,7 @@
     "@tailwindcss/postcss": "^4",
     "@types/node": "^20",
     "@types/react": "^19",
+    "@types/react-datepicker": "^6.2.0",
     "@types/react-dom": "^19",
     "@types/xlsx": "^0.0.35",
     "eslint": "^9",

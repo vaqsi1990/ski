@@ -1,9 +1,13 @@
 import { NextResponse } from 'next/server'
+import { requireAdminSession } from '@/lib/admin-session'
 import prisma from '@/lib/prisma'
 
 export const dynamic = 'force-dynamic'
 
-export async function GET() {
+export async function GET(request: Request) {
+  const unauthorized = await requireAdminSession(request)
+  if (unauthorized) return unauthorized
+
   try {
     const prices = await prisma.priceList.findMany({
       orderBy: { createdAt: 'asc' },
@@ -17,6 +21,9 @@ export async function GET() {
 }
 
 export async function PUT(request: Request) {
+  const unauthorized = await requireAdminSession(request)
+  if (unauthorized) return unauthorized
+
   try {
     const body = await request.json()
     const { prices } = body
@@ -25,10 +32,34 @@ export async function PUT(request: Request) {
       return NextResponse.json({ message: 'Prices must be an array' }, { status: 400 })
     }
 
+    const sanitizedPrices: Array<{
+      itemKey: string
+      type: string
+      includes: string
+      price: string
+    }> = []
+
+    for (const raw of prices) {
+      if (!raw || typeof raw !== 'object') {
+        return NextResponse.json({ message: 'Invalid price entry' }, { status: 400 })
+      }
+      const entry = raw as Record<string, unknown>
+      const itemKey = typeof entry.itemKey === 'string' ? entry.itemKey.trim() : ''
+      const type = typeof entry.type === 'string' ? entry.type.trim() : ''
+      const includes = typeof entry.includes === 'string' ? entry.includes.trim() : ''
+      const price = typeof entry.price === 'string' || typeof entry.price === 'number'
+        ? String(entry.price).trim()
+        : ''
+      if (!itemKey || !type || !price) {
+        return NextResponse.json({ message: 'Each price entry must have itemKey, type, and price' }, { status: 400 })
+      }
+      sanitizedPrices.push({ itemKey, type, includes, price })
+    }
+
     // Update or create each price
     const results = await Promise.all(
-      prices.map(async (price: { itemKey: string; type: string; includes: string; price: string }) => {
-        return prisma.priceList.upsert({
+      sanitizedPrices.map((price) =>
+        prisma.priceList.upsert({
           where: { itemKey: price.itemKey },
           update: {
             type: price.type,
@@ -41,8 +72,8 @@ export async function PUT(request: Request) {
             includes: price.includes,
             price: price.price,
           },
-        })
-      })
+        }),
+      ),
     )
 
     return NextResponse.json({ prices: results })

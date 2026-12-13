@@ -1,16 +1,23 @@
 import { NextResponse } from 'next/server'
+import { requireAdminSession } from '@/lib/admin-session'
 import prisma from '@/lib/prisma'
-import { ProductType } from '@/app/generated/prisma/enums'
+import { ProductSize, ProductType } from '@/app/generated/prisma/enums'
 import type { Prisma } from '@/app/generated/prisma/client'
 
 export const dynamic = 'force-dynamic'
 
 export async function GET(request: Request) {
+  const unauthorized = await requireAdminSession(request)
+  if (unauthorized) return unauthorized
+
   try {
     const { searchParams } = new URL(request.url)
     const type = searchParams.get('type')
-    const page = parseInt(searchParams.get('page') || '1')
-    const limit = parseInt(searchParams.get('limit') || '20')
+    const rawPage = Number(searchParams.get('page') || '1')
+    const rawLimit = Number(searchParams.get('limit') || '20')
+    const page = Number.isFinite(rawPage) && rawPage >= 1 ? Math.floor(rawPage) : 1
+    const limit =
+      Number.isFinite(rawLimit) && rawLimit >= 1 ? Math.min(200, Math.floor(rawLimit)) : 20
     const skip = (page - 1) * limit
 
     const where: Prisma.ProductWhereInput = {}
@@ -53,7 +60,7 @@ export async function GET(request: Request) {
         total,
         page,
         limit,
-        totalPages: Math.ceil(total / limit),
+        totalPages: Math.max(1, Math.ceil(total / limit)),
       },
     })
   } catch (error) {
@@ -63,11 +70,14 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const unauthorized = await requireAdminSession(request)
+  if (unauthorized) return unauthorized
+
   try {
     const body = await request.json()
     const { type, price, size, standard, professional, stock, description } = body
 
-    if (!type || price === undefined) {
+    if (!type || price === undefined || price === '') {
       return NextResponse.json({ message: 'Missing required fields' }, { status: 400 })
     }
 
@@ -75,8 +85,17 @@ export async function POST(request: Request) {
       return NextResponse.json({ message: 'Invalid product type' }, { status: 400 })
     }
 
+    const parsedPrice = Number(price)
+    if (!Number.isFinite(parsedPrice) || parsedPrice <= 0) {
+      return NextResponse.json({ message: 'Price must be a positive number' }, { status: 400 })
+    }
+
     const sizeRequiringTypes: ProductType[] = [ProductType.ADULT_CLOTH]
     const shouldHaveSize = (sizeRequiringTypes as readonly ProductType[]).includes(type)
+    const validSize =
+      shouldHaveSize && size && Object.values(ProductSize).includes(size as ProductSize)
+        ? (size as ProductSize)
+        : null
     const parsedStock =
       stock === null || stock === undefined || stock === ''
         ? null
@@ -85,8 +104,8 @@ export async function POST(request: Request) {
     const product = await prisma.product.create({
       data: {
         type: type as ProductType,
-        price: parseFloat(price),
-        size: shouldHaveSize && size ? size : null,
+        price: parsedPrice,
+        size: validSize,
         standard: standard === true,
         professional: professional === true,
         stock: Number.isFinite(parsedStock) ? parsedStock : null,

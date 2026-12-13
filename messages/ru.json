@@ -42,16 +42,16 @@
       "skis": {
         "name": "Лыжи/Сноуборды",
         "description": "Премиум качество лыж для всех уровней",
-        "price": "От £25/день"
+        "price": "От 50₾/день"
       },
       "accessories": {
         "name": "Аксессуары",
-        "price": "От £15/день"
+        "price": "От 10₾/день"
       },
       "snowboards": {
         "name": "Техника",
         "description": "Высокопроизводительные сноуборды для всех райдеров",
-        "price": "От £50/день"
+        "price": "От 70₾/день"
       },
       "lessons": {
         "name": "Уроки",
@@ -125,7 +125,7 @@
     "quickLinks": "Быстрые ссылки",
     "services": "Услуги",
     "contact": "Контакты",
-    "location": "Gudauri, Redco IV Block",
+    "location": "Гудаури, Редко IV блок",
     "phone": "+995 57761 41 51",
     "email": "Fanatic.ski@yahoo.com",
     "followUs": "Следите за нами:",

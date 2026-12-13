@@ -1,11 +1,15 @@
 import { NextResponse } from 'next/server'
+import { requireAdminSession } from '@/lib/admin-session'
 import prisma from '@/lib/prisma'
 import { BookingStatus, LessonStatus } from '@/app/generated/prisma/enums'
 import { businessDayStart, getTodayTbilisiYmd, utcDayStart } from '@/lib/date-range'
 
 export const dynamic = 'force-dynamic'
 
-export async function GET() {
+export async function GET(request: Request) {
+  const unauthorized = await requireAdminSession(request)
+  if (unauthorized) return unauthorized
+
   try {
     const todayYmd = getTodayTbilisiYmd()
     const todayStart = businessDayStart(todayYmd)!

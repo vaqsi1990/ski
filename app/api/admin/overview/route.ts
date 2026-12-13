@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { requireAdminSession } from '@/lib/admin-session'
 import prisma from '@/lib/prisma'
 import { BookingStatus, LessonStatus } from '@/app/generated/prisma/enums'
 import {
@@ -10,6 +11,7 @@ import {
   utcDayEnd,
   utcDayStart,
 } from '@/lib/date-range'
+import { formatItemSpecsSummary } from '@/lib/item-specs'
 import {
   findLessonClashesForTeacher,
   formatEndTime,
@@ -18,7 +20,17 @@ import {
 
 export const dynamic = 'force-dynamic'
 
-export async function GET() {
+function resolveRentalGuestCount(numberOfPeople: string | null, participants: unknown): number {
+  const parsed = numberOfPeople ? parseInt(numberOfPeople, 10) : NaN
+  if (Number.isInteger(parsed) && parsed > 0) return parsed
+  if (Array.isArray(participants) && participants.length > 0) return participants.length
+  return 1
+}
+
+export async function GET(request: Request) {
+  const unauthorized = await requireAdminSession(request)
+  if (unauthorized) return unauthorized
+
   try {
     const todayYmd = getTodayTbilisiYmd()
     const tomorrowYmd = addDaysYmd(todayYmd, 1)
@@ -117,20 +129,22 @@ export async function GET() {
         include: { teacher: true },
       }),
       // Guests on today: bookings spanning today (exclude cancelled & no_show)
-      prisma.booking.count({
+      prisma.booking.findMany({
         where: {
           status: { notIn: [BookingStatus.CANCELLED, BookingStatus.NO_SHOW] },
           startDate: { lte: todayEnd },
           endDate: { gte: todayStart },
         },
+        select: { numberOfPeople: true, participants: true },
       }),
       // Guests tomorrow: bookings spanning tomorrow
-      prisma.booking.count({
+      prisma.booking.findMany({
         where: {
           status: { notIn: [BookingStatus.CANCELLED, BookingStatus.NO_SHOW] },
           startDate: { lte: tomorrowEnd },
           endDate: { gte: tomorrowStart },
         },
+        select: { numberOfPeople: true, participants: true },
       }),
       // Lesson guests today
       prisma.lesson.aggregate({
@@ -251,10 +265,17 @@ export async function GET() {
     ])
 
     const formatProductsList = (
-      products: Array<{ product: { type: string; size: string | null } }>,
+      products: Array<{
+        quantity: number
+        details: unknown
+        product: { type: string; size: string | null }
+      }>,
     ) =>
       products
-        .map((bp) => `${bp.product.type.replace(/_/g, ' ')}${bp.product.size ? ` (${bp.product.size})` : ''}`)
+        .map((bp) => {
+          const specs = formatItemSpecsSummary(bp.details)
+          return `${bp.quantity > 1 ? `${bp.quantity}× ` : ''}${bp.product.type.replace(/_/g, ' ')}${!specs && bp.product.size ? ` (${bp.product.size})` : ''}${specs ? ` [${specs}]` : ''}`
+        })
         .join(', ') || '—'
 
     const bookings = recentBookings.map((booking) => ({
@@ -388,8 +409,16 @@ export async function GET() {
       }
     })
 
-    const todayGuests = todayBookingGuests + (todayLessonGuests._sum.numberOfPeople ?? 0)
-    const tomorrowGuests = tomorrowBookingGuests + (tomorrowLessonGuests._sum.numberOfPeople ?? 0)
+    const todayBookingGuestsCount = todayBookingGuests.reduce(
+      (sum, b) => sum + resolveRentalGuestCount(b.numberOfPeople, b.participants),
+      0,
+    )
+    const tomorrowBookingGuestsCount = tomorrowBookingGuests.reduce(
+      (sum, b) => sum + resolveRentalGuestCount(b.numberOfPeople, b.participants),
+      0,
+    )
+    const todayGuests = todayBookingGuestsCount + (todayLessonGuests._sum.numberOfPeople ?? 0)
+    const tomorrowGuests = tomorrowBookingGuestsCount + (tomorrowLessonGuests._sum.numberOfPeople ?? 0)
     const todayRevenue = (todayBookingRevenue._sum.totalPrice ?? 0) + (todayLessonRevenue._sum.totalPrice ?? 0)
     const weekRevenue = (weekBookingRevenue._sum.totalPrice ?? 0) + (weekLessonRevenue._sum.totalPrice ?? 0)
 

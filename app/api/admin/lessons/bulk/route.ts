@@ -1,13 +1,19 @@
 import { NextResponse } from 'next/server'
+import { requireAdminSession } from '@/lib/admin-session'
 import prisma from '@/lib/prisma'
 import { LessonStatus } from '@/app/generated/prisma/enums'
 import { lessonRecipientsFromJson, sendLessonBookingEmail, sendReviewRequestEmail } from '@/lib/booking-email'
+import { formatUtcYmd } from '@/lib/date-range'
+import { partitionNonClashingLessonIds } from '@/lib/lesson-clashes'
 
 export const dynamic = 'force-dynamic'
 
 const MAX_BULK_IDS = 100
 
 export async function POST(request: Request) {
+  const unauthorized = await requireAdminSession(request)
+  if (unauthorized) return unauthorized
+
   try {
     const body = await request.json()
     const action = body?.action as string | undefined
@@ -37,13 +43,90 @@ export async function POST(request: Request) {
       }
 
       const targetStatus = status as LessonStatus
+      let targetIds = ids
+      let skippedCount = 0
+
+      if (targetStatus !== LessonStatus.CANCELLED) {
+        const targetLessons = await prisma.lesson.findMany({
+          where: { id: { in: ids } },
+          select: {
+            id: true,
+            bookingNumber: true,
+            teacherId: true,
+            date: true,
+            startTime: true,
+            duration: true,
+            status: true,
+            firstName: true,
+            lastName: true,
+          },
+        })
+        const teacherIds = Array.from(
+          new Set(targetLessons.map((l) => l.teacherId).filter((tid): tid is string => Boolean(tid))),
+        )
+        const dates = targetLessons.map((l) => l.date)
+        const minDate = dates.length > 0 ? new Date(Math.min(...dates.map((d) => d.getTime()))) : null
+        const maxDate = dates.length > 0 ? new Date(Math.max(...dates.map((d) => d.getTime()))) : null
+        const existingActive =
+          teacherIds.length > 0 && minDate && maxDate
+            ? await prisma.lesson.findMany({
+                where: {
+                  teacherId: { in: teacherIds },
+                  id: { notIn: ids },
+                  status: { not: LessonStatus.CANCELLED },
+                  date: { gte: minDate, lte: maxDate },
+                },
+                select: {
+                  id: true,
+                  bookingNumber: true,
+                  teacherId: true,
+                  date: true,
+                  startTime: true,
+                  duration: true,
+                  status: true,
+                  firstName: true,
+                  lastName: true,
+                },
+              })
+            : []
+
+        const partitioned = partitionNonClashingLessonIds(
+          targetLessons.map((l) => ({
+            id: l.id,
+            bookingNumber: l.bookingNumber,
+            teacherId: l.teacherId,
+            date: formatUtcYmd(l.date),
+            startTime: l.startTime,
+            duration: l.duration,
+            status: l.status,
+            customer: `${l.firstName} ${l.lastName}`.trim(),
+          })),
+          existingActive.map((l) => ({
+            id: l.id,
+            bookingNumber: l.bookingNumber,
+            teacherId: l.teacherId,
+            date: formatUtcYmd(l.date),
+            startTime: l.startTime,
+            duration: l.duration,
+            status: l.status,
+            customer: `${l.firstName} ${l.lastName}`.trim(),
+          })),
+        )
+        targetIds = partitioned.allowedIds
+        skippedCount = partitioned.skippedIds.length
+      }
+
+      if (targetIds.length === 0) {
+        return NextResponse.json({ updatedCount: 0, skippedCount, emailSentCount: 0, emailError: null })
+      }
+
       const shouldNotify =
         targetStatus === LessonStatus.CONFIRMED ||
         targetStatus === LessonStatus.CANCELLED
       const lessonsToNotify = shouldNotify
         ? await prisma.lesson.findMany({
             where: {
-              id: { in: ids },
+              id: { in: targetIds },
               status: { not: targetStatus },
             },
             include: { teacher: true },
@@ -54,7 +137,7 @@ export async function POST(request: Request) {
         targetStatus === LessonStatus.COMPLETED
           ? await prisma.lesson.findMany({
               where: {
-                id: { in: ids },
+                id: { in: targetIds },
                 reviewEmailSentAt: null,
                 status: { not: LessonStatus.COMPLETED },
               },
@@ -62,7 +145,7 @@ export async function POST(request: Request) {
           : []
 
       const updated = await prisma.lesson.updateMany({
-        where: { id: { in: ids } },
+        where: { id: { in: targetIds } },
         data: { status: targetStatus },
       })
 
@@ -126,7 +209,12 @@ export async function POST(request: Request) {
         }
       }
 
-      return NextResponse.json({ updatedCount: updated.count, emailSentCount, emailError })
+      return NextResponse.json({
+        updatedCount: updated.count,
+        skippedCount,
+        emailSentCount,
+        emailError,
+      })
     }
 
     return NextResponse.json({ message: 'Invalid bulk action' }, { status: 400 })

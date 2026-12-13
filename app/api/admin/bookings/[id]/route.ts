@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { requireAdminSession } from '@/lib/admin-session'
 import prisma from '@/lib/prisma'
 import { BookingStatus } from '@/app/generated/prisma/enums'
 import type { Prisma } from '@/app/generated/prisma/client'
@@ -9,6 +10,9 @@ import { formatItemSpecsSummary } from '@/lib/item-specs'
 export const dynamic = 'force-dynamic'
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const unauthorized = await requireAdminSession(request)
+  if (unauthorized) return unauthorized
+
   try {
     const { id } = await params
     const booking = await prisma.booking.findUnique({
@@ -62,9 +66,25 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 }
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const unauthorized = await requireAdminSession(request)
+  if (unauthorized) return unauthorized
+
   try {
     const { id } = await params
     const body = await request.json()
+
+    const existing = await prisma.booking.findUnique({
+      where: { id },
+      include: {
+        products: {
+          select: { productId: true, quantity: true, details: true },
+        },
+      },
+    })
+
+    if (!existing) {
+      return NextResponse.json({ message: 'Booking not found' }, { status: 404 })
+    }
 
     const updateData: Prisma.BookingUpdateInput = {}
 
@@ -117,33 +137,57 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       updateData.duration =
         body.duration !== null && body.duration !== '' ? parseInt(String(body.duration), 10) || null : null
     }
+    let nextStartDate = existing.startDate
+    let nextEndDate = existing.endDate
     if (body.startDate) {
-      updateData.startDate =
+      const parsedStart =
         typeof body.startDate === 'string' && isYmd(body.startDate)
           ? businessDayStart(body.startDate)!
           : new Date(body.startDate)
+      if (Number.isNaN(parsedStart.getTime())) {
+        return NextResponse.json({ message: 'Invalid startDate' }, { status: 400 })
+      }
+      nextStartDate = parsedStart
+      updateData.startDate = parsedStart
     }
     if (body.endDate) {
-      updateData.endDate =
+      const parsedEnd =
         typeof body.endDate === 'string' && isYmd(body.endDate)
           ? businessDayStart(body.endDate)!
           : new Date(body.endDate)
-    }
-    if (body.totalPrice !== undefined) updateData.totalPrice = parseFloat(body.totalPrice)
-    if (Array.isArray(body.productIds) && body.productIds.length > 0) {
-      updateData.products = {
-        deleteMany: {},
-        create: body.productIds.map((productId: string) => ({ productId })),
+      if (Number.isNaN(parsedEnd.getTime())) {
+        return NextResponse.json({ message: 'Invalid endDate' }, { status: 400 })
       }
+      nextEndDate = parsedEnd
+      updateData.endDate = parsedEnd
     }
-
-    const existing = await prisma.booking.findUnique({
-      where: { id },
-      select: { status: true, reviewEmailSentAt: true },
-    })
-
-    if (!existing) {
-      return NextResponse.json({ message: 'Booking not found' }, { status: 404 })
+    if (nextEndDate < nextStartDate) {
+      return NextResponse.json({ message: 'End date must be on or after start date' }, { status: 400 })
+    }
+    if (body.totalPrice !== undefined) {
+      const parsedPrice = Number(body.totalPrice)
+      if (!Number.isFinite(parsedPrice) || parsedPrice < 0) {
+        return NextResponse.json({ message: 'Total price must be a non-negative number' }, { status: 400 })
+      }
+      updateData.totalPrice = parsedPrice
+    }
+    if (Array.isArray(body.productIds) && body.productIds.length > 0) {
+      const rawIds: unknown[] = body.productIds
+      const dedupedIds: string[] = Array.from(
+        new Set(rawIds.filter((pid): pid is string => typeof pid === 'string' && pid.trim() !== '')),
+      )
+      if (dedupedIds.length > 0) {
+        const existingLines = new Map(existing.products.map((bp) => [bp.productId, bp]))
+        const currentIds = Array.from(existingLines.keys())
+        const removedIds = currentIds.filter((pid) => !dedupedIds.includes(pid))
+        const addedIds = dedupedIds.filter((pid) => !existingLines.has(pid))
+        if (removedIds.length > 0 || addedIds.length > 0) {
+          updateData.products = {
+            ...(removedIds.length > 0 ? { deleteMany: { productId: { in: removedIds } } } : {}),
+            ...(addedIds.length > 0 ? { create: addedIds.map((productId) => ({ productId })) } : {}),
+          }
+        }
+      }
     }
 
     const booking = await prisma.booking.update({
@@ -164,6 +208,20 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         return `${bp.quantity > 1 ? `${bp.quantity}× ` : ''}${bp.product.type.replace(/_/g, ' ')}${!specs && bp.product.size ? ` (${bp.product.size})` : ''}${specs ? ` [${specs}]` : ''}`
       })
       .join(', ')
+
+    if (body.resendEmail === true) {
+      const allowedResendStatuses: BookingStatus[] = [
+        BookingStatus.PENDING,
+        BookingStatus.CONFIRMED,
+        BookingStatus.CANCELLED,
+      ]
+      if (!allowedResendStatuses.includes(booking.status)) {
+        return NextResponse.json(
+          { message: 'Resend email is only available for Pending, Confirmed, or Cancelled bookings' },
+          { status: 400 },
+        )
+      }
+    }
 
     let emailSent: boolean | null = null
     let emailError: string | null = null
@@ -260,6 +318,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 }
 
 export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const unauthorized = await requireAdminSession(request)
+  if (unauthorized) return unauthorized
+
   try {
     const { id } = await params
     await prisma.booking.delete({

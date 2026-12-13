@@ -1,9 +1,13 @@
 import { NextResponse } from 'next/server'
+import { requireAdminSession } from '@/lib/admin-session'
 import prisma from '@/lib/prisma'
 
 export const dynamic = 'force-dynamic'
 
-export async function GET() {
+export async function GET(request: Request) {
+  const unauthorized = await requireAdminSession(request)
+  if (unauthorized) return unauthorized
+
   try {
     const pricing = await prisma.lessonPricing.findMany({
       orderBy: [
@@ -29,27 +33,30 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
+  const unauthorized = await requireAdminSession(request)
+  if (unauthorized) return unauthorized
+
   try {
     const body = await request.json()
     const { numberOfPeople, duration, price } = body
 
-    if (!numberOfPeople || !duration || price === undefined) {
+    if (!numberOfPeople || !duration || price === undefined || price === '') {
       return NextResponse.json({ message: 'Missing required fields' }, { status: 400 })
     }
 
-    const people = parseInt(numberOfPeople)
-    const hours = parseInt(duration)
-    const priceValue = parseFloat(price)
+    const people = parseInt(String(numberOfPeople), 10)
+    const hours = parseInt(String(duration), 10)
+    const priceValue = parseFloat(String(price))
 
-    if (people < 1 || people > 4) {
+    if (!Number.isInteger(people) || people < 1 || people > 4) {
       return NextResponse.json({ message: 'Number of people must be between 1 and 4' }, { status: 400 })
     }
 
-    if (![1, 2, 3].includes(hours)) {
+    if (!Number.isInteger(hours) || ![1, 2, 3].includes(hours)) {
       return NextResponse.json({ message: 'Duration must be 1, 2, or 3 hours' }, { status: 400 })
     }
 
-    if (priceValue <= 0) {
+    if (!Number.isFinite(priceValue) || priceValue <= 0) {
       return NextResponse.json({ message: 'Price must be greater than 0' }, { status: 400 })
     }
 

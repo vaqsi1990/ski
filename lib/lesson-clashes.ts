@@ -123,3 +123,30 @@ export function findLessonClashesForTeacher(
   }
   return clashes
 }
+
+export function partitionNonClashingLessonIds(
+  targets: LessonTimeCandidate[],
+  existingActiveLessons: LessonTimeCandidate[],
+): { allowedIds: string[]; skippedIds: string[] } {
+  const pool: LessonTimeCandidate[] = existingActiveLessons.filter(
+    (l) => l.status !== 'CANCELLED' && Boolean(l.teacherId),
+  )
+  const allowedIds: string[] = []
+  const skippedIds: string[] = []
+
+  for (const item of targets) {
+    if (!item.teacherId) {
+      allowedIds.push(item.id)
+      continue
+    }
+    const clashes = findLessonClashesForTeacher(item, item.teacherId, pool)
+    if (clashes.length > 0) {
+      skippedIds.push(item.id)
+    } else {
+      allowedIds.push(item.id)
+      pool.push({ ...item, status: 'CONFIRMED' })
+    }
+  }
+
+  return { allowedIds, skippedIds }
+}

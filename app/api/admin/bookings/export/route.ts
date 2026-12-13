@@ -1,9 +1,33 @@
 import { NextResponse } from 'next/server'
+import { requireAdminSession } from '@/lib/admin-session'
 import prisma from '@/lib/prisma'
 import * as XLSX from 'xlsx'
+import type { Prisma } from '@/app/generated/prisma/client'
+import { BookingStatus, LessonStatus } from '@/app/generated/prisma/enums'
+import {
+  businessDayEnd,
+  businessDayStart,
+  formatTbilisiYmd,
+  formatUtcYmd,
+  getTodayTbilisiYmd,
+  normalizeYmdRange,
+  tokenizeSearch,
+  utcDayEnd,
+  utcDayStart,
+} from '@/lib/date-range'
 import { formatItemSpecsSummary } from '@/lib/item-specs'
 
 export const dynamic = 'force-dynamic'
+
+function sanitizeCell(value: string | number | null | undefined): string | number {
+  if (value === null || value === undefined) return ''
+  if (typeof value === 'number') return value
+  const str = String(value)
+  if (/^[=+\-@\t\r]/.test(str)) {
+    return `'${str}`
+  }
+  return str
+}
 
 function formatAllGuestsForExport(participants: unknown): string {
   if (!Array.isArray(participants) || participants.length <= 1) return ''
@@ -26,11 +50,71 @@ function formatAllGuestsForExport(participants: unknown): string {
     .join('; ')
 }
 
-export async function GET() {
+export async function GET(request: Request) {
+  const unauthorized = await requireAdminSession(request)
+  if (unauthorized) return unauthorized
+
   try {
-    // Fetch all bookings and lessons
+    const { searchParams } = new URL(request.url)
+    const status = searchParams.get('status')
+    const searchTokens = tokenizeSearch(searchParams.get('search'))
+    const { from: dateFrom, to: dateTo } = normalizeYmdRange(
+      searchParams.get('dateFrom'),
+      searchParams.get('dateTo'),
+    )
+
+    const isStatusParam = Boolean(status && status !== 'all')
+    const isRentalOnlyStatus =
+      isStatusParam &&
+      Object.values(BookingStatus).includes(status as BookingStatus) &&
+      !Object.values(LessonStatus).includes(status as LessonStatus)
+
+    const bookingWhere: Prisma.BookingWhereInput = {}
+    if (status && Object.values(BookingStatus).includes(status as BookingStatus)) {
+      bookingWhere.status = status as BookingStatus
+    }
+    if (dateFrom) bookingWhere.endDate = { gte: businessDayStart(dateFrom)! }
+    if (dateTo) bookingWhere.startDate = { lte: businessDayEnd(dateTo)! }
+    if (searchTokens.length > 0) {
+      bookingWhere.AND = searchTokens.map((token) => ({
+        OR: [
+          { bookingNumber: { contains: token, mode: 'insensitive' } },
+          { firstName: { contains: token, mode: 'insensitive' } },
+          { lastName: { contains: token, mode: 'insensitive' } },
+          { email: { contains: token, mode: 'insensitive' } },
+          { phoneNumber: { contains: token, mode: 'insensitive' } },
+          { personalId: { contains: token, mode: 'insensitive' } },
+        ],
+      }))
+    }
+
+    const lessonWhere: Prisma.LessonWhereInput = {}
+    if (status && Object.values(LessonStatus).includes(status as LessonStatus)) {
+      lessonWhere.status = status as LessonStatus
+    }
+    if (dateFrom || dateTo) {
+      lessonWhere.date = {
+        ...(dateFrom ? { gte: utcDayStart(dateFrom)! } : {}),
+        ...(dateTo ? { lte: utcDayEnd(dateTo)! } : {}),
+      }
+    }
+    if (searchTokens.length > 0) {
+      lessonWhere.AND = searchTokens.map((token) => ({
+        OR: [
+          { bookingNumber: { contains: token, mode: 'insensitive' } },
+          { firstName: { contains: token, mode: 'insensitive' } },
+          { lastName: { contains: token, mode: 'insensitive' } },
+          { email: { contains: token, mode: 'insensitive' } },
+          { phoneNumber: { contains: token, mode: 'insensitive' } },
+          { personalId: { contains: token, mode: 'insensitive' } },
+        ],
+      }))
+    }
+
+    // Fetch filtered bookings and lessons
     const [bookings, lessons] = await Promise.all([
       prisma.booking.findMany({
+        where: bookingWhere,
         orderBy: { createdAt: 'desc' },
         include: {
           products: {
@@ -40,13 +124,16 @@ export async function GET() {
           },
         },
       }),
-      prisma.lesson.findMany({
-        orderBy: { createdAt: 'desc' },
-        include: { teacher: true },
-      }),
+      isRentalOnlyStatus
+        ? Promise.resolve([])
+        : prisma.lesson.findMany({
+            where: lessonWhere,
+            orderBy: { createdAt: 'desc' },
+            include: { teacher: true },
+          }),
     ])
 
-    // Format bookings data
+    // Format bookings data with uniform columns matching lessons
     const formattedBookings = bookings.map((booking) => {
       const equipmentList = booking.products
         .map((bp) => {
@@ -56,16 +143,21 @@ export async function GET() {
         .join(', ')
 
       return {
-        'Booking Number': booking.bookingNumber,
-        'First Name': booking.firstName,
-        'Last Name': booking.lastName,
-        'Email': booking.email,
-        'Phone': booking.phoneNumber,
-        'Personal ID': booking.personalId || '',
-        'All Guests': formatAllGuestsForExport(booking.participants),
-        'Equipment': equipmentList || '—',
-        'Start Date': new Date(booking.startDate).toLocaleDateString(),
-        'End Date': new Date(booking.endDate).toLocaleDateString(),
+        'Booking Number': sanitizeCell(booking.bookingNumber),
+        'Type': 'Equipment',
+        'First Name': sanitizeCell(booking.firstName),
+        'Last Name': sanitizeCell(booking.lastName),
+        'Email': sanitizeCell(booking.email),
+        'Phone': sanitizeCell(booking.phoneNumber),
+        'Personal ID': sanitizeCell(booking.personalId || ''),
+        'All Guests': sanitizeCell(formatAllGuestsForExport(booking.participants)),
+        'Teacher': '',
+        'Equipment': sanitizeCell(equipmentList || '—'),
+        'Start Date': formatTbilisiYmd(booking.startDate),
+        'End Date': formatTbilisiYmd(booking.endDate),
+        'Start Time': sanitizeCell(booking.startTime || ''),
+        'Duration': booking.duration ? `${booking.duration}h` : '',
+        'People': sanitizeCell(booking.numberOfPeople || '1'),
         'Status': booking.status,
         'Total Price': booking.totalPrice,
       }
@@ -77,19 +169,24 @@ export async function GET() {
       const levelLabel = lesson.level === 'BEGINNER' ? 'Beginner' : lesson.level === 'INTERMEDIATE' ? 'Intermediate' : 'Expert'
       const equipment = `${lessonTypeLabel} Lesson (${levelLabel}, ${lesson.numberOfPeople} ${lesson.numberOfPeople === 1 ? 'person' : 'people'}, ${lesson.duration}h)`
       const teacherName = lesson.teacher ? `${lesson.teacher.firstname} ${lesson.teacher.lastname}` : ''
+      const lessonYmd = formatUtcYmd(lesson.date)
 
       return {
-        'Booking Number': lesson.bookingNumber,
-        'First Name': lesson.firstName,
-        'Last Name': lesson.lastName,
-        'Email': lesson.email,
-        'Phone': lesson.phoneNumber,
-        'Personal ID': lesson.personalId || '',
-        'All Guests': formatAllGuestsForExport(lesson.participants),
-        'Teacher': teacherName,
-        'Equipment': equipment,
-        'Start Date': new Date(lesson.date).toLocaleDateString(),
-        'End Date': new Date(lesson.date).toLocaleDateString(),
+        'Booking Number': sanitizeCell(lesson.bookingNumber),
+        'Type': 'Lesson',
+        'First Name': sanitizeCell(lesson.firstName),
+        'Last Name': sanitizeCell(lesson.lastName),
+        'Email': sanitizeCell(lesson.email),
+        'Phone': sanitizeCell(lesson.phoneNumber),
+        'Personal ID': sanitizeCell(lesson.personalId || ''),
+        'All Guests': sanitizeCell(formatAllGuestsForExport(lesson.participants)),
+        'Teacher': sanitizeCell(teacherName),
+        'Equipment': sanitizeCell(equipment),
+        'Start Date': lessonYmd,
+        'End Date': lessonYmd,
+        'Start Time': sanitizeCell(lesson.startTime),
+        'Duration': `${lesson.duration}h`,
+        'People': String(lesson.numberOfPeople),
         'Status': lesson.status,
         'Total Price': lesson.totalPrice,
       }
@@ -106,8 +203,8 @@ export async function GET() {
     // Generate Excel file buffer
     const excelBuffer = XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' })
 
-    // Generate filename with current date
-    const date = new Date().toISOString().split('T')[0]
+    // Generate filename with current Tbilisi date
+    const date = getTodayTbilisiYmd()
     const filename = `bookings_${date}.xlsx`
 
     // Return Excel file

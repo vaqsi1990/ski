@@ -22,12 +22,6 @@ export async function proxy(request: NextRequest) {
   const isAdminPath = /^\/(ka|en|ru)\/admin(\/.*)?$|^\/admin(\/.*)?$/.test(pathname);
   const isLoginPath = /^\/(ka|en|ru)\/admin\/login\/?$/.test(pathname);
 
-  if (pathname === '/' ) {
-    const url = request.nextUrl.clone();
-    url.pathname = '/en';
-    return NextResponse.redirect(url);
-  }
-
   if (isAdminPath && !isLoginPath) {
     const session = request.cookies.get(ADMIN_SESSION_COOKIE)?.value;
 

@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useEffect, useState } from 'react'
+import React, { Suspense, useEffect, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { useTranslations, useLocale } from 'next-intl'
 import { motion } from 'framer-motion'
@@ -18,12 +18,14 @@ type Product = {
   type: string
   price: number
   size?: string | null
+  description?: string | null
   createdAt: string
   updatedAt: string
 }
 
-const ItemsPage = () => {
+const ItemsPageContent = () => {
   const t = useTranslations('equipment')
+  const tTypes = useTranslations('admin.equipment.types')
   const locale = useLocale()
   const searchParams = useSearchParams()
   const type = searchParams.get('type') || ''
@@ -47,7 +49,7 @@ const ItemsPage = () => {
       setError(null)
       try {
         const [productsRes, ratesRes] = await Promise.allSettled([
-          fetch(`/api/products?type=${type}`, { cache: 'no-store' }),
+          fetch(`/api/products?type=${encodeURIComponent(type)}`, { cache: 'no-store' }),
           fetch('/api/exchange-rates'),
         ])
 
@@ -93,46 +95,16 @@ const ItemsPage = () => {
   }
 
   const getTypeLabel = (productType: string) => {
-    switch (productType) {
-      case ProductType.SKI:
-        return t('items.skis.name')
-      case ProductType.SNOWBOARD:
-        return t('items.snowboards.name')
-      case ProductType.SKI_BOOTS:
-        return t('items.skiBoots.name')
-      case ProductType.SNOWBOARD_BOOTS:
-        return t('items.snowboardBoots.name')
-      case ProductType.ADULT_CLOTH:
-        return t('items.adultCloth.name')
-      case ProductType.CHILD_CLOTH:
-        return t('items.childCloth.name')
-      case ProductType.ADULT_SKI_SET:
-        return t('items.adultSkiSet.name')
-      case ProductType.CHILD_SKI_SET:
-        return t('items.childSkiSet.name')
-      case ProductType.CHILD_SNOWBOARD_SET:
-        return t('items.childSnowboardSet.name')
-      case ProductType.ADULT_SNOWBOARD_SET:
-        return t('items.adultSnowboardSet.name')
-      case ProductType.ACCESSORY:
-        return t('items.accessories.name')
-      default:
-        return productType
+    if (Object.values(ProductType).includes(productType as ProductType)) {
+      return tTypes(productType as ProductType)
     }
+    return productType.replace(/_/g, ' ')
   }
 
   const getPageTitle = () => {
-    if (type === ProductType.SKI) return t('items.skis.name')
-    if (type === ProductType.SNOWBOARD) return t('items.snowboards.name')
-    if (type === ProductType.SKI_BOOTS) return t('items.skiBoots.name')
-    if (type === ProductType.SNOWBOARD_BOOTS) return t('items.snowboardBoots.name')
-    if (type === ProductType.ADULT_CLOTH) return t('items.adultCloth.name')
-    if (type === ProductType.CHILD_CLOTH) return t('items.childCloth.name')
-    if (type === ProductType.ADULT_SKI_SET) return t('items.adultSkiSet.name')
-    if (type === ProductType.CHILD_SKI_SET) return t('items.childSkiSet.name')
-    if (type === ProductType.CHILD_SNOWBOARD_SET) return t('items.childSnowboardSet.name')
-    if (type === ProductType.ADULT_SNOWBOARD_SET) return t('items.adultSnowboardSet.name')
-    if (type === ProductType.ACCESSORY) return t('items.accessories.name')
+    if (type && Object.values(ProductType).includes(type as ProductType)) {
+      return tTypes(type as ProductType)
+    }
     return t('title')
   }
 
@@ -196,6 +168,11 @@ const ItemsPage = () => {
                       <span className="inline-block px-3 py-1 bg-emerald-50 text-[#08964c] rounded-full text-xs font-semibold">
                         {getTypeLabel(product.type)}
                       </span>
+                      {product.description && (
+                        <p className="mt-2.5 text-sm font-medium text-slate-700">
+                          {product.description}
+                        </p>
+                      )}
                       {(product.type === ProductType.ADULT_CLOTH ||
                         product.type === ProductType.CHILD_CLOTH ||
                         product.type === ProductType.ACCESSORY) &&
@@ -237,4 +214,10 @@ const ItemsPage = () => {
   )
 }
 
-export default ItemsPage
+export default function ItemsPage() {
+  return (
+    <Suspense fallback={null}>
+      <ItemsPageContent />
+    </Suspense>
+  )
+}

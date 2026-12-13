@@ -367,6 +367,21 @@ export default function BookingClient({
     }
   }, [initialProducts.length, initialExchangeData, productIdFromUrl])
 
+  // Sync activeTab / includeLesson if URL query parameters change during client navigation
+  useEffect(() => {
+    if (productIdFromUrl) {
+      const target = products.find((p) => p.id === productIdFromUrl)
+      if (target) setActiveTab(tabForProductType(target.type))
+      return
+    }
+    if (typeFromUrl) {
+      setActiveTab(tabFromUrlParam(typeFromUrl, lessonFirst))
+      if (typeFromUrl === 'LESSONS' || typeFromUrl === 'LESSON') {
+        setIncludeLesson(true)
+      }
+    }
+  }, [typeFromUrl, productIdFromUrl, lessonFirst, products])
+
   // Fetch stock availability whenever rental dates or vehicleStartTime change
   useEffect(() => {
     if (!startDate || !endDate || inclusiveDaysYmd(startDate, endDate) <= 0) {
@@ -398,17 +413,41 @@ export default function BookingClient({
     return () => controller.abort()
   }, [startDate, endDate, vehicleStartTime])
 
-  // Sync guests array with groupSize (preserve existing entries)
+  // Clamp cart quantities to updated availability when dates change
+  useEffect(() => {
+    if (Object.keys(availability).length === 0) return
+    setCart((prev) => {
+      let changed = false
+      const next: Record<string, number> = {}
+      for (const [productId, qty] of Object.entries(prev)) {
+        const info = availability[productId]
+        if (!info || info.remaining === null) {
+          next[productId] = qty
+          continue
+        }
+        if (info.remaining <= 0) {
+          changed = true
+          continue
+        }
+        const clamped = Math.min(qty, info.remaining)
+        if (clamped !== qty) changed = true
+        next[productId] = clamped
+      }
+      return changed ? next : prev
+    })
+  }, [availability])
+
+  // Preserve filled guest entries when groupSize grows or temporarily shrinks
   useEffect(() => {
     const parsed = parseInt(groupSize, 10)
     if (!Number.isInteger(parsed) || parsed < 1 || parsed > 10) {
       return
     }
     setGuests((prev) => {
-      if (prev.length === parsed) return prev
-      const next: GuestContact[] = []
-      for (let i = 0; i < parsed; i++) {
-        next.push(prev[i] ?? { ...EMPTY_GUEST })
+      if (prev.length >= parsed) return prev
+      const next = [...prev]
+      while (next.length < parsed) {
+        next.push({ ...EMPTY_GUEST })
       }
       return next
     })
@@ -444,6 +483,15 @@ export default function BookingClient({
 
     return () => controller.abort()
   }, [includeLesson, lessonForm.date, lessonForm.duration])
+
+  // Clear selected lesson slot if availability confirms it is full/past
+  useEffect(() => {
+    if (!lessonForm.startTime) return
+    const info = lessonSlots[lessonForm.startTime]
+    if (info && !info.available) {
+      setLessonForm((prev) => ({ ...prev, startTime: '' }))
+    }
+  }, [lessonSlots, lessonForm.startTime])
 
   const sortedProducts = useMemo(() => {
     return [...products]
@@ -569,6 +617,19 @@ export default function BookingClient({
     [cartItems],
   )
 
+  // Clear selected vehicle pickup slot if dates/availability leave that slot full
+  useEffect(() => {
+    if (!hasVehicleInCart || !vehicleStartTime) return
+    const vehicleCart = cartItems.filter((i) => VEHICLE_TAB_TYPES.has(i.product.type))
+    const isFull = vehicleCart.some((item) => {
+      const sInfo = vehicleSlots[item.product.id]?.[vehicleStartTime]
+      return Boolean(sInfo && sInfo.remaining !== null && sInfo.remaining < item.quantity)
+    })
+    if (isFull) {
+      setVehicleStartTime('')
+    }
+  }, [hasVehicleInCart, vehicleStartTime, vehicleSlots, cartItems])
+
   const rentalDays = inclusiveDaysYmd(startDate, endDate)
 
   const equipmentTotalGel = useMemo(() => {
@@ -655,7 +716,7 @@ export default function BookingClient({
       setEndDate(addDaysYmd(nextStart, 13))
     }
     if (!lessonForm.date) {
-      setLessonForm((prev) => ({ ...prev, date: prev.date || nextStart }))
+      setLessonForm((prev) => ({ ...prev, date: prev.date || nextStart, startTime: '' }))
     }
   }
 
@@ -746,11 +807,25 @@ export default function BookingClient({
     setSubmitError(null)
   }
 
+  const isStandaloneLessonActive = cartItems.length === 0 && includeLesson
+
+  const updateGroupSizeValue = (rawValue: string) => {
+    setGroupSize(rawValue)
+    if (isStandaloneLessonActive) {
+      const parsed = parseInt(rawValue, 10)
+      if (Number.isInteger(parsed)) {
+        const clamped = Math.min(4, Math.max(1, parsed))
+        setLessonForm((prev) => ({ ...prev, numberOfPeople: String(clamped) }))
+      }
+    }
+  }
+
   const adjustGuestCount = (delta: number) => {
+    const maxAllowed = isStandaloneLessonActive ? 4 : 10
     const current = parseInt(groupSize, 10)
     const base = Number.isInteger(current) && current >= 1 ? current : 1
-    const next = Math.min(10, Math.max(1, base + delta))
-    setGroupSize(String(next))
+    const next = Math.min(maxAllowed, Math.max(1, base + delta))
+    updateGroupSizeValue(String(next))
   }
 
   const updateGuest = (index: number, field: keyof GuestContact, value: string) => {
@@ -791,7 +866,7 @@ export default function BookingClient({
     }
 
     if (hasEquipment) {
-      if (!startDate || !endDate) {
+      if (!startDate || !endDate || startDate < initialTodayYmd) {
         newErrors.dates = tFlow('errors.selectDates')
       } else if (endDate < startDate) {
         newErrors.dates = tFlow('errors.endBeforeStart')
@@ -806,7 +881,11 @@ export default function BookingClient({
 
     if (
       includeLesson &&
-      (!lessonForm.date || !lessonForm.startTime || !lessonForm.duration)
+      (!lessonForm.date ||
+        lessonForm.date < initialTodayYmd ||
+        !lessonForm.startTime ||
+        !lessonForm.duration ||
+        (lessonSlots[lessonForm.startTime] && !lessonSlots[lessonForm.startTime].available))
     ) {
       newErrors.lesson = tFlow('errors.selectLessonDetails')
     }
@@ -859,7 +938,10 @@ export default function BookingClient({
       sanitizedSpecsMap[product.id] = cleanedUnits
     }
 
-    const effectiveGuestCount = Math.min(10, Math.max(1, parseInt(groupSize, 10) || 1))
+    const maxGuestCap = !hasEquipment && includeLesson ? 4 : 10
+    const effectiveGuestCount = isSpecialMode
+      ? 1
+      : Math.min(maxGuestCap, Math.max(1, parseInt(groupSize, 10) || 1))
     const activeGuests = Array.from(
       { length: effectiveGuestCount },
       (_, idx) => guests[idx] ?? { ...EMPTY_GUEST },
@@ -945,6 +1027,9 @@ export default function BookingClient({
           throw new Error(data.message || tFlow('errors.submitFailed'))
         }
 
+        const serverLessonPrice =
+          typeof data.lesson?.totalPrice === 'number' ? data.lesson.totalPrice : lessonTotalGel
+
         setConfirmed({
           bookingNumber: data.bookingNumber,
           lessonBookingNumber: null,
@@ -952,11 +1037,11 @@ export default function BookingClient({
           startDate: lessonForm.date,
           endDate: lessonForm.date,
           days: 1,
-          numberOfPeople: lessonForm.numberOfPeople,
-          guests: sanitizedGuests,
+          numberOfPeople: String(lessonPeopleCount),
+          guests: lessonParticipants,
           bookingTotal: 0,
-          lessonTotal: lessonTotalGel,
-          grandTotal: lessonTotalGel,
+          lessonTotal: serverLessonPrice,
+          grandTotal: serverLessonPrice,
           lessonDetails: {
             lessonType: lessonForm.lessonType,
             date: lessonForm.date,
@@ -1056,7 +1141,7 @@ export default function BookingClient({
   const formattedNbgDate = formatNbgDate(exchangeData?.date)
   const maxEndDate = startDate ? addDaysYmd(startDate, 13) : undefined
   const isStandaloneLessonTabView =
-    !lessonFirst && activeTab === 'lessons' && cartItems.length === 0
+    !lessonFirst && activeTab === 'lessons' && cartItems.length === 0 && includeLesson
 
   const rentalDatesInputs = isStandaloneLessonTabView ? (
     <div className="max-w-sm">
@@ -1180,22 +1265,24 @@ export default function BookingClient({
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <div>
-          <label
-            htmlFor="booking-lesson-date"
-            className="mb-1.5 block text-xs font-medium text-slate-700"
-          >
-            {tFlow('lessonDate')} *
-          </label>
-          <MobileDateInput
-            id="booking-lesson-date"
-            min={initialTodayYmd}
-            value={lessonForm.date}
-            onChange={handleLessonDateChange}
-            placeholder={tLessons('selectDate')}
-            hasError={Boolean(errors.lesson && !lessonForm.date)}
-          />
-        </div>
+        {!isStandaloneLessonTabView && (
+          <div>
+            <label
+              htmlFor="booking-lesson-date"
+              className="mb-1.5 block text-xs font-medium text-slate-700"
+            >
+              {tFlow('lessonDate')} *
+            </label>
+            <MobileDateInput
+              id="booking-lesson-date"
+              min={initialTodayYmd}
+              value={lessonForm.date}
+              onChange={handleLessonDateChange}
+              placeholder={tLessons('selectDate')}
+              hasError={Boolean(errors.lesson && !lessonForm.date)}
+            />
+          </div>
+        )}
 
         <div>
           <label className="mb-1.5 block text-xs font-medium text-slate-700">
@@ -1238,7 +1325,7 @@ export default function BookingClient({
           <select
             value={lessonForm.duration}
             onChange={(e) =>
-              setLessonForm({ ...lessonForm, duration: e.target.value })
+              setLessonForm({ ...lessonForm, duration: e.target.value, startTime: '' })
             }
             className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-base text-slate-900 sm:text-sm"
           >
@@ -1626,7 +1713,8 @@ export default function BookingClient({
                       </label>
                       <input
                         type="number"
-                        inputMode="numeric"
+                        inputMode="decimal"
+                        step="any"
                         min={70}
                         max={230}
                         placeholder="e.g. 175"
@@ -1649,7 +1737,8 @@ export default function BookingClient({
                       </label>
                       <input
                         type="number"
-                        inputMode="numeric"
+                        inputMode="decimal"
+                        step="any"
                         min={10}
                         max={180}
                         placeholder="e.g. 72"
@@ -1918,7 +2007,8 @@ export default function BookingClient({
                                 </label>
                                 <input
                                   type="number"
-                                  inputMode="numeric"
+                                  inputMode="decimal"
+                                  step="any"
                                   min={70}
                                   max={230}
                                   placeholder="e.g. 175"
@@ -1943,7 +2033,8 @@ export default function BookingClient({
                                 </label>
                                 <input
                                   type="number"
-                                  inputMode="numeric"
+                                  inputMode="decimal"
+                                  step="any"
                                   min={10}
                                   max={180}
                                   placeholder="e.g. 72"
@@ -2278,7 +2369,7 @@ export default function BookingClient({
                 <div className="flex justify-between pt-2 text-base font-bold text-slate-900">
                   <span>{t('totalPrice')}</span>
                   <span className="text-[#08964c] tabular-nums">
-                    {confirmed.grandTotal} ₾
+                    {formatMoney(confirmed.grandTotal)}
                   </span>
                 </div>
               </div>
@@ -2326,6 +2417,7 @@ export default function BookingClient({
         {/* Main 2-Column Checkout Form */}
         <form
           id="booking-checkout-form"
+          noValidate
           onSubmit={handleSubmit}
           className="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-start"
         >
@@ -2381,22 +2473,23 @@ export default function BookingClient({
                       type="number"
                       inputMode="numeric"
                       min={1}
-                      max={10}
+                      max={isStandaloneLessonActive ? 4 : 10}
                       value={groupSize}
-                      onChange={(e) => setGroupSize(e.target.value)}
+                      onChange={(e) => updateGroupSizeValue(e.target.value)}
                       onBlur={() => {
+                        const maxAllowed = isStandaloneLessonActive ? 4 : 10
                         const parsed = parseInt(groupSize, 10)
                         const clamped = Number.isInteger(parsed)
-                          ? Math.min(10, Math.max(1, parsed))
+                          ? Math.min(maxAllowed, Math.max(1, parsed))
                           : 1
-                        setGroupSize(String(clamped))
+                        updateGroupSizeValue(String(clamped))
                       }}
                       className="min-h-[44px] w-16 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-center text-base font-bold text-slate-900 tabular-nums focus:border-[#08964c] focus:outline-none sm:min-h-[36px] sm:text-sm"
                     />
                     <button
                       type="button"
                       aria-label="Increase guests"
-                      disabled={(parseInt(groupSize, 10) || 1) >= 10}
+                      disabled={(parseInt(groupSize, 10) || 1) >= (isStandaloneLessonActive ? 4 : 10)}
                       onClick={() => adjustGuestCount(1)}
                       className="flex h-10 w-10 cursor-pointer touch-manipulation items-center justify-center rounded-lg bg-[#08964c] text-base font-bold text-white hover:bg-[#067a3e] disabled:cursor-not-allowed disabled:opacity-40 sm:h-9 sm:w-9"
                     >
@@ -2421,7 +2514,17 @@ export default function BookingClient({
               </div>
 
               <div className="mt-5 space-y-5">
-                {guests.map((guest, index) => {
+                {guests
+                  .slice(
+                    0,
+                    isSpecialMode
+                      ? 1
+                      : Math.min(
+                          isStandaloneLessonActive ? 4 : 10,
+                          Math.max(1, parseInt(groupSize, 10) || 1),
+                        ),
+                  )
+                  .map((guest, index, visibleGuests) => {
                   const fErr = errors[`guests.${index}.firstName`]
                   const lErr = errors[`guests.${index}.lastName`]
                   const eErr = errors[`guests.${index}.email`]
@@ -2431,7 +2534,7 @@ export default function BookingClient({
                     <div
                       key={index}
                       className={
-                        guests.length > 1
+                        visibleGuests.length > 1
                           ? 'rounded-xl border border-slate-200 bg-slate-50/60 p-4 sm:p-5'
                           : ''
                       }

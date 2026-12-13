@@ -69,7 +69,7 @@ export default function Header() {
         <div className="hidden items-center gap-3 md:flex">
           <LanguageSwitcher />
           <Link
-            href="/items"
+            href="/booking"
             className="rounded-lg bg-[#08964c] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#067a3e]"
           >
             {t('bookNow')}
@@ -148,7 +148,7 @@ export default function Header() {
 
             <div className="border-t border-neutral-200 pt-4">
               <Link
-                href="/items"
+                href="/booking"
                 onClick={() => setMobileMenuOpen(false)}
                 className="block w-full rounded-lg bg-[#08964c] px-4 py-3 text-center text-base font-semibold text-white transition-colors hover:bg-[#067a3e]"
               >

@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { requireAdminSession } from '@/lib/admin-session'
 import prisma from '@/lib/prisma'
 import { LessonStatus } from '@/app/generated/prisma/enums'
 import { lessonRecipientsFromJson, sendLessonBookingEmail, sendReviewRequestEmail } from '@/lib/booking-email'
@@ -8,6 +9,9 @@ import { findLessonClashesForTeacher } from '@/lib/lesson-clashes'
 export const dynamic = 'force-dynamic'
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const unauthorized = await requireAdminSession(request)
+  if (unauthorized) return unauthorized
+
   try {
     const { id } = await params
     const body = await request.json()
@@ -47,63 +51,88 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         if (!teacher) {
           return NextResponse.json({ message: 'Invalid teacher' }, { status: 400 })
         }
-
-        const resultingStatus = updateData.status ?? existing.status
-        if (resultingStatus !== LessonStatus.CANCELLED && !body.forceAssign) {
-          const dateYmd = formatUtcYmd(existing.date)
-          const teacherLessons = await prisma.lesson.findMany({
-            where: {
-              teacherId: body.teacherId,
-              date: { gte: utcDayStart(dateYmd)!, lte: utcDayEnd(dateYmd)! },
-              status: { not: LessonStatus.CANCELLED },
-              id: { not: id },
-            },
-            select: {
-              id: true,
-              bookingNumber: true,
-              teacherId: true,
-              date: true,
-              startTime: true,
-              duration: true,
-              status: true,
-              firstName: true,
-              lastName: true,
-            },
-          })
-
-          const clashes = findLessonClashesForTeacher(
-            {
-              id: existing.id,
-              date: dateYmd,
-              startTime: existing.startTime,
-              duration: existing.duration,
-            },
-            body.teacherId,
-            teacherLessons.map((item) => ({
-              id: item.id,
-              bookingNumber: item.bookingNumber,
-              teacherId: item.teacherId,
-              date: formatUtcYmd(item.date),
-              startTime: item.startTime,
-              duration: item.duration,
-              status: item.status,
-              customer: `${item.firstName} ${item.lastName}`.trim(),
-            })),
-          )
-
-          if (clashes.length > 0) {
-            return NextResponse.json(
-              {
-                code: 'TEACHER_CLASH',
-                message: 'Instructor has a conflicting lesson at this time',
-                clashes,
-              },
-              { status: 409 },
-            )
-          }
-        }
-
         updateData.teacher = { connect: { id: body.teacherId } }
+      }
+    }
+
+    const resultingTeacherId =
+      body.teacherId === undefined
+        ? existing.teacherId
+        : body.teacherId === null || body.teacherId === ''
+          ? null
+          : String(body.teacherId)
+    const resultingStatus = updateData.status ?? existing.status
+    const needsClashCheck =
+      resultingStatus !== LessonStatus.CANCELLED &&
+      Boolean(resultingTeacherId) &&
+      !body.forceAssign &&
+      (body.teacherId !== undefined || updateData.status !== undefined)
+
+    if (needsClashCheck && resultingTeacherId) {
+      const dateYmd = formatUtcYmd(existing.date)
+      const teacherLessons = await prisma.lesson.findMany({
+        where: {
+          teacherId: resultingTeacherId,
+          date: { gte: utcDayStart(dateYmd)!, lte: utcDayEnd(dateYmd)! },
+          status: { not: LessonStatus.CANCELLED },
+          id: { not: id },
+        },
+        select: {
+          id: true,
+          bookingNumber: true,
+          teacherId: true,
+          date: true,
+          startTime: true,
+          duration: true,
+          status: true,
+          firstName: true,
+          lastName: true,
+        },
+      })
+
+      const clashes = findLessonClashesForTeacher(
+        {
+          id: existing.id,
+          date: dateYmd,
+          startTime: existing.startTime,
+          duration: existing.duration,
+        },
+        resultingTeacherId,
+        teacherLessons.map((item) => ({
+          id: item.id,
+          bookingNumber: item.bookingNumber,
+          teacherId: item.teacherId,
+          date: formatUtcYmd(item.date),
+          startTime: item.startTime,
+          duration: item.duration,
+          status: item.status,
+          customer: `${item.firstName} ${item.lastName}`.trim(),
+        })),
+      )
+
+      if (clashes.length > 0) {
+        return NextResponse.json(
+          {
+            code: 'TEACHER_CLASH',
+            message: 'Instructor has a conflicting lesson at this time',
+            clashes,
+          },
+          { status: 409 },
+        )
+      }
+    }
+
+    if (body.resendEmail === true) {
+      const allowedResendStatuses: LessonStatus[] = [
+        LessonStatus.PENDING,
+        LessonStatus.CONFIRMED,
+        LessonStatus.CANCELLED,
+      ]
+      if (!allowedResendStatuses.includes(resultingStatus)) {
+        return NextResponse.json(
+          { message: 'Resend email is only available for Pending, Confirmed, or Cancelled lessons' },
+          { status: 400 },
+        )
       }
     }
 
@@ -191,6 +220,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 }
 
 export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const unauthorized = await requireAdminSession(request)
+  if (unauthorized) return unauthorized
+
   try {
     const { id } = await params
 

@@ -1,11 +1,23 @@
 import { NextResponse } from 'next/server'
+import { requireAdminSession } from '@/lib/admin-session'
 import prisma from '@/lib/prisma'
 import { BookingStatus } from '@/app/generated/prisma/enums'
 import { businessDayEnd, businessDayStart, formatUtcYmd, isYmd, utcDayEnd, utcDayStart } from '@/lib/date-range'
+import { formatItemSpecsSummary } from '@/lib/item-specs'
 
 export const dynamic = 'force-dynamic'
 
+function resolveRentalGuestCount(numberOfPeople: string | null, participants: unknown): number {
+  const parsed = numberOfPeople ? parseInt(numberOfPeople, 10) : NaN
+  if (Number.isInteger(parsed) && parsed > 0) return parsed
+  if (Array.isArray(participants) && participants.length > 0) return participants.length
+  return 1
+}
+
 export async function GET(request: Request) {
+  const unauthorized = await requireAdminSession(request)
+  if (unauthorized) return unauthorized
+
   try {
     const { searchParams } = new URL(request.url)
     const date = searchParams.get('date') // YYYY-MM-DD
@@ -47,7 +59,10 @@ export async function GET(request: Request) {
 
     const bookingItems = bookings.map((booking) => {
       const equipmentList = booking.products
-        .map((bp) => `${bp.product.type.replace(/_/g, ' ')}${bp.product.size ? ` (${bp.product.size})` : ''}`)
+        .map((bp) => {
+          const specs = formatItemSpecsSummary(bp.details)
+          return `${bp.quantity > 1 ? `${bp.quantity}× ` : ''}${bp.product.type.replace(/_/g, ' ')}${!specs && bp.product.size ? ` (${bp.product.size})` : ''}${specs ? ` [${specs}]` : ''}`
+        })
         .join(', ')
 
       return {
@@ -60,7 +75,7 @@ export async function GET(request: Request) {
         email: booking.email,
         phoneNumber: booking.phoneNumber,
         personalId: booking.personalId,
-        numberOfPeople: booking.numberOfPeople ? parseInt(booking.numberOfPeople, 10) || null : null,
+        numberOfPeople: resolveRentalGuestCount(booking.numberOfPeople, booking.participants),
         equipment: equipmentList || '—',
         startDate: booking.startDate,
         endDate: booking.endDate,

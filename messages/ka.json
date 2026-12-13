@@ -42,16 +42,16 @@
       "skis": {
         "name": "თხილამურები/სნოუბორდები",
         "description": "პრემიუმ ხარისხის თხილამურები ყველა დონისთვის",
-        "price": "25£ დღეში"
+        "price": "50₾ დღეში"
       },
       "accessories": {
         "name": "აქსესუარები",
-        "price": "15£ დღეში"
+        "price": "10₾ დღეში"
       },
       "snowboards": {
         "name": "ტექნიკა",
         "description": "მაღალი შესრულების სნოუბორდები ყველა მხედველისთვის",
-        "price": "50£ დღეში"
+        "price": "70₾ დღეში"
       },
       "lessons": {
         "name": "გაკვეთილები",
@@ -125,7 +125,7 @@
     "quickLinks": "სწრაფი ბმულები",
     "services": "სერვისები",
     "contact": "კონტაქტი",
-    "location": "Gudauri, Redco IV Block",
+    "location": "გუდაური, რედკო IV ბლოკი",
     "phone": "+995 57761 41 51",
     "email": "Fanatic.ski@yahoo.com",
     "followUs": "გამოგვყევით:",
