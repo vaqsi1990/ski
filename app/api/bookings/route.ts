@@ -17,13 +17,19 @@ import {
 import {
   businessDayEnd,
   businessDayStart,
+  enumerateYmdRange,
   formatTbilisiYmd,
+  getCurrentTbilisiHour,
   getTodayTbilisiYmd,
   isYmd,
   utcDayEnd,
   utcDayStart,
 } from '@/lib/date-range'
-import { doTimeRangesOverlap } from '@/lib/lesson-clashes'
+import {
+  doTimeRangesOverlap,
+  getPeakConcurrentLessons,
+  isValidSlotStartTime,
+} from '@/lib/lesson-clashes'
 import { checkRateLimit, isHoneypotTriggered } from '@/lib/rate-limit'
 import {
   formatItemSpecsSummary,
@@ -75,10 +81,13 @@ function parseInputYmd(value: unknown): string | null {
   if (typeof value !== 'string') return null
   const trimmed = value.trim()
   if (!trimmed) return null
-  if (isYmd(trimmed)) return trimmed
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    return isYmd(trimmed) ? trimmed : null
+  }
   const d = new Date(trimmed)
   if (Number.isNaN(d.getTime())) return null
-  return formatTbilisiYmd(d)
+  const formatted = formatTbilisiYmd(d)
+  return isYmd(formatted) ? formatted : null
 }
 
 function normalizeItems(
@@ -153,7 +162,10 @@ export async function POST(request: Request) {
       )
     }
 
-    const body = (await request.json()) as Record<string, unknown>
+    const body = (await request.json().catch(() => null)) as Record<string, unknown> | null
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return NextResponse.json({ message: 'Invalid request body' }, { status: 400 })
+    }
 
     if (isHoneypotTriggered(body)) {
       return NextResponse.json({ message: 'Invalid submission' }, { status: 400 })
@@ -172,7 +184,6 @@ export async function POST(request: Request) {
     const rawEmail = typeof body.email === 'string' ? body.email.trim() : ''
     const rawPersonalId = typeof body.personalId === 'string' ? body.personalId.trim() : ''
     const startTime = typeof body.startTime === 'string' ? body.startTime.trim() : ''
-    const durationRaw = body.duration !== undefined && body.duration !== '' ? Number(body.duration) : null
     const locale = normalizeLocale(body.locale)
 
     type ParticipantInput = {
@@ -248,6 +259,7 @@ export async function POST(request: Request) {
     }
 
     const todayYmd = getTodayTbilisiYmd()
+    const currentTbilisiHour = getCurrentTbilisiHour()
     if (startYmd < todayYmd) {
       return NextResponse.json({ message: 'Start date cannot be in the past' }, { status: 400 })
     }
@@ -314,10 +326,17 @@ export async function POST(request: Request) {
         return NextResponse.json({ message: 'Lesson duration must be 1, 2, or 3 hours' }, { status: 400 })
       }
 
-      const [hour] = lessonStartTime.split(':').map(Number)
-      if (!/^\d{2}:\d{2}$/.test(lessonStartTime) || hour < 10 || hour > 15) {
+      if (!isValidSlotStartTime(lessonStartTime)) {
         return NextResponse.json(
           { message: 'Lesson start time must be between 10:00 and 15:00' },
+          { status: 400 },
+        )
+      }
+
+      const lessonSlotHour = parseInt(lessonStartTime.split(':')[0], 10)
+      if (dateYmd === todayYmd && lessonSlotHour <= currentTbilisiHour) {
+        return NextResponse.json(
+          { message: 'Selected lesson time slot has already passed' },
           { status: 400 },
         )
       }
@@ -335,6 +354,11 @@ export async function POST(request: Request) {
     }
 
     const result = await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(7281901)`
+      if (lessonInput) {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(7281902)`
+      }
+
       const productIds = items.map((i) => i.productId)
       const products = await tx.product.findMany({
         where: { id: { in: productIds } },
@@ -380,17 +404,24 @@ export async function POST(request: Request) {
       const hasVehicle = products.some((p) => VEHICLE_TYPES.has(p.type))
 
       if (hasVehicle) {
-        const [hour] = startTime.split(':').map(Number)
-        if (!/^\d{2}:\d{2}$/.test(startTime) || hour < 10 || hour > 15) {
+        if (!isValidSlotStartTime(startTime)) {
           throw new BookingHttpError(
             400,
             'Vehicle start time must be between 10:00 and 15:00',
             'INVALID_VEHICLE_TIME',
           )
         }
+        const vehicleSlotHour = parseInt(startTime.split(':')[0], 10)
+        if (startYmd === todayYmd && vehicleSlotHour <= currentTbilisiHour) {
+          throw new BookingHttpError(
+            400,
+            'Selected vehicle time slot has already passed',
+            'PAST_VEHICLE_TIME',
+          )
+        }
       }
 
-      // Real stock availability check for products with tracked stock
+      // Real stock availability check for products with tracked stock (peak daily concurrency)
       const trackedIds = products.filter((p) => p.stock !== null).map((p) => p.id)
       if (trackedIds.length > 0) {
         const overlapping = await tx.booking.findMany({
@@ -403,7 +434,10 @@ export async function POST(request: Request) {
             },
           },
           select: {
+            startDate: true,
+            endDate: true,
             startTime: true,
+            duration: true,
             products: {
               where: { productId: { in: trackedIds } },
               select: { productId: true, quantity: true },
@@ -411,24 +445,42 @@ export async function POST(request: Request) {
           },
         })
 
+        const requestedDays = enumerateYmdRange(startYmd, endYmd, 30)
+        const overlappingSpans = overlapping.map((existing) => ({
+          startYmd: formatTbilisiYmd(existing.startDate),
+          endYmd: formatTbilisiYmd(existing.endDate),
+          startTime: existing.startTime,
+          duration: existing.duration && existing.duration > 0 ? existing.duration : 1,
+          products: existing.products,
+        }))
+
         for (const item of items) {
           const product = productMap.get(item.productId)!
           if (product.stock === null) continue
           const isVehicle = VEHICLE_TYPES.has(product.type)
 
-          let bookedQty = 0
-          for (const existing of overlapping) {
-            if (isVehicle && existing.startTime && existing.startTime !== startTime) {
-              continue
-            }
-            for (const line of existing.products) {
-              if (line.productId === item.productId) {
-                bookedQty += line.quantity || 1
+          let peakBookedQty = 0
+          for (const dayYmd of requestedDays) {
+            let dayBooked = 0
+            for (const existing of overlappingSpans) {
+              if (existing.startYmd > dayYmd || existing.endYmd < dayYmd) continue
+              if (
+                isVehicle &&
+                existing.startTime &&
+                !doTimeRangesOverlap(startTime, 1, existing.startTime, existing.duration)
+              ) {
+                continue
+              }
+              for (const line of existing.products) {
+                if (line.productId === item.productId) {
+                  dayBooked += line.quantity || 1
+                }
               }
             }
+            if (dayBooked > peakBookedQty) peakBookedQty = dayBooked
           }
 
-          const remaining = Math.max(0, product.stock - bookedQty)
+          const remaining = Math.max(0, product.stock - peakBookedQty)
           if (item.quantity > remaining) {
             throw new BookingHttpError(
               409,
@@ -505,15 +557,12 @@ export async function POST(request: Request) {
         ])
 
         if (totalInstructors > 0) {
-          const overlappingLessons = dayLessons.filter((existing) =>
-            doTimeRangesOverlap(
-              lessonInput!.startTime,
-              lessonInput!.duration,
-              existing.startTime,
-              existing.duration,
-            ),
-          ).length
-          if (overlappingLessons >= totalInstructors) {
+          const peakConcurrent = getPeakConcurrentLessons(
+            lessonInput.startTime,
+            lessonInput.duration,
+            dayLessons,
+          )
+          if (peakConcurrent >= totalInstructors) {
             throw new BookingHttpError(
               409,
               'No instructors available for the selected lesson date and time',
@@ -572,7 +621,7 @@ export async function POST(request: Request) {
           startDate,
           endDate,
           startTime: hasVehicle ? startTime : null,
-          duration: hasVehicle ? (durationRaw && Number.isFinite(durationRaw) ? durationRaw : 1) : null,
+          duration: hasVehicle ? 1 : null,
           totalPrice: serverTotalPrice,
           status: BookingStatus.PENDING,
           locale,
