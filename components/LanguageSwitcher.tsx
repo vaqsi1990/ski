@@ -2,7 +2,6 @@
 
 import { useLocale } from 'next-intl'
 import { usePathname, useRouter } from '@/i18n/navigation'
-import { useSearchParams } from 'next/navigation'
 import { routing } from '@/i18n/routing'
 import type { Locale } from '@/i18n'
 import { motion } from 'framer-motion'
@@ -12,7 +11,6 @@ const LanguageSwitcher = () => {
   const locale = useLocale() as Locale
   const router = useRouter()
   const pathname = usePathname()
-  const searchParams = useSearchParams()
   const [isOpen, setIsOpen] = useState(false)
 
   const languageNames: Record<Locale, string> = {
@@ -22,11 +20,8 @@ const LanguageSwitcher = () => {
   }
 
   const switchLocale = (newLocale: Locale) => {
-    // Preserve query parameters when switching locale
-    const queryString = searchParams.toString()
-    
-    // Construct the new URL with the new locale and preserved query params
     if (typeof window !== 'undefined') {
+      const queryString = window.location.search.replace(/^\?/, '')
       const currentPath = window.location.pathname
       const localeMatch = currentPath.match(/^\/(ka|en|ru)(?=\/|$)/)
       let pathWithoutLocale = localeMatch
@@ -46,8 +41,7 @@ const LanguageSwitcher = () => {
       window.location.href = fullUrl
     } else {
       // Fallback for SSR
-      const newPath = queryString ? `${pathname}?${queryString}` : pathname
-      router.replace(newPath, { locale: newLocale })
+      router.replace(pathname, { locale: newLocale })
     }
     setIsOpen(false)
   }
