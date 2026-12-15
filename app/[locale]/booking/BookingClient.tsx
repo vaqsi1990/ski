@@ -103,7 +103,7 @@ const SKI_GEAR_TYPES = new Set([
   'SKI_BOOTS',
 ])
 
-const ACCESSORY_TAB_TYPES = new Set(['ACCESSORY', 'ADULT_CLOTH', 'CHILD_CLOTH'])
+const ACCESSORY_TAB_TYPES = new Set(['ACCESSORY', 'ADULT_CLOTH', 'CHILD_CLOTH', 'CLOTHES'])
 const VEHICLE_TAB_TYPES = new Set(['QUAD_BIKE', 'BAG', 'BURAN', 'WRANGLER_JEEP'])
 
 const TYPE_SORT_ORDER: Record<string, number> = {
@@ -117,15 +117,16 @@ const TYPE_SORT_ORDER: Record<string, number> = {
   SNOWBOARD_BOOTS: 8,
   ADULT_CLOTH: 9,
   CHILD_CLOTH: 10,
-  ACCESSORY: 11,
-  QUAD_BIKE: 12,
-  BURAN: 13,
-  BAG: 14,
-  WRANGLER_JEEP: 15,
-  STEP_ON: 16,
-  SKI_TOUR: 17,
-  SHORT_CARVING_SKIS: 18,
-  SPLITBOARD_SETUP: 19,
+  CLOTHES: 11,
+  ACCESSORY: 12,
+  QUAD_BIKE: 13,
+  BURAN: 14,
+  BAG: 15,
+  WRANGLER_JEEP: 16,
+  STEP_ON: 17,
+  SKI_TOUR: 18,
+  SHORT_CARVING_SKIS: 19,
+  SPLITBOARD_SETUP: 20,
 }
 
 const TIME_SLOTS = ['10:00', '11:00', '12:00', '13:00', '14:00', '15:00']
@@ -167,7 +168,12 @@ function tabFromUrlParam(typeParam: string | null, lessonFirst = false): Equipme
   if (typeParam === 'SPECIAL' || isSpecialProductType(typeParam)) {
     return 'special'
   }
-  if (typeParam === 'ACCESSORY' || typeParam === 'ADULT_CLOTH' || typeParam === 'CHILD_CLOTH') {
+  if (
+    typeParam === 'ACCESSORY' ||
+    typeParam === 'ADULT_CLOTH' ||
+    typeParam === 'CHILD_CLOTH' ||
+    typeParam === 'CLOTHES'
+  ) {
     return 'accessories'
   }
   if (typeParam === 'VEHICLES' || VEHICLE_TAB_TYPES.has(typeParam)) {
@@ -672,6 +678,7 @@ export default function BookingClient({
     const isNamedItemCategory =
       product.type === 'ADULT_CLOTH' ||
       product.type === 'CHILD_CLOTH' ||
+      product.type === 'CLOTHES' ||
       product.type === 'ACCESSORY'
 
     if (isNamedItemCategory && translatedDesc) {
@@ -1842,7 +1849,9 @@ export default function BookingClient({
             const isChildGear =
               product.type === 'CHILD_SKI_SET' || product.type === 'CHILD_SNOWBOARD_SET'
             const isClothingItem =
-              product.type === 'ADULT_CLOTH' || product.type === 'CHILD_CLOTH'
+              product.type === 'ADULT_CLOTH' ||
+              product.type === 'CHILD_CLOTH' ||
+              product.type === 'CLOTHES'
 
             return (
               <div
@@ -2750,7 +2759,9 @@ export default function BookingClient({
                   cartItems.map(({ product, quantity }) => {
                     const specsText = formatItemSpecsSummary(itemSpecs[product.id])
                     const isClothingItem =
-                      product.type === 'ADULT_CLOTH' || product.type === 'CHILD_CLOTH'
+                      product.type === 'ADULT_CLOTH' ||
+                      product.type === 'CHILD_CLOTH' ||
+                      product.type === 'CLOTHES'
                     const display = getProductDisplay(product)
                     return (
                       <div key={product.id} className="flex items-start justify-between gap-3">

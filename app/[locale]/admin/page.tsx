@@ -2734,7 +2734,7 @@ const AdminPage = () => {
                               ? 'Professional'
                               : ''
                           const extraParts = [
-                            product.type === 'ADULT_CLOTH' && product.size ? product.size : '',
+                            (product.type === 'ADULT_CLOTH' || product.type === 'CLOTHES') && product.size ? product.size : '',
                             tier,
                             product.description || '',
                           ].filter(Boolean)
@@ -3714,7 +3714,7 @@ const AdminPage = () => {
                       value={equipmentFormData.type}
                       onChange={(e) => {
                         const newType = e.target.value as ProductType
-                        const sizeRequiringTypes: ProductType[] = [ProductType.ADULT_CLOTH]
+                        const sizeSupportingTypes: ProductType[] = [ProductType.ADULT_CLOTH, ProductType.CLOTHES]
                         const isChildType = newType === ProductType.CHILD_CLOTH || 
                                            newType === ProductType.CHILD_SKI_SET || 
                                            newType === ProductType.CHILD_SNOWBOARD_SET
@@ -3731,7 +3731,7 @@ const AdminPage = () => {
                          setEquipmentFormData({ 
                            ...equipmentFormData, 
                            type: newType,
-                           size: sizeRequiringTypes.includes(newType) ? equipmentFormData.size : null,
+                           size: sizeSupportingTypes.includes(newType) ? equipmentFormData.size : null,
                            standard: (isChildType || isAccessory || isVehicle || isSpecial) ? false : equipmentFormData.standard,
                            professional: (isChildType || isAccessory || isVehicle || isSpecial) ? false : equipmentFormData.professional,
                          })
@@ -3744,6 +3744,7 @@ const AdminPage = () => {
                       <option value="SNOWBOARD_BOOTS">{t('equipment.types.SNOWBOARD_BOOTS')}</option>
                       <option value="ADULT_CLOTH">{t('equipment.types.ADULT_CLOTH')}</option>
                       <option value="CHILD_CLOTH">{t('equipment.types.CHILD_CLOTH')}</option>
+                      <option value="CLOTHES">{t('equipment.types.CLOTHES')}</option>
                       <option value="ADULT_SKI_SET">{t('equipment.types.ADULT_SKI_SET')}</option>
                       <option value="CHILD_SKI_SET">{t('equipment.types.CHILD_SKI_SET')}</option>
                       <option value="CHILD_SNOWBOARD_SET">{t('equipment.types.CHILD_SNOWBOARD_SET')}</option>
@@ -3761,10 +3762,10 @@ const AdminPage = () => {
                     </select>
                   </div>
 
-                  {equipmentFormData.type === ProductType.ADULT_CLOTH && (
+                  {(equipmentFormData.type === ProductType.ADULT_CLOTH || equipmentFormData.type === ProductType.CLOTHES) && (
                     <div>
                       <label className="block text-[16px] font-medium text-black mb-1">
-                        {t('equipment.form.size')} *
+                        {t('equipment.form.size')}{equipmentFormData.type === ProductType.ADULT_CLOTH ? ' *' : ''}
                       </label>
                       <select
                         value={equipmentFormData.size || ''}
@@ -3940,6 +3941,7 @@ const AdminPage = () => {
             <option value="SNOWBOARD_BOOTS">{t('equipment.types.SNOWBOARD_BOOTS')}</option>
             <option value="ADULT_CLOTH">{t('equipment.types.ADULT_CLOTH')}</option>
             <option value="CHILD_CLOTH">{t('equipment.types.CHILD_CLOTH')}</option>
+            <option value="CLOTHES">{t('equipment.types.CLOTHES')}</option>
             <option value="ADULT_SKI_SET">{t('equipment.types.ADULT_SKI_SET')}</option>
             <option value="CHILD_SKI_SET">{t('equipment.types.CHILD_SKI_SET')}</option>
             <option value="CHILD_SNOWBOARD_SET">{t('equipment.types.CHILD_SNOWBOARD_SET')}</option>
@@ -3970,7 +3972,7 @@ const AdminPage = () => {
                   <div className="flex items-start justify-between gap-2">
                     <div className="font-semibold text-sm text-black">
                       {t(`equipment.types.${item.type}`)}
-                      {item.type === ProductType.ADULT_CLOTH && item.size && (
+                      {(item.type === ProductType.ADULT_CLOTH || item.type === ProductType.CLOTHES) && item.size && (
                         <span className="ml-1.5 text-gray-500">({item.size})</span>
                       )}
                     </div>
@@ -4045,7 +4047,7 @@ const AdminPage = () => {
                       <td className="px-2.5 py-2.5 text-xs text-black max-w-[200px]">
                         <div className="font-medium break-words">
                           {t(`equipment.types.${item.type}`)}
-                          {item.type === ProductType.ADULT_CLOTH && item.size && (
+                          {(item.type === ProductType.ADULT_CLOTH || item.type === ProductType.CLOTHES) && item.size && (
                             <span className="ml-1.5 text-gray-500">({item.size})</span>
                           )}
                           {item.type !== ProductType.CHILD_CLOTH &&
@@ -5112,7 +5114,7 @@ const AdminPage = () => {
                     <td className="px-3 py-3 text-xs md:text-sm text-black">
                       <div className="font-medium">
                         {t(`equipment.types.${product.type}`)}
-                        {product.type === 'ADULT_CLOTH' && product.size && ` (${product.size})`}
+                        {(product.type === 'ADULT_CLOTH' || product.type === 'CLOTHES') && product.size && ` (${product.size})`}
                       </div>
                       <div className="text-gray-500 md:hidden mt-1 text-xs">{formatCurrency(product.price)}</div>
                     </td>

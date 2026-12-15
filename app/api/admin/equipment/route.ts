@@ -90,8 +90,8 @@ export async function POST(request: Request) {
       return NextResponse.json({ message: 'Price must be a positive number' }, { status: 400 })
     }
 
-    const sizeRequiringTypes: ProductType[] = [ProductType.ADULT_CLOTH]
-    const shouldHaveSize = (sizeRequiringTypes as readonly ProductType[]).includes(type)
+    const sizeSupportingTypes: ProductType[] = [ProductType.ADULT_CLOTH, ProductType.CLOTHES]
+    const shouldHaveSize = (sizeSupportingTypes as readonly ProductType[]).includes(type)
     const validSize =
       shouldHaveSize && size && Object.values(ProductSize).includes(size as ProductSize)
         ? (size as ProductSize)

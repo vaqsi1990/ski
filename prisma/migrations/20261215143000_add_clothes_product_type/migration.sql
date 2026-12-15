@@ -1,0 +1,2 @@
+-- Add CLOTHES product type
+ALTER TYPE "ProductType" ADD VALUE IF NOT EXISTS 'CLOTHES';

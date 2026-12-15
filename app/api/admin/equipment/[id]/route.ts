@@ -81,8 +81,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     }
 
     const effectiveType = updateData.type ?? existing.type
-    const sizeRequiringTypes: ProductType[] = [ProductType.ADULT_CLOTH]
-    const shouldHaveSize = sizeRequiringTypes.includes(effectiveType)
+    const sizeSupportingTypes: ProductType[] = [ProductType.ADULT_CLOTH, ProductType.CLOTHES]
+    const shouldHaveSize = sizeSupportingTypes.includes(effectiveType)
 
     if (!shouldHaveSize) {
       updateData.size = null

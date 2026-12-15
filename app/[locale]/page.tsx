@@ -1,5 +1,6 @@
 import Hero from "@/components/Hero";
 import Weather from "@/components/Weather";
+import LiveCamera from "@/components/LiveCamera";
 import Equipment from "@/components/Equipment";
 import BookingSteps from "@/components/BookingSteps";
 import Services from "@/components/Services";
@@ -51,6 +52,7 @@ export default async function Home({
       <StructuredData locale={locale} type="home" scope="page" />
       <Hero />
       <Weather />
+      {/* <LiveCamera variant="section" /> */}
       <Equipment />
       <BookingSteps />
       <Services />

@@ -175,6 +175,7 @@ const ItemsPageContent = () => {
                       )}
                       {(product.type === ProductType.ADULT_CLOTH ||
                         product.type === ProductType.CHILD_CLOTH ||
+                        product.type === ProductType.CLOTHES ||
                         product.type === ProductType.ACCESSORY) &&
                         product.size && (
                           <div className="mt-3">

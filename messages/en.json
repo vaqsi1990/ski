@@ -2,6 +2,7 @@
   "header": {
     "home": "Home",
     "equipment": "Prices",
+    "liveCamera": "Live Camera",
     "about": "About Us",
     "contact": "Contact",
     "bookNow": "Book Now",
@@ -366,6 +367,7 @@
         "SNOWBOARD_BOOTS": "Snowboard Boots",
         "ADULT_CLOTH": "Adult Clothing",
         "CHILD_CLOTH": "Child Clothing",
+        "CLOTHES": "Clothes",
         "ADULT_SKI_SET": "Adult Ski Set",
         "CHILD_SKI_SET": "Child Ski Set",
         "CHILD_SNOWBOARD_SET": "Child Snowboard Set",
@@ -948,5 +950,25 @@
         "NO_SHOW": "No Show"
       }
     }
+  },
+  "liveCamera": {
+    "title": "Gudauri Live Webcam",
+    "subtitle": "Real-time slope and weather view from New Gudauri (Redco IV Block).",
+    "badge": "New Gudauri Live Feed",
+    "liveLabel": "LIVE",
+    "connecting": "Connecting to live camera...",
+    "offlineTitle": "Camera feed is currently offline",
+    "offlineSubtitle": "The webcam is temporarily unreachable. Please try again in a moment.",
+    "retry": "Retry",
+    "refresh": "Refresh",
+    "fullscreen": "Fullscreen",
+    "exitFullscreen": "Exit Fullscreen",
+    "pause": "Pause",
+    "resume": "Resume",
+    "pausedNote": "Live feed paused",
+    "openFullPage": "Full View",
+    "bookGearCta": "Book Equipment",
+    "checkPricesCta": "View Prices",
+    "locationTag": "Redco IV Block • Gudauri"
   }
 }

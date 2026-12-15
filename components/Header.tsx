@@ -14,6 +14,7 @@ export default function Header() {
   const navItems = [
     { href: '/' as const, label: t('home') },
     { href: '/items' as const, label: t('equipment') },
+    { href: '/live' as const, label: t('liveCamera') },
     { href: '/about' as const, label: t('about') },
     { href: '/questions' as const, label: t('questions') },
   ];

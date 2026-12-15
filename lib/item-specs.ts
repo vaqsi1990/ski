@@ -84,6 +84,7 @@ export function getItemSpecRequirement(productType: string): ItemSpecRequirement
       }
     case 'ADULT_CLOTH':
     case 'CHILD_CLOTH':
+    case 'CLOTHES':
       return {
         footSize: false,
         height: false,

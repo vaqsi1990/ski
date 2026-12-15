@@ -105,6 +105,11 @@ export default function Footer() {
                 </Link>
               </li>
               <li>
+                <Link href="/live" className="text-neutral-400 transition-colors hover:text-white">
+                  {tHeader('liveCamera')}
+                </Link>
+              </li>
+              <li>
                 <Link href="/about" className="text-neutral-400 transition-colors hover:text-white">
                   {tHeader('about')}
                 </Link>

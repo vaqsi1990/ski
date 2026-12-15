@@ -13,7 +13,7 @@ export interface FaqSchemaItem {
 
 interface StructuredDataProps {
   locale: string;
-  type?: 'home' | 'booking' | 'items' | 'about' | 'lessons' | 'questions';
+  type?: 'home' | 'booking' | 'items' | 'about' | 'lessons' | 'questions' | 'live';
   scope?: 'global' | 'page';
   faqItems?: FaqSchemaItem[];
 }
@@ -44,6 +44,11 @@ function getPageName(loc: string, pageType: string): string {
       en: 'FAQ',
       ka: 'ხშირად დასმული კითხვები',
       ru: 'Частые вопросы',
+    },
+    live: {
+      en: 'Live Camera',
+      ka: 'ლაივ კამერა',
+      ru: 'Онлайн камера',
     },
   };
   return names[pageType]?.[loc] || pageType;
