@@ -700,36 +700,79 @@ export default function BookingClient({
   }
 
   // Two-way date sync between equipment rental dates and lesson date
+  const clearErrorKey = (key: 'dates' | 'lesson') => {
+    setErrors((prev) => {
+      if (!prev[key]) return prev
+      const next = { ...prev }
+      delete next[key]
+      return next
+    })
+  }
+
   const handleStartDateChange = (nextStart: string) => {
-    setStartDate(nextStart)
+    clearErrorKey('dates')
     if (!nextStart) {
-      if (isSpecialMode) setEndDate('')
+      setStartDate('')
+      setEndDate('')
       return
     }
+    const clampedStart = nextStart < initialTodayYmd ? initialTodayYmd : nextStart
+    const prevStart = startDate
+    setStartDate(clampedStart)
     if (isSpecialMode) {
-      setEndDate(nextStart)
+      setEndDate(clampedStart)
       return
     }
-    if (!endDate || endDate < nextStart) {
-      setEndDate(nextStart)
-    } else if (inclusiveDaysYmd(nextStart, endDate) > 14) {
-      setEndDate(addDaysYmd(nextStart, 13))
+    if (!endDate || endDate < clampedStart) {
+      setEndDate(clampedStart)
+    } else if (inclusiveDaysYmd(clampedStart, endDate) > 14) {
+      setEndDate(addDaysYmd(clampedStart, 13))
     }
-    if (!lessonForm.date) {
-      setLessonForm((prev) => ({ ...prev, date: prev.date || nextStart, startTime: '' }))
+    if (includeLesson && (!lessonForm.date || lessonForm.date === prevStart)) {
+      setLessonForm((prev) => ({ ...prev, date: clampedStart, startTime: '' }))
     }
   }
 
+  const handleEndDateChange = (nextEnd: string) => {
+    clearErrorKey('dates')
+    if (!nextEnd) {
+      setEndDate('')
+      return
+    }
+    let clampedEnd = nextEnd < initialTodayYmd ? initialTodayYmd : nextEnd
+    if (startDate) {
+      if (clampedEnd < startDate) {
+        clampedEnd = startDate
+      } else if (inclusiveDaysYmd(startDate, clampedEnd) > 14) {
+        clampedEnd = addDaysYmd(startDate, 13)
+      }
+    }
+    setEndDate(clampedEnd)
+  }
+
   const handleLessonDateChange = (nextLessonDate: string) => {
+    clearErrorKey('lesson')
+    const clampedLessonDate =
+      nextLessonDate && nextLessonDate < initialTodayYmd
+        ? initialTodayYmd
+        : nextLessonDate
+    const prevLessonDate = lessonForm.date
     setLessonForm((prev) => ({
       ...prev,
-      date: nextLessonDate,
+      date: clampedLessonDate,
       startTime: '',
     }))
-    if (nextLessonDate && !startDate) {
-      setStartDate(nextLessonDate)
-      if (!endDate || endDate < nextLessonDate) {
-        setEndDate(nextLessonDate)
+    if (clampedLessonDate) {
+      if (
+        !startDate ||
+        (cartItems.length === 0 &&
+          startDate === prevLessonDate &&
+          endDate === prevLessonDate)
+      ) {
+        setStartDate(clampedLessonDate)
+        setEndDate(clampedLessonDate)
+      } else if (!endDate || endDate < startDate) {
+        setEndDate(startDate)
       }
     }
   }
@@ -1158,6 +1201,8 @@ export default function BookingClient({
         onChange={handleLessonDateChange}
         placeholder={tLessons('selectDate')}
         hasError={Boolean(errors.lesson && !lessonForm.date)}
+        locale={locale}
+        todayYmd={initialTodayYmd}
       />
     </div>
   ) : isSpecialMode ? (
@@ -1175,6 +1220,8 @@ export default function BookingClient({
         onChange={handleStartDateChange}
         placeholder={t('selectStartDate')}
         hasError={Boolean(errors.dates)}
+        locale={locale}
+        todayYmd={initialTodayYmd}
       />
     </div>
   ) : (
@@ -1193,6 +1240,11 @@ export default function BookingClient({
           onChange={handleStartDateChange}
           placeholder={t('selectStartDate')}
           hasError={Boolean(errors.dates)}
+          locale={locale}
+          todayYmd={initialTodayYmd}
+          initialMonthYmd={startDate || endDate || initialTodayYmd}
+          rangeStart={startDate}
+          rangeEnd={endDate}
         />
       </div>
 
@@ -1208,9 +1260,15 @@ export default function BookingClient({
           min={startDate || initialTodayYmd}
           max={maxEndDate}
           value={endDate}
-          onChange={setEndDate}
+          onChange={handleEndDateChange}
           placeholder={t('selectEndDate')}
           hasError={Boolean(errors.dates)}
+          locale={locale}
+          todayYmd={initialTodayYmd}
+          initialMonthYmd={endDate || startDate || initialTodayYmd}
+          rangeStart={startDate}
+          rangeEnd={endDate}
+          align="right"
         />
       </div>
     </div>
@@ -1225,13 +1283,20 @@ export default function BookingClient({
       }
       className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs sm:p-6"
     >
-      <h2 className="text-lg font-bold text-slate-900">
-        {isStandaloneLessonTabView
-          ? `1. ${tFlow('lessonDate')}`
-          : isSpecialMode
-            ? `1. ${tFlow('chooseDayLabel')}`
-            : tFlow('stepDates')}
-      </h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-lg font-bold text-slate-900">
+          {isStandaloneLessonTabView
+            ? `1. ${tFlow('lessonDate')}`
+            : isSpecialMode
+              ? `1. ${tFlow('chooseDayLabel')}`
+              : tFlow('stepDates')}
+        </h2>
+        {!isStandaloneLessonTabView && !isSpecialMode && rentalDays > 0 && (
+          <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-[#08964c] tabular-nums">
+            {rentalDays} {rentalDays === 1 ? tFlow('daySingular') : tFlow('dayPlural')}
+          </span>
+        )}
+      </div>
       <div className="mt-4">{rentalDatesInputs}</div>
       {errors.dates && (
         <p className="mt-2 text-xs font-medium text-red-600">{errors.dates}</p>
@@ -1280,6 +1345,9 @@ export default function BookingClient({
               onChange={handleLessonDateChange}
               placeholder={tLessons('selectDate')}
               hasError={Boolean(errors.lesson && !lessonForm.date)}
+              locale={locale}
+              todayYmd={initialTodayYmd}
+              initialMonthYmd={lessonForm.date || startDate || initialTodayYmd}
             />
           </div>
         )}
