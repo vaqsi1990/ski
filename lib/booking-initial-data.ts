@@ -13,40 +13,54 @@ export const SPECIAL_EQUIPMENT_SEEDS: Array<{
   { type: ProductType.SPLITBOARD_SETUP, price: 180, description: 'Full day' },
 ]
 
-let specialProductsPromise: Promise<void> | null = null
+const globalForSpecialSeed = globalThis as unknown as {
+  specialProductsPromise?: Promise<void> | null
+}
 
 export async function ensureSpecialProducts(): Promise<void> {
-  if (!specialProductsPromise) {
-    specialProductsPromise = (async () => {
+  if (!globalForSpecialSeed.specialProductsPromise) {
+    globalForSpecialSeed.specialProductsPromise = (async () => {
       try {
-        await prisma.$transaction(async (tx) => {
-          await tx.$executeRaw`SELECT pg_advisory_xact_lock(7281903)`
-          const specialTypes = SPECIAL_EQUIPMENT_SEEDS.map((s) => s.type)
-          const existing = await tx.product.findMany({
-            where: { type: { in: specialTypes } },
-            select: { type: true },
-          })
-          const existingSet = new Set(existing.map((row) => row.type))
-          const missing = SPECIAL_EQUIPMENT_SEEDS.filter((seed) => !existingSet.has(seed.type))
-          if (missing.length > 0) {
-            await tx.product.createMany({
-              data: missing.map((seed) => ({
-                type: seed.type,
-                price: seed.price,
-                description: seed.description,
-                standard: false,
-                professional: false,
-              })),
-            })
-          }
+        const specialTypes = SPECIAL_EQUIPMENT_SEEDS.map((s) => s.type)
+        const existing = await prisma.product.findMany({
+          where: { type: { in: specialTypes } },
+          select: { type: true },
         })
+        const existingSet = new Set(existing.map((row) => row.type))
+        if (SPECIAL_EQUIPMENT_SEEDS.every((seed) => existingSet.has(seed.type))) {
+          return
+        }
+
+        await prisma.$transaction(
+          async (tx) => {
+            await tx.$executeRaw`SELECT pg_advisory_xact_lock(7281903)`
+            const current = await tx.product.findMany({
+              where: { type: { in: specialTypes } },
+              select: { type: true },
+            })
+            const currentSet = new Set(current.map((row) => row.type))
+            const missing = SPECIAL_EQUIPMENT_SEEDS.filter((seed) => !currentSet.has(seed.type))
+            if (missing.length > 0) {
+              await tx.product.createMany({
+                data: missing.map((seed) => ({
+                  type: seed.type,
+                  price: seed.price,
+                  description: seed.description,
+                  standard: false,
+                  professional: false,
+                })),
+              })
+            }
+          },
+          { maxWait: 10000, timeout: 15000 },
+        )
       } catch (error) {
-        specialProductsPromise = null
+        globalForSpecialSeed.specialProductsPromise = null
         console.error('Failed to ensure special products', error)
       }
     })()
   }
-  return specialProductsPromise
+  return globalForSpecialSeed.specialProductsPromise
 }
 
 export type InitialProduct = {

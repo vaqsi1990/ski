@@ -726,10 +726,6 @@ export default function BookingClient({
     const clampedStart = nextStart < initialTodayYmd ? initialTodayYmd : nextStart
     const prevStart = startDate
     setStartDate(clampedStart)
-    if (isSpecialMode) {
-      setEndDate(clampedStart)
-      return
-    }
     if (!endDate || endDate < clampedStart) {
       setEndDate(clampedStart)
     } else if (inclusiveDaysYmd(clampedStart, endDate) > 14) {
@@ -826,9 +822,6 @@ export default function BookingClient({
     setIncludeLesson(false)
     setGroupSize('1')
     setVehicleStartTime('')
-    if (startDate) {
-      setEndDate(startDate)
-    }
     setErrors({})
     setSubmitError(null)
   }
@@ -1212,25 +1205,6 @@ export default function BookingClient({
         todayYmd={initialTodayYmd}
       />
     </div>
-  ) : isSpecialMode ? (
-    <div className="max-w-sm">
-      <label
-        htmlFor="booking-special-day"
-        className="mb-1.5 block text-sm font-medium text-slate-700"
-      >
-        {tFlow('chooseDayLabel')} *
-      </label>
-      <MobileDateInput
-        id="booking-special-day"
-        min={initialTodayYmd}
-        value={startDate}
-        onChange={handleStartDateChange}
-        placeholder={t('selectStartDate')}
-        hasError={Boolean(errors.dates)}
-        locale={locale}
-        todayYmd={initialTodayYmd}
-      />
-    </div>
   ) : (
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
       <div>
@@ -1294,11 +1268,9 @@ export default function BookingClient({
         <h2 className="text-lg font-bold text-slate-900">
           {isStandaloneLessonTabView
             ? `1. ${tFlow('lessonDate')}`
-            : isSpecialMode
-              ? `1. ${tFlow('chooseDayLabel')}`
-              : tFlow('stepDates')}
+            : tFlow('stepDates')}
         </h2>
-        {!isStandaloneLessonTabView && !isSpecialMode && rentalDays > 0 && (
+        {!isStandaloneLessonTabView && rentalDays > 0 && (
           <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-[#08964c] tabular-nums">
             {rentalDays} {rentalDays === 1 ? tFlow('daySingular') : tFlow('dayPlural')}
           </span>
@@ -1727,7 +1699,7 @@ export default function BookingClient({
             </div>
           )}
 
-          {/* Selected Special Item Day & Exact Measurements */}
+          {/* Selected Special Item Dates & Exact Measurements */}
           {selectedSpecialItem && (() => {
             const product = selectedSpecialItem.product
             const req = getItemSpecRequirement(product.type)
@@ -1749,6 +1721,15 @@ export default function BookingClient({
 
                 {lessonFirst && (
                   <div className="mt-4" data-has-error={errors.dates ? 'true' : undefined}>
+                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-slate-900">{t('dates')}</span>
+                      {rentalDays > 0 && (
+                        <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-semibold text-[#08964c] tabular-nums">
+                          {rentalDays}{' '}
+                          {rentalDays === 1 ? tFlow('daySingular') : tFlow('dayPlural')}
+                        </span>
+                      )}
+                    </div>
                     {rentalDatesInputs}
                     {errors.dates && (
                       <p className="mt-1.5 text-xs font-medium text-red-600">{errors.dates}</p>

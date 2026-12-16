@@ -392,13 +392,6 @@ export async function POST(request: Request) {
             'SPECIAL_SINGLE_GUEST',
           )
         }
-        if (days !== 1) {
-          throw new BookingHttpError(
-            400,
-            'Special equipment is booked for 1 full day',
-            'SPECIAL_SINGLE_DAY',
-          )
-        }
       }
 
       const hasVehicle = products.some((p) => VEHICLE_TYPES.has(p.type))
