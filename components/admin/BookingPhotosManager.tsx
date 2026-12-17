@@ -15,6 +15,7 @@ type TabMode = BookingPhotoPhaseValue | 'COMPARE'
 
 type Props = {
   bookingId: string
+  apiBaseUrl?: string
   bookingNumber?: string
   defaultPhase?: BookingPhotoPhaseValue
   onCountsChange?: (counts: BookingPhotoCounts) => void
@@ -24,12 +25,14 @@ const UPLOAD_BATCH_SIZE = 2
 
 export default function BookingPhotosManager({
   bookingId,
+  apiBaseUrl,
   bookingNumber,
   defaultPhase = 'PICKUP',
   onCountsChange,
 }: Props) {
   const t = useTranslations('admin')
   const locale = useLocale()
+  const baseUrl = apiBaseUrl || `/api/admin/bookings/${bookingId}/photos`
 
   const [activeTab, setActiveTab] = useState<TabMode>(defaultPhase)
   const [photos, setPhotos] = useState<BookingPhotoDto[]>([])
@@ -74,7 +77,7 @@ export default function BookingPhotosManager({
     setLoading(true)
     setError(null)
     try {
-      const res = await fetch(`/api/admin/bookings/${bookingId}/photos`, { cache: 'no-store' })
+      const res = await fetch(baseUrl, { cache: 'no-store' })
       if (!res.ok) {
         throw new Error('Failed to load photos')
       }
@@ -88,7 +91,7 @@ export default function BookingPhotosManager({
     } finally {
       setLoading(false)
     }
-  }, [bookingId, onCountsChange, t])
+  }, [baseUrl, onCountsChange, t])
 
   useEffect(() => {
     loadPhotos()
@@ -161,7 +164,7 @@ export default function BookingPhotosManager({
           fd.append('files', file)
         }
 
-        const res = await fetch(`/api/admin/bookings/${bookingId}/photos`, {
+        const res = await fetch(baseUrl, {
           method: 'POST',
           body: fd,
         })
@@ -199,7 +202,7 @@ export default function BookingPhotosManager({
     setSavingNoteId(photoId)
     setError(null)
     try {
-      const res = await fetch(`/api/admin/bookings/${bookingId}/photos/${photoId}`, {
+      const res = await fetch(`${baseUrl}/${photoId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ note: editingNoteText.trim() || null }),
@@ -225,7 +228,7 @@ export default function BookingPhotosManager({
     setDeletingId(photo.id)
     setError(null)
     try {
-      const res = await fetch(`/api/admin/bookings/${bookingId}/photos/${photo.id}`, {
+      const res = await fetch(`${baseUrl}/${photo.id}`, {
         method: 'DELETE',
       })
       if (!res.ok) {

@@ -1,4 +1,5 @@
 import { addDaysYmd, formatUtcYmd } from '@/lib/date-range'
+import { type BookingPhotoCounts, summarizePhotoCounts } from '@/lib/booking-photos'
 
 export type DirectVisitorItem = {
   name: string
@@ -31,6 +32,7 @@ export type DirectVisitorDto = {
   totalPrice: number
   status: DirectVisitorStatusValue
   notes: string | null
+  photoCounts: BookingPhotoCounts
   createdAt: string
   updatedAt: string
 }
@@ -251,6 +253,7 @@ export type DirectVisitorRecord = {
   totalPrice: number
   status: string
   notes: string | null
+  photos?: Array<{ phase: string }>
   createdAt: Date
   updatedAt: Date
 }
@@ -286,6 +289,7 @@ export function formatDirectVisitor(record: DirectVisitorRecord): DirectVisitorD
     totalPrice: Math.round(record.totalPrice * 100) / 100,
     status: record.status === 'RETURNED' ? 'RETURNED' : 'ACTIVE',
     notes: record.notes,
+    photoCounts: summarizePhotoCounts(record.photos ?? []),
     createdAt: record.createdAt.toISOString(),
     updatedAt: record.updatedAt.toISOString(),
   }

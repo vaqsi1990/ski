@@ -25,7 +25,8 @@ const isStale = Boolean(
   existingPrisma &&
     (globalForPrisma.prismaCtor !== PrismaClient ||
       !('bookingPhoto' in existingPrisma) ||
-      !('directVisitor' in existingPrisma)),
+      !('directVisitor' in existingPrisma) ||
+      !('directVisitorPhoto' in existingPrisma)),
 )
 
 if (isStale && existingPrisma) {

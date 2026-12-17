@@ -52,3 +52,25 @@ export function toBookingPhotoDto(photo: {
     createdAt: photo.createdAt.toISOString(),
   }
 }
+
+export function toDirectVisitorPhotoDto(photo: {
+  id: string
+  directVisitorId: string
+  phase: string
+  url: string | null
+  mimeType: string
+  fileName: string | null
+  note: string | null
+  createdAt: Date
+}): BookingPhotoDto {
+  return {
+    id: photo.id,
+    bookingId: photo.directVisitorId,
+    phase: photo.phase === 'RETURN' ? 'RETURN' : 'PICKUP',
+    url: photo.url || `/api/admin/direct-visitors/${photo.directVisitorId}/photos/${photo.id}`,
+    mimeType: photo.mimeType || 'image/jpeg',
+    fileName: photo.fileName,
+    note: photo.note,
+    createdAt: photo.createdAt.toISOString(),
+  }
+}

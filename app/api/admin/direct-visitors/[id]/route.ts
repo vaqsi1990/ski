@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { UTApi } from 'uploadthing/server'
 import { requireAdminSession } from '@/lib/admin-session'
 import prisma from '@/lib/prisma'
 import { DirectVisitorStatus } from '@/app/generated/prisma/enums'
@@ -29,7 +30,10 @@ export async function GET(
       return NextResponse.json({ message: 'Invalid direct visitor ID' }, { status: 400 })
     }
 
-    const record = await prisma.directVisitor.findUnique({ where: { id } })
+    const record = await prisma.directVisitor.findUnique({
+      where: { id },
+      include: { photos: { select: { phase: true } } },
+    })
     if (!record) {
       return NextResponse.json({ message: 'Direct visitor not found' }, { status: 404 })
     }
@@ -201,6 +205,7 @@ export async function PATCH(
     const updated = await prisma.directVisitor.update({
       where: { id },
       data: updateData,
+      include: { photos: { select: { phase: true } } },
     })
 
     return NextResponse.json(formatDirectVisitor(updated))
@@ -223,12 +228,34 @@ export async function DELETE(
       return NextResponse.json({ message: 'Invalid direct visitor ID' }, { status: 400 })
     }
 
-    const existing = await prisma.directVisitor.findUnique({ where: { id }, select: { id: true } })
+    const existing = await prisma.directVisitor.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        photos: { select: { fileKey: true } },
+      },
+    })
     if (!existing) {
       return NextResponse.json({ message: 'Direct visitor not found' }, { status: 404 })
     }
 
     await prisma.directVisitor.delete({ where: { id } })
+
+    const fileKeys = existing.photos
+      .map((p) => p.fileKey)
+      .filter((key): key is string => Boolean(key))
+    if (
+      fileKeys.length > 0 &&
+      (process.env.UPLOADTHING_TOKEN?.trim() || process.env.UPLOADTHING_SECRET?.trim())
+    ) {
+      try {
+        const utapi = new UTApi()
+        await utapi.deleteFiles(fileKeys)
+      } catch (err) {
+        console.error('Failed to delete direct visitor photos from UploadThing', err)
+      }
+    }
+
     return NextResponse.json({ deleted: true, id })
   } catch (error) {
     console.error('Failed to delete direct visitor', error)

@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocale, useTranslations } from 'next-intl'
 import MobileDateInput from '@/components/MobileDateInput'
 import { getTodayTbilisiYmd, inclusiveDaysYmd } from '@/lib/date-range'
@@ -12,6 +12,9 @@ import {
   type DirectVisitorParticipant,
   type DirectVisitorStatusValue,
 } from '@/lib/direct-visitors'
+import { type BookingPhotoCounts } from '@/lib/booking-photos'
+import { compressImageFile } from '@/lib/image-compress'
+import BookingPhotosManager from '@/components/admin/BookingPhotosManager'
 import VisitorSourceStatsCard from '@/components/admin/VisitorSourceStatsCard'
 
 type EditableItemRow = {
@@ -53,7 +56,14 @@ type VisitorsResponse = {
   }
 }
 
+type StagedPhoto = {
+  id: string
+  file: File
+  previewUrl: string
+}
+
 const PAGE_SIZE = 20
+const PHOTO_UPLOAD_BATCH_SIZE = 2
 
 function createEmptyItemRow(): EditableItemRow {
   return { name: '', pricePerDay: '', quantity: '1' }
@@ -140,6 +150,77 @@ export default function DirectVisitorsTab() {
   const [formError, setFormError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [updatingId, setUpdatingId] = useState<string | null>(null)
+  const [photosModalVisitor, setPhotosModalVisitor] = useState<DirectVisitorDto | null>(null)
+
+  // Staged photos while creating a new Direct Visitor
+  const [stagedPhotos, setStagedPhotos] = useState<StagedPhoto[]>([])
+  const [stagedPhotoNote, setStagedPhotoNote] = useState('')
+  const [stagedPhotoProgress, setStagedPhotoProgress] = useState<{ done: number; total: number } | null>(null)
+  const stagedCameraInputRef = useRef<HTMLInputElement>(null)
+  const stagedFileInputRef = useRef<HTMLInputElement>(null)
+  const stagedPhotosRef = useRef<StagedPhoto[]>([])
+
+  useEffect(() => {
+    stagedPhotosRef.current = stagedPhotos
+  }, [stagedPhotos])
+
+  useEffect(() => {
+    return () => {
+      for (const item of stagedPhotosRef.current) {
+        URL.revokeObjectURL(item.previewUrl)
+      }
+    }
+  }, [])
+
+  const clearStagedPhotos = useCallback(() => {
+    setStagedPhotos((prev) => {
+      for (const item of prev) {
+        URL.revokeObjectURL(item.previewUrl)
+      }
+      return []
+    })
+    setStagedPhotoNote('')
+    setStagedPhotoProgress(null)
+    if (stagedCameraInputRef.current) stagedCameraInputRef.current.value = ''
+    if (stagedFileInputRef.current) stagedFileInputRef.current.value = ''
+  }, [])
+
+  const handleStagedFilesSelected = (rawList: FileList | null) => {
+    if (!rawList || rawList.length === 0) return
+    const selected = Array.from(rawList).filter((f) => f.type.startsWith('image/'))
+    if (selected.length === 0) return
+    const nextItems: StagedPhoto[] = selected.map((file, idx) => ({
+      id: `${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 8)}`,
+      file,
+      previewUrl: URL.createObjectURL(file),
+    }))
+    setStagedPhotos((prev) => [...prev, ...nextItems])
+    if (stagedCameraInputRef.current) stagedCameraInputRef.current.value = ''
+    if (stagedFileInputRef.current) stagedFileInputRef.current.value = ''
+  }
+
+  const removeStagedPhoto = (photoId: string) => {
+    setStagedPhotos((prev) => {
+      const target = prev.find((p) => p.id === photoId)
+      if (target) URL.revokeObjectURL(target.previewUrl)
+      return prev.filter((p) => p.id !== photoId)
+    })
+  }
+
+  const updateVisitorPhotoCounts = useCallback(
+    (visitorId: string, counts: BookingPhotoCounts) => {
+      setVisitors((prev) =>
+        prev.map((v) => (v.id === visitorId ? { ...v, photoCounts: counts } : v)),
+      )
+      setEditingVisitor((prev) =>
+        prev && prev.id === visitorId ? { ...prev, photoCounts: counts } : prev,
+      )
+      setPhotosModalVisitor((prev) =>
+        prev && prev.id === visitorId ? { ...prev, photoCounts: counts } : prev,
+      )
+    },
+    [],
+  )
 
   const formatCurrency = useCallback(
     (amount: number) =>
@@ -234,6 +315,7 @@ export default function DirectVisitorsTab() {
   )
 
   const openAddModal = () => {
+    clearStagedPhotos()
     setEditingVisitor(null)
     setForm(createInitialForm())
     setFormError(null)
@@ -241,6 +323,7 @@ export default function DirectVisitorsTab() {
   }
 
   const openEditModal = (visitor: DirectVisitorDto) => {
+    clearStagedPhotos()
     setEditingVisitor(visitor)
     const fallbackItems: EditableItemRow[] =
       visitor.items.length > 0
@@ -294,6 +377,7 @@ export default function DirectVisitorsTab() {
 
   const closeModal = () => {
     if (submitting) return
+    clearStagedPhotos()
     setShowModal(false)
     setEditingVisitor(null)
     setFormError(null)
@@ -529,6 +613,55 @@ export default function DirectVisitorsTab() {
         throw new Error(data.message || 'Save failed')
       }
 
+      const savedVisitor: DirectVisitorDto = await res.json()
+
+      if (!editingVisitor && stagedPhotos.length > 0) {
+        const uploadPhase = form.status === 'RETURNED' ? 'RETURN' : 'PICKUP'
+        const noteToAttach = stagedPhotoNote.trim()
+        setStagedPhotoProgress({ done: 0, total: stagedPhotos.length })
+        try {
+          for (let i = 0; i < stagedPhotos.length; i += PHOTO_UPLOAD_BATCH_SIZE) {
+            const chunk = stagedPhotos.slice(i, i + PHOTO_UPLOAD_BATCH_SIZE)
+            const compressed = await Promise.all(
+              chunk.map((item) => compressImageFile(item.file)),
+            )
+            const fd = new FormData()
+            fd.append('phase', uploadPhase)
+            if (noteToAttach) {
+              fd.append('note', noteToAttach)
+            }
+            for (const file of compressed) {
+              fd.append('files', file)
+            }
+            const photoRes = await fetch(`/api/admin/direct-visitors/${savedVisitor.id}/photos`, {
+              method: 'POST',
+              body: fd,
+            })
+            if (!photoRes.ok) {
+              const photoErr = await photoRes.json().catch(() => ({}))
+              throw new Error(photoErr.message || t('bookingPhotos.uploadError'))
+            }
+            setStagedPhotoProgress({
+              done: Math.min(stagedPhotos.length, i + chunk.length),
+              total: stagedPhotos.length,
+            })
+          }
+        } catch (photoUploadErr) {
+          console.error(photoUploadErr)
+          clearStagedPhotos()
+          setEditingVisitor(savedVisitor)
+          setFormError(
+            photoUploadErr instanceof Error
+              ? photoUploadErr.message
+              : t('bookingPhotos.uploadError'),
+          )
+          setStatsRefreshKey((prev) => prev + 1)
+          await fetchVisitors()
+          return
+        }
+      }
+
+      clearStagedPhotos()
       setShowModal(false)
       setEditingVisitor(null)
       setSuccess(
@@ -914,6 +1047,19 @@ export default function DirectVisitorsTab() {
                   </button>
                   <button
                     type="button"
+                    onClick={() => setPhotosModalVisitor(visitor)}
+                    className="px-2.5 py-1 rounded-md text-xs font-medium border border-gray-300 bg-white text-gray-800 hover:bg-gray-50 inline-flex items-center gap-1"
+                    title={t('bookingPhotos.buttonLabel')}
+                  >
+                    <span>📷</span>
+                    <span>
+                      {visitor.photoCounts.total > 0
+                        ? `${visitor.photoCounts.pickup}/${visitor.photoCounts.return}`
+                        : '+'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => openEditModal(visitor)}
                     className="px-2.5 py-1 rounded-md text-xs font-medium border border-gray-300 text-gray-800 hover:bg-gray-50"
                   >
@@ -1117,6 +1263,19 @@ export default function DirectVisitorsTab() {
                           {visitor.status === 'ACTIVE'
                             ? t('directVisitors.actions.markReturned')
                             : t('directVisitors.actions.reopen')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPhotosModalVisitor(visitor)}
+                          className="px-2 py-1 rounded-md text-xs font-medium border border-gray-300 bg-white text-gray-700 hover:bg-gray-100 inline-flex items-center gap-1"
+                          title={t('bookingPhotos.buttonLabel')}
+                        >
+                          <span>📷</span>
+                          <span>
+                            {visitor.photoCounts.total > 0
+                              ? `${visitor.photoCounts.pickup}/${visitor.photoCounts.return}`
+                              : '+'}
+                          </span>
                         </button>
                         <button
                           type="button"
@@ -1536,6 +1695,102 @@ export default function DirectVisitorsTab() {
                 </div>
               </div>
 
+              {!editingVisitor && (
+                <div className="pt-3 border-t border-gray-200 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold uppercase tracking-wide text-gray-700">
+                      📷 {t('bookingPhotos.title')} ({t('bookingPhotos.pickupTab')})
+                    </span>
+                    {stagedPhotos.length > 0 && (
+                      <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#08964c] text-white">
+                        {stagedPhotos.length}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="rounded-xl border border-gray-200 bg-gray-50 p-3 space-y-2.5">
+                    <div className="text-xs text-gray-600">{t('bookingPhotos.pickupHint')}</div>
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <input
+                        type="text"
+                        value={stagedPhotoNote}
+                        disabled={submitting}
+                        onChange={(e) => setStagedPhotoNote(e.target.value)}
+                        placeholder={t('bookingPhotos.notePlaceholder')}
+                        className="flex-1 px-3 py-2 text-xs sm:text-sm border border-gray-300 rounded-lg bg-white text-black focus:outline-none focus:ring-2 focus:ring-[#08964c]"
+                      />
+                      <div className="flex flex-wrap items-center gap-2">
+                        <input
+                          ref={stagedCameraInputRef}
+                          type="file"
+                          accept="image/*"
+                          capture="environment"
+                          className="hidden"
+                          onChange={(e) => handleStagedFilesSelected(e.target.files)}
+                        />
+                        <button
+                          type="button"
+                          disabled={submitting}
+                          onClick={() => stagedCameraInputRef.current?.click()}
+                          className="px-3.5 py-2 rounded-lg text-xs font-semibold border border-gray-300 bg-white text-gray-900 hover:bg-gray-100 disabled:opacity-50 transition-colors"
+                        >
+                          📷 {t('bookingPhotos.takePhoto')}
+                        </button>
+
+                        <input
+                          ref={stagedFileInputRef}
+                          type="file"
+                          accept="image/*"
+                          multiple
+                          className="hidden"
+                          onChange={(e) => handleStagedFilesSelected(e.target.files)}
+                        />
+                        <button
+                          type="button"
+                          disabled={submitting}
+                          onClick={() => stagedFileInputRef.current?.click()}
+                          className="px-3.5 py-2 rounded-lg text-xs font-semibold bg-[#08964c] text-white hover:bg-[#067a3e] disabled:opacity-50 transition-colors"
+                        >
+                          {stagedPhotoProgress
+                            ? t('bookingPhotos.uploadingProgress', {
+                                done: stagedPhotoProgress.done,
+                                total: stagedPhotoProgress.total,
+                              })
+                            : t('bookingPhotos.uploadPhotos')}
+                        </button>
+                      </div>
+                    </div>
+
+                    {stagedPhotos.length > 0 && (
+                      <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 pt-1">
+                        {stagedPhotos.map((photo) => (
+                          <div
+                            key={photo.id}
+                            className="relative aspect-[4/3] rounded-lg border border-gray-200 bg-white overflow-hidden"
+                          >
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={photo.previewUrl}
+                              alt={photo.file.name}
+                              className="w-full h-full object-cover"
+                            />
+                            <button
+                              type="button"
+                              disabled={submitting}
+                              onClick={() => removeStagedPhoto(photo.id)}
+                              className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-red-600 text-white text-xs font-bold flex items-center justify-center shadow hover:bg-red-700 disabled:opacity-50"
+                              title={t('directVisitors.form.removeItem')}
+                            >
+                              ×
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
               <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-gray-200">
                 <button
                   type="button"
@@ -1558,6 +1813,59 @@ export default function DirectVisitorsTab() {
                 </button>
               </div>
             </form>
+
+            {editingVisitor && (
+              <div className="px-4 sm:px-6 pb-6">
+                <BookingPhotosManager
+                  bookingId={editingVisitor.id}
+                  apiBaseUrl={`/api/admin/direct-visitors/${editingVisitor.id}/photos`}
+                  bookingNumber={editingVisitor.customerName}
+                  defaultPhase={editingVisitor.status === 'RETURNED' ? 'RETURN' : 'PICKUP'}
+                  onCountsChange={(counts) =>
+                    updateVisitorPhotoCounts(editingVisitor.id, counts)
+                  }
+                />
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Dedicated Direct Visitor Photos Modal */}
+      {photosModalVisitor && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center p-2 sm:p-4">
+          <div className="bg-white rounded-xl shadow-xl max-w-3xl w-full max-h-[92vh] overflow-y-auto p-4 sm:p-6 space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-gray-200">
+              <div>
+                <h2 className="text-lg font-bold text-black">
+                  📷 {t('bookingPhotos.title')} — {photosModalVisitor.customerName}
+                </h2>
+                <div className="text-xs text-gray-500 mt-0.5">
+                  {formatDate(photosModalVisitor.visitDate)}
+                  {photosModalVisitor.days > 1 ? ` – ${formatDate(photosModalVisitor.endDate)}` : ''}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPhotosModalVisitor(null)}
+                className="text-gray-500 hover:text-black"
+                aria-label={t('bookingPhotos.close')}
+              >
+                <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+
+            <BookingPhotosManager
+              bookingId={photosModalVisitor.id}
+              apiBaseUrl={`/api/admin/direct-visitors/${photosModalVisitor.id}/photos`}
+              bookingNumber={photosModalVisitor.customerName}
+              defaultPhase={photosModalVisitor.status === 'RETURNED' ? 'RETURN' : 'PICKUP'}
+              onCountsChange={(counts) =>
+                updateVisitorPhotoCounts(photosModalVisitor.id, counts)
+              }
+            />
           </div>
         </div>
       )}

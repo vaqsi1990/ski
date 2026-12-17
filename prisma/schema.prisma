@@ -228,9 +228,26 @@ model DirectVisitor {
   totalPrice     Float
   status         DirectVisitorStatus @default(ACTIVE)
   notes          String?
+  photos         DirectVisitorPhoto[]
   createdAt      DateTime            @default(now()) @db.Timestamp(6)
   updatedAt      DateTime            @updatedAt
 
   @@index([visitDate, status])
   @@index([createdAt])
+}
+
+model DirectVisitorPhoto {
+  id              String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  directVisitorId String            @db.Uuid
+  phase           BookingPhotoPhase
+  url             String?
+  fileKey         String?
+  mimeType        String            @default("image/jpeg")
+  fileName        String?
+  note            String?
+  data            Bytes?
+  directVisitor   DirectVisitor     @relation(fields: [directVisitorId], references: [id], onDelete: Cascade)
+  createdAt       DateTime          @default(now()) @db.Timestamp(6)
+
+  @@index([directVisitorId, phase, createdAt])
 }

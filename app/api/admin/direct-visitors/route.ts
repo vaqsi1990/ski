@@ -80,7 +80,11 @@ export async function GET(request: Request) {
     const todayPeople = todayPeopleAgg._sum.numberOfPeople ?? 0
 
     if (searchTokens.length > 0) {
-      const candidates = await prisma.directVisitor.findMany({ where, orderBy })
+      const candidates = await prisma.directVisitor.findMany({
+        where,
+        orderBy,
+        include: { photos: { select: { phase: true } } },
+      })
       const matched = candidates.filter((row) => matchesDirectVisitorTokens(row, searchTokens))
       const total = matched.length
       const totalPages = Math.max(1, Math.ceil(total / limit))
@@ -128,6 +132,7 @@ export async function GET(request: Request) {
             orderBy,
             skip,
             take: limit,
+            include: { photos: { select: { phase: true } } },
           })
         : []
 
