@@ -53,6 +53,16 @@ export default function BookingPhotosManager({
 
   const cameraInputRef = useRef<HTMLInputElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const onCountsChangeRef = useRef(onCountsChange)
+  const loadErrorMessageRef = useRef(t('bookingPhotos.loadError'))
+
+  useEffect(() => {
+    onCountsChangeRef.current = onCountsChange
+  }, [onCountsChange])
+
+  useEffect(() => {
+    loadErrorMessageRef.current = t('bookingPhotos.loadError')
+  }, [t])
 
   const formatTimestamp = useCallback(
     (iso: string) => {
@@ -73,7 +83,7 @@ export default function BookingPhotosManager({
     setActiveTab(defaultPhase)
   }, [bookingId, defaultPhase])
 
-  const loadPhotos = useCallback(async () => {
+  const loadPhotos = useCallback(async (isCancelled?: () => boolean) => {
     setLoading(true)
     setError(null)
     try {
@@ -82,19 +92,27 @@ export default function BookingPhotosManager({
         throw new Error('Failed to load photos')
       }
       const data: { photos: BookingPhotoDto[]; counts: BookingPhotoCounts } = await res.json()
+      if (isCancelled?.()) return
       setPhotos(data.photos)
       setCounts(data.counts)
-      onCountsChange?.(data.counts)
+      onCountsChangeRef.current?.(data.counts)
     } catch (err) {
+      if (isCancelled?.()) return
       console.error(err)
-      setError(t('bookingPhotos.loadError'))
+      setError(loadErrorMessageRef.current)
     } finally {
-      setLoading(false)
+      if (!isCancelled?.()) {
+        setLoading(false)
+      }
     }
-  }, [baseUrl, onCountsChange, t])
+  }, [baseUrl])
 
   useEffect(() => {
-    loadPhotos()
+    let cancelled = false
+    void loadPhotos(() => cancelled)
+    return () => {
+      cancelled = true
+    }
   }, [loadPhotos])
 
   const pickupPhotos = useMemo(() => photos.filter((p) => p.phase === 'PICKUP'), [photos])
@@ -184,7 +202,7 @@ export default function BookingPhotosManager({
 
       setPhotos((prev) => [...prev, ...uploadedBatch])
       setCounts(latestCounts)
-      onCountsChange?.(latestCounts)
+      onCountsChangeRef.current?.(latestCounts)
       setNoteInput('')
     } catch (err) {
       console.error(err)
@@ -237,7 +255,7 @@ export default function BookingPhotosManager({
       const data: { deleted: boolean; id: string; counts: BookingPhotoCounts } = await res.json()
       setPhotos((prev) => prev.filter((p) => p.id !== photo.id))
       setCounts(data.counts)
-      onCountsChange?.(data.counts)
+      onCountsChangeRef.current?.(data.counts)
       if (lightboxPhotoId === photo.id) {
         setLightboxPhotoId(null)
       }
@@ -256,17 +274,16 @@ export default function BookingPhotosManager({
         key={photo.id}
         className="group relative rounded-xl border border-gray-200 bg-white overflow-hidden shadow-xs flex flex-col"
       >
-        <div className="relative aspect-[4/3] bg-gray-100 overflow-hidden">
+        <div className="relative w-full aspect-[4/3] bg-gray-100 overflow-hidden">
           <button
             type="button"
             onClick={() => setLightboxPhotoId(photo.id)}
-            className="block w-full h-full focus:outline-none"
+            className="absolute inset-0 block w-full h-full focus:outline-none"
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={photo.url}
               alt={photo.fileName || photo.phase}
-              loading="lazy"
               className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-200"
             />
           </button>

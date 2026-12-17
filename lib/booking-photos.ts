@@ -17,6 +17,13 @@ export type BookingPhotoDto = {
   createdAt: string
 }
 
+export function arePhotoCountsEqual(
+  a: BookingPhotoCounts | undefined,
+  b: BookingPhotoCounts,
+): boolean {
+  return Boolean(a && a.pickup === b.pickup && a.return === b.return && a.total === b.total)
+}
+
 export function summarizePhotoCounts(photos: Array<{ phase: string }>): BookingPhotoCounts {
   let pickup = 0
   let ret = 0

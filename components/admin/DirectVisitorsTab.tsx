@@ -12,7 +12,7 @@ import {
   type DirectVisitorParticipant,
   type DirectVisitorStatusValue,
 } from '@/lib/direct-visitors'
-import { type BookingPhotoCounts } from '@/lib/booking-photos'
+import { arePhotoCountsEqual, type BookingPhotoCounts } from '@/lib/booking-photos'
 import { compressImageFile } from '@/lib/image-compress'
 import BookingPhotosManager from '@/components/admin/BookingPhotosManager'
 import VisitorSourceStatsCard from '@/components/admin/VisitorSourceStatsCard'
@@ -209,14 +209,22 @@ export default function DirectVisitorsTab() {
 
   const updateVisitorPhotoCounts = useCallback(
     (visitorId: string, counts: BookingPhotoCounts) => {
-      setVisitors((prev) =>
-        prev.map((v) => (v.id === visitorId ? { ...v, photoCounts: counts } : v)),
-      )
+      setVisitors((prev) => {
+        const target = prev.find((v) => v.id === visitorId)
+        if (!target || arePhotoCountsEqual(target.photoCounts, counts)) {
+          return prev
+        }
+        return prev.map((v) => (v.id === visitorId ? { ...v, photoCounts: counts } : v))
+      })
       setEditingVisitor((prev) =>
-        prev && prev.id === visitorId ? { ...prev, photoCounts: counts } : prev,
+        prev && prev.id === visitorId && !arePhotoCountsEqual(prev.photoCounts, counts)
+          ? { ...prev, photoCounts: counts }
+          : prev,
       )
       setPhotosModalVisitor((prev) =>
-        prev && prev.id === visitorId ? { ...prev, photoCounts: counts } : prev,
+        prev && prev.id === visitorId && !arePhotoCountsEqual(prev.photoCounts, counts)
+          ? { ...prev, photoCounts: counts }
+          : prev,
       )
     },
     [],

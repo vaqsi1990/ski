@@ -17,6 +17,7 @@ import BookingItemSpecsEditor, {
 import BookingPhotosManager, {
   type BookingPhotoCounts,
 } from '@/components/admin/BookingPhotosManager'
+import { arePhotoCountsEqual } from '@/lib/booking-photos'
 
 // Types
 type AdminStats = {
@@ -636,24 +637,41 @@ const AdminPage = () => {
 
   const handleBookingPhotoCountsChange = useCallback(
     (bookingId: string, counts: BookingPhotoCounts) => {
-      setBookings((prev) =>
-        prev.map((b) => (b.id === bookingId ? { ...b, photoCounts: counts } : b)),
-      )
+      setBookings((prev) => {
+        const target = prev.find((b) => b.id === bookingId)
+        if (!target || arePhotoCountsEqual(target.photoCounts, counts)) {
+          return prev
+        }
+        return prev.map((b) => (b.id === bookingId ? { ...b, photoCounts: counts } : b))
+      })
       setViewingBooking((prev) =>
-        prev && prev.id === bookingId ? { ...prev, photoCounts: counts } : prev,
+        prev && prev.id === bookingId && !arePhotoCountsEqual(prev.photoCounts, counts)
+          ? { ...prev, photoCounts: counts }
+          : prev,
       )
       setDashboardData((prev) => {
         if (!prev?.todayWork) return prev
+        const pickupMatch = prev.todayWork.pickups.find((p) => p.id === bookingId)
+        const returnMatch = prev.todayWork.returns.find((r) => r.id === bookingId)
+        const pickupChanged = Boolean(pickupMatch && !arePhotoCountsEqual(pickupMatch.photoCounts, counts))
+        const returnChanged = Boolean(returnMatch && !arePhotoCountsEqual(returnMatch.photoCounts, counts))
+        if (!pickupChanged && !returnChanged) {
+          return prev
+        }
         return {
           ...prev,
           todayWork: {
             ...prev.todayWork,
-            pickups: prev.todayWork.pickups.map((p) =>
-              p.id === bookingId ? { ...p, photoCounts: counts } : p,
-            ),
-            returns: prev.todayWork.returns.map((r) =>
-              r.id === bookingId ? { ...r, photoCounts: counts } : r,
-            ),
+            pickups: pickupChanged
+              ? prev.todayWork.pickups.map((p) =>
+                  p.id === bookingId ? { ...p, photoCounts: counts } : p,
+                )
+              : prev.todayWork.pickups,
+            returns: returnChanged
+              ? prev.todayWork.returns.map((r) =>
+                  r.id === bookingId ? { ...r, photoCounts: counts } : r,
+                )
+              : prev.todayWork.returns,
           },
         }
       })
