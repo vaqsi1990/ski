@@ -212,3 +212,94 @@ export function formatItemSpecsSummary(details: unknown): string {
   if (formatted.length === 1) return formatted[0]
   return formatted.map((text, idx) => `#${idx + 1}: ${text}`).join(' | ')
 }
+
+export function sanitizeOptionalProductDetails(
+  rawDetails: unknown,
+  productType: string,
+): { valid: true; details: ItemUnitSpec[] } | { valid: false; error: string } {
+  const req = getItemSpecRequirement(productType)
+  if (!needsAnySpec(req) || !Array.isArray(rawDetails)) {
+    return { valid: true, details: [] }
+  }
+
+  const sanitizedUnits: ItemUnitSpec[] = []
+  for (const unit of rawDetails) {
+    const spec = sanitizeUnitSpec(unit, req)
+    if (req.childAge && spec.age) {
+      const age = Number(spec.age)
+      if (!Number.isInteger(age) || age < 3 || age > 12) {
+        return { valid: false, error: 'Child age must be between 3 and 12 years' }
+      }
+    }
+    if (req.footSize && spec.footSize) {
+      const foot = Number(spec.footSize)
+      if (!Number.isFinite(foot) || foot < 20 || foot > 52) {
+        return { valid: false, error: 'Foot size must be between 20 and 52 (EU)' }
+      }
+    }
+    if (req.height && spec.height) {
+      const height = Number(spec.height)
+      if (!Number.isFinite(height) || height < 70 || height > 230) {
+        return { valid: false, error: 'Height must be between 70 and 230 cm' }
+      }
+    }
+    if (req.weight && spec.weight) {
+      const weight = Number(spec.weight)
+      if (!Number.isFinite(weight) || weight < 10 || weight > 180) {
+        return { valid: false, error: 'Weight must be between 10 and 180 kg' }
+      }
+    }
+    if (req.clothingSize && spec.clothingSize) {
+      if (!CLOTHING_SIZES.includes(spec.clothingSize as ClothingSize)) {
+        return {
+          valid: false,
+          error: 'Clothing size must be one of XS, S, M, L, XL, XXL, XXXL, XXXXL',
+        }
+      }
+    }
+    sanitizedUnits.push(spec)
+  }
+
+  const hasAnyValue = sanitizedUnits.some((u) => Object.keys(u).length > 0)
+  return { valid: true, details: hasAnyValue ? sanitizedUnits : [] }
+}
+
+export type AdminBookingProductDto = {
+  productId: string
+  productType: string
+  size: string | null
+  standard: boolean
+  professional: boolean
+  description: string | null
+  price: number
+  quantity: number
+  details: ItemUnitSpec[]
+}
+
+export function formatAdminBookingProducts(
+  products: Array<{
+    productId: string
+    quantity: number
+    details: unknown
+    product: {
+      type: string
+      size: string | null
+      standard: boolean
+      professional: boolean
+      description: string | null
+      price: number
+    }
+  }>,
+): AdminBookingProductDto[] {
+  return products.map((bp) => ({
+    productId: bp.productId,
+    productType: bp.product.type,
+    size: bp.product.size,
+    standard: bp.product.standard,
+    professional: bp.product.professional,
+    description: bp.product.description,
+    price: bp.product.price,
+    quantity: bp.quantity,
+    details: Array.isArray(bp.details) ? (bp.details as ItemUnitSpec[]) : [],
+  }))
+}

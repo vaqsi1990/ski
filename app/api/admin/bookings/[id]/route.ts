@@ -2,10 +2,14 @@ import { NextResponse } from 'next/server'
 import { requireAdminSession } from '@/lib/admin-session'
 import prisma from '@/lib/prisma'
 import { BookingStatus } from '@/app/generated/prisma/enums'
-import type { Prisma } from '@/app/generated/prisma/client'
+import { Prisma } from '@/app/generated/prisma/client'
 import { sendRentalBookingEmail, sendReviewRequestEmail } from '@/lib/booking-email'
 import { businessDayStart, isYmd } from '@/lib/date-range'
-import { formatItemSpecsSummary } from '@/lib/item-specs'
+import {
+  formatAdminBookingProducts,
+  formatItemSpecsSummary,
+  sanitizeOptionalProductDetails,
+} from '@/lib/item-specs'
 
 export const dynamic = 'force-dynamic'
 
@@ -52,6 +56,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       duration: booking.duration,
       equipment: equipmentList || '—',
       productIds: booking.products.map((bp) => bp.productId),
+      bookingProducts: formatAdminBookingProducts(booking.products),
       startDate: booking.startDate,
       endDate: booking.endDate,
       status: booking.status,
@@ -171,22 +176,70 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       }
       updateData.totalPrice = parsedPrice
     }
+    const existingLines = new Map(existing.products.map((bp) => [bp.productId, bp]))
+    const currentIds = Array.from(existingLines.keys())
+    let targetIds = currentIds
+    let removedIds: string[] = []
+    let addedIds: string[] = []
+
     if (Array.isArray(body.productIds) && body.productIds.length > 0) {
       const rawIds: unknown[] = body.productIds
       const dedupedIds: string[] = Array.from(
         new Set(rawIds.filter((pid): pid is string => typeof pid === 'string' && pid.trim() !== '')),
       )
       if (dedupedIds.length > 0) {
-        const existingLines = new Map(existing.products.map((bp) => [bp.productId, bp]))
-        const currentIds = Array.from(existingLines.keys())
-        const removedIds = currentIds.filter((pid) => !dedupedIds.includes(pid))
-        const addedIds = dedupedIds.filter((pid) => !existingLines.has(pid))
-        if (removedIds.length > 0 || addedIds.length > 0) {
-          updateData.products = {
-            ...(removedIds.length > 0 ? { deleteMany: { productId: { in: removedIds } } } : {}),
-            ...(addedIds.length > 0 ? { create: addedIds.map((productId) => ({ productId })) } : {}),
-          }
+        targetIds = dedupedIds
+        removedIds = currentIds.filter((pid) => !dedupedIds.includes(pid))
+        addedIds = dedupedIds.filter((pid) => !existingLines.has(pid))
+      }
+    }
+
+    const detailsByProductId = new Map<string, Prisma.InputJsonValue | typeof Prisma.JsonNull>()
+    if (Array.isArray(body.productDetails) && body.productDetails.length > 0) {
+      const productsMeta = await prisma.product.findMany({
+        where: { id: { in: targetIds } },
+        select: { id: true, type: true },
+      })
+      const typeById = new Map(productsMeta.map((p) => [p.id, p.type]))
+      for (const entry of body.productDetails as unknown[]) {
+        if (!entry || typeof entry !== 'object') continue
+        const rec = entry as Record<string, unknown>
+        const pid = typeof rec.productId === 'string' ? rec.productId.trim() : ''
+        if (!pid || !typeById.has(pid)) continue
+        const check = sanitizeOptionalProductDetails(rec.details, typeById.get(pid)!)
+        if (!check.valid) {
+          return NextResponse.json({ message: check.error }, { status: 400 })
         }
+        detailsByProductId.set(
+          pid,
+          check.details.length > 0
+            ? (check.details as unknown as Prisma.InputJsonValue)
+            : Prisma.JsonNull,
+        )
+      }
+    }
+
+    const retainedDetailUpdates = targetIds
+      .filter((pid) => existingLines.has(pid) && detailsByProductId.has(pid))
+      .map((pid) => ({
+        where: { productId: pid },
+        data: { details: detailsByProductId.get(pid)! },
+      }))
+
+    if (removedIds.length > 0 || addedIds.length > 0 || retainedDetailUpdates.length > 0) {
+      updateData.products = {
+        ...(removedIds.length > 0 ? { deleteMany: { productId: { in: removedIds } } } : {}),
+        ...(addedIds.length > 0
+          ? {
+              create: addedIds.map((productId) => ({
+                productId,
+                ...(detailsByProductId.has(productId)
+                  ? { details: detailsByProductId.get(productId) }
+                  : {}),
+              })),
+            }
+          : {}),
+        ...(retainedDetailUpdates.length > 0 ? { updateMany: retainedDetailUpdates } : {}),
       }
     }
 
@@ -302,6 +355,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       duration: booking.duration,
       equipment: equipmentList || '—',
       productIds: booking.products.map((bp) => bp.productId),
+      bookingProducts: formatAdminBookingProducts(booking.products),
       startDate: booking.startDate,
       endDate: booking.endDate,
       status: booking.status,

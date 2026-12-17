@@ -12,6 +12,7 @@ import {
   utcDayStart,
 } from '@/lib/date-range'
 import { formatItemSpecsSummary } from '@/lib/item-specs'
+import { summarizePhotoCounts } from '@/lib/booking-photos'
 import {
   findLessonClashesForTeacher,
   formatEndTime,
@@ -171,6 +172,7 @@ export async function GET(request: Request) {
         orderBy: { createdAt: 'asc' },
         include: {
           products: { include: { product: true } },
+          photos: { select: { phase: true } },
         },
       }),
       // Today's returns + overdue pickups
@@ -192,6 +194,7 @@ export async function GET(request: Request) {
         orderBy: { endDate: 'asc' },
         include: {
           products: { include: { product: true } },
+          photos: { select: { phase: true } },
         },
       }),
       // Today's lessons
@@ -340,6 +343,7 @@ export async function GET(request: Request) {
       startTime: b.startTime,
       status: b.status,
       totalPrice: b.totalPrice,
+      photoCounts: summarizePhotoCounts(b.photos),
     }))
 
     const returnsPriority = (item: { isOverdue: boolean; status: BookingStatus }) => {
@@ -363,6 +367,7 @@ export async function GET(request: Request) {
           status: b.status,
           totalPrice: b.totalPrice,
           isOverdue,
+          photoCounts: summarizePhotoCounts(b.photos),
         }
       })
       .sort((a, b) => returnsPriority(a) - returnsPriority(b))

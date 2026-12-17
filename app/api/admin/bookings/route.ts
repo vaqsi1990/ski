@@ -1,10 +1,15 @@
 import { NextResponse } from 'next/server'
 import { requireAdminSession } from '@/lib/admin-session'
 import { normalizeLocale, sendRentalBookingEmail } from '@/lib/booking-email'
-import { formatItemSpecsSummary } from '@/lib/item-specs'
+import {
+  formatAdminBookingProducts,
+  formatItemSpecsSummary,
+  sanitizeOptionalProductDetails,
+} from '@/lib/item-specs'
+import { summarizePhotoCounts } from '@/lib/booking-photos'
 import prisma from '@/lib/prisma'
 import { BookingStatus, LessonStatus } from '@/app/generated/prisma/enums'
-import type { Prisma } from '@/app/generated/prisma/client'
+import { Prisma } from '@/app/generated/prisma/client'
 import {
   type AdminSortOption,
   businessDayEnd,
@@ -22,7 +27,10 @@ import {
 export const dynamic = 'force-dynamic'
 
 type BookingWithProducts = Prisma.BookingGetPayload<{
-  include: { products: { include: { product: true } } }
+  include: {
+    products: { include: { product: true } }
+    photos: { select: { phase: true } }
+  }
 }>
 
 type LessonWithTeacher = Prisma.LessonGetPayload<{
@@ -55,6 +63,8 @@ function formatBooking(booking: BookingWithProducts) {
     participants: booking.participants ?? null,
     equipment: equipmentList || '—',
     productIds: booking.products.map((bp) => bp.productId),
+    bookingProducts: formatAdminBookingProducts(booking.products),
+    photoCounts: summarizePhotoCounts(booking.photos),
     numberOfPeople: booking.numberOfPeople,
     startTime: booking.startTime,
     duration: booking.duration,
@@ -91,6 +101,8 @@ function formatLesson(lesson: LessonWithTeacher) {
     participants: lesson.participants ?? null,
     equipment: `${lessonTypeLabel} Lesson (${levelLabel}, ${lesson.numberOfPeople} ${lesson.numberOfPeople === 1 ? 'person' : 'people'}, ${lesson.duration}h)`,
     productIds: [],
+    bookingProducts: [],
+    photoCounts: { pickup: 0, return: 0, total: 0 },
     lessonType: lesson.lessonType,
     level: lesson.level,
     language: lesson.language,
@@ -261,7 +273,10 @@ export async function GET(request: Request) {
               where: upcomingBookingWhere,
               take: limit ? upcomingEnd : undefined,
               orderBy: [{ startDate: 'asc' }, { createdAt: 'desc' }, { id: 'desc' }],
-              include: { products: { include: { product: true } } },
+              include: {
+                products: { include: { product: true } },
+                photos: { select: { phase: true } },
+              },
             })
           : Promise.resolve([]),
         fetchUpcoming && !isRentalOnlyStatus
@@ -277,7 +292,10 @@ export async function GET(request: Request) {
               where: pastBookingWhere,
               take: limit ? pastEnd : undefined,
               orderBy: [{ startDate: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
-              include: { products: { include: { product: true } } },
+              include: {
+                products: { include: { product: true } },
+                photos: { select: { phase: true } },
+              },
             })
           : Promise.resolve([]),
         fetchPast && !isRentalOnlyStatus
@@ -359,6 +377,11 @@ export async function GET(request: Request) {
           products: {
             include: {
               product: true,
+            },
+          },
+          photos: {
+            select: {
+              phase: true,
             },
           },
         },
@@ -467,6 +490,31 @@ export async function POST(request: Request) {
           .filter((p: { firstName: string; lastName: string; email: string }) => p.firstName || p.lastName || p.email)
       : []
 
+    const productDetailsMap = new Map<string, Prisma.InputJsonValue | typeof Prisma.JsonNull>()
+    if (Array.isArray(body.productDetails) && body.productDetails.length > 0) {
+      const productsMeta = await prisma.product.findMany({
+        where: { id: { in: productIdArray } },
+        select: { id: true, type: true },
+      })
+      const typeById = new Map(productsMeta.map((p) => [p.id, p.type]))
+      for (const entry of body.productDetails as unknown[]) {
+        if (!entry || typeof entry !== 'object') continue
+        const rec = entry as Record<string, unknown>
+        const pid = typeof rec.productId === 'string' ? rec.productId.trim() : ''
+        if (!pid || !typeById.has(pid)) continue
+        const check = sanitizeOptionalProductDetails(rec.details, typeById.get(pid)!)
+        if (!check.valid) {
+          return NextResponse.json({ message: check.error }, { status: 400 })
+        }
+        productDetailsMap.set(
+          pid,
+          check.details.length > 0
+            ? (check.details as unknown as Prisma.InputJsonValue)
+            : Prisma.JsonNull,
+        )
+      }
+    }
+
     const booking = await prisma.booking.create({
       data: {
         firstName,
@@ -488,6 +536,9 @@ export async function POST(request: Request) {
         products: {
           create: productIdArray.map((productId: string) => ({
             productId,
+            ...(productDetailsMap.has(productId)
+              ? { details: productDetailsMap.get(productId) }
+              : {}),
           })),
         },
       },
@@ -545,6 +596,7 @@ export async function POST(request: Request) {
       personalId: booking.personalId,
       equipment: equipmentList || '—',
       productIds: booking.products.map((bp) => bp.productId),
+      bookingProducts: formatAdminBookingProducts(booking.products),
       numberOfPeople: booking.numberOfPeople,
       startTime: booking.startTime,
       duration: booking.duration,

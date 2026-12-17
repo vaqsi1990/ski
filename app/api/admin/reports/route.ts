@@ -9,7 +9,10 @@ import {
   formatTbilisiYmd,
   getTodayTbilisiYmd,
   isYmd,
+  utcDayEnd,
+  utcDayStart,
 } from '@/lib/date-range'
+import { resolveRentalGuestCount } from '@/lib/direct-visitors'
 
 export const dynamic = 'force-dynamic'
 
@@ -53,6 +56,9 @@ export async function GET(request: Request) {
       recentBookingsDates,
       recentLessonsDates,
       bookingProductLines,
+      websiteBookingsForSources,
+      websiteLessonsForSources,
+      directVisitorsForSources,
     ] = await Promise.all([
       prisma.booking.aggregate({
         _sum: { totalPrice: true },
@@ -123,6 +129,44 @@ export async function GET(request: Request) {
           },
         },
       }),
+      prisma.booking.findMany({
+        where: {
+          ...dateFilter,
+          status: { notIn: [BookingStatus.CANCELLED, BookingStatus.NO_SHOW] },
+        },
+        select: {
+          numberOfPeople: true,
+          participants: true,
+          status: true,
+          totalPrice: true,
+        },
+      }),
+      prisma.lesson.findMany({
+        where: {
+          ...dateFilter,
+          status: { not: LessonStatus.CANCELLED },
+        },
+        select: {
+          numberOfPeople: true,
+          status: true,
+          totalPrice: true,
+        },
+      }),
+      prisma.directVisitor.findMany({
+        where:
+          startDateParam || endDateParam
+            ? {
+                visitDate: {
+                  ...(startDateParam ? { gte: utcDayStart(startDateParam)! } : {}),
+                  ...(endDateParam ? { lte: utcDayEnd(endDateParam)! } : {}),
+                },
+              }
+            : {},
+        select: {
+          numberOfPeople: true,
+          totalPrice: true,
+        },
+      }),
     ])
 
     const statusCountMap = new Map<string, number>()
@@ -167,6 +211,47 @@ export async function GET(request: Request) {
       .sort((a, b) => b.count - a.count)
       .slice(0, 10)
 
+    const rentalsPeople = websiteBookingsForSources.reduce(
+      (sum, b) => sum + resolveRentalGuestCount(b.numberOfPeople, b.participants),
+      0,
+    )
+    const lessonsPeople = websiteLessonsForSources.reduce((sum, l) => sum + l.numberOfPeople, 0)
+    const websitePeople = rentalsPeople + lessonsPeople
+    const websiteOrders = websiteBookingsForSources.length + websiteLessonsForSources.length
+    const websiteRevenue =
+      Math.round(
+        (websiteBookingsForSources.reduce(
+          (sum, b) =>
+            sum +
+            (b.status === BookingStatus.CONFIRMED ||
+            b.status === BookingStatus.PICKED_UP ||
+            b.status === BookingStatus.RETURNED ||
+            b.status === BookingStatus.COMPLETED
+              ? b.totalPrice
+              : 0),
+          0,
+        ) +
+          websiteLessonsForSources.reduce(
+            (sum, l) =>
+              sum +
+              (l.status === LessonStatus.CONFIRMED || l.status === LessonStatus.COMPLETED
+                ? l.totalPrice
+                : 0),
+            0,
+          )) *
+          100,
+      ) / 100
+
+    const directPeople = directVisitorsForSources.reduce((sum, v) => sum + v.numberOfPeople, 0)
+    const directOrders = directVisitorsForSources.length
+    const directRevenue =
+      Math.round(directVisitorsForSources.reduce((sum, v) => sum + v.totalPrice, 0) * 100) / 100
+    const totalPeopleSources = websitePeople + directPeople
+    const websitePercent =
+      totalPeopleSources > 0 ? Math.round((websitePeople / totalPeopleSources) * 1000) / 10 : 0
+    const directPercent =
+      totalPeopleSources > 0 ? Math.round((100 - websitePercent) * 10) / 10 : 0
+
     return NextResponse.json({
       revenue: {
         total: (bookingTotalRevenue._sum.totalPrice ?? 0) + (lessonTotalRevenue._sum.totalPrice ?? 0),
@@ -192,6 +277,27 @@ export async function GET(request: Request) {
         size: product.size,
         bookingsCount: product.count,
       })),
+      visitorSources: {
+        website: {
+          people: websitePeople,
+          orders: websiteOrders,
+          rentalsPeople,
+          lessonsPeople,
+          revenue: websiteRevenue,
+          percent: websitePercent,
+        },
+        direct: {
+          people: directPeople,
+          orders: directOrders,
+          revenue: directRevenue,
+          percent: directPercent,
+        },
+        total: {
+          people: totalPeopleSources,
+          orders: websiteOrders + directOrders,
+          revenue: Math.round((websiteRevenue + directRevenue) * 100) / 100,
+        },
+      },
     })
   } catch (error) {
     console.error('Failed to load reports', error)

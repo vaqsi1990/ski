@@ -8,7 +8,15 @@ import { ProductType } from '@/app/generated/prisma/enums'
 import { z } from 'zod'
 import type { AdminSortOption } from '@/lib/date-range'
 import type { LessonClashInfo } from '@/lib/lesson-clashes'
-import { CLOTHING_SIZES } from '@/lib/item-specs'
+import { CLOTHING_SIZES, type ItemUnitSpec } from '@/lib/item-specs'
+import DirectVisitorsTab from '@/components/admin/DirectVisitorsTab'
+import VisitorSourceStatsCard from '@/components/admin/VisitorSourceStatsCard'
+import BookingItemSpecsEditor, {
+  type EditableBookingProductSpec,
+} from '@/components/admin/BookingItemSpecsEditor'
+import BookingPhotosManager, {
+  type BookingPhotoCounts,
+} from '@/components/admin/BookingPhotosManager'
 
 // Types
 type AdminStats = {
@@ -43,6 +51,7 @@ type TodayPickupItem = {
   startTime?: string | null
   status: string
   totalPrice: number
+  photoCounts?: BookingPhotoCounts
 }
 
 type TodayReturnItem = {
@@ -56,6 +65,7 @@ type TodayReturnItem = {
   status: string
   totalPrice: number
   isOverdue: boolean
+  photoCounts?: BookingPhotoCounts
 }
 
 type TodayLessonItem = {
@@ -137,6 +147,17 @@ type Booking = {
   equipment: string
   productId?: string
   productIds?: string[]
+  bookingProducts?: Array<{
+    productId: string
+    productType: string
+    size?: string | null
+    standard?: boolean
+    professional?: boolean
+    description?: string | null
+    price?: number
+    quantity: number
+    details?: ItemUnitSpec[]
+  }>
   numberOfPeople?: string | null
   startTime?: string | null
   duration?: number | null
@@ -151,6 +172,7 @@ type Booking = {
   createdAt: string
   updatedAt: string
   type?: string
+  photoCounts?: BookingPhotoCounts
 }
 
 type Product = {
@@ -408,6 +430,13 @@ const AdminPage = () => {
   const [submittingBooking, setSubmittingBooking] = useState(false)
   const [resendingEmail, setResendingEmail] = useState(false)
   const [additionalGuests, setAdditionalGuests] = useState<EditableGuest[]>([])
+  const [editableProductSpecs, setEditableProductSpecs] = useState<EditableBookingProductSpec[]>([])
+  const [photosModalBooking, setPhotosModalBooking] = useState<{
+    id: string
+    bookingNumber?: string
+    customer: string
+    defaultPhase: 'PICKUP' | 'RETURN'
+  } | null>(null)
 
   // Equipment state
   const [equipment, setEquipment] = useState<Product[]>([])
@@ -602,7 +631,35 @@ const AdminPage = () => {
     setBookingFormErrors({})
     setEditingBooking(null)
     setAdditionalGuests([])
+    setEditableProductSpecs([])
   }, [])
+
+  const handleBookingPhotoCountsChange = useCallback(
+    (bookingId: string, counts: BookingPhotoCounts) => {
+      setBookings((prev) =>
+        prev.map((b) => (b.id === bookingId ? { ...b, photoCounts: counts } : b)),
+      )
+      setViewingBooking((prev) =>
+        prev && prev.id === bookingId ? { ...prev, photoCounts: counts } : prev,
+      )
+      setDashboardData((prev) => {
+        if (!prev?.todayWork) return prev
+        return {
+          ...prev,
+          todayWork: {
+            ...prev.todayWork,
+            pickups: prev.todayWork.pickups.map((p) =>
+              p.id === bookingId ? { ...p, photoCounts: counts } : p,
+            ),
+            returns: prev.todayWork.returns.map((r) =>
+              r.id === bookingId ? { ...r, photoCounts: counts } : r,
+            ),
+          },
+        }
+      })
+    },
+    [],
+  )
 
   const resetEquipmentForm = useCallback(() => {
     setEquipmentFormData(INITIAL_EQUIPMENT_FORM)
@@ -1409,6 +1466,40 @@ const AdminPage = () => {
     } else {
       setAdditionalGuests([])
     }
+    if (Array.isArray(booking.bookingProducts) && booking.bookingProducts.length > 0) {
+      setEditableProductSpecs(
+        booking.bookingProducts.map((bp) => {
+          const qty = Math.max(1, bp.quantity || 1)
+          return {
+            productId: bp.productId,
+            productType: bp.productType,
+            quantity: qty,
+            size: bp.size,
+            standard: bp.standard,
+            professional: bp.professional,
+            description: bp.description,
+            details: Array.from({ length: qty }, (_, idx) => ({ ...(bp.details?.[idx] || {}) })),
+          }
+        }),
+      )
+    } else {
+      const ids = booking.productIds?.length ? booking.productIds : booking.productId ? [booking.productId] : []
+      setEditableProductSpecs(
+        ids
+          .map((pid) => availableProducts.find((p) => p.id === pid))
+          .filter((p): p is Product => Boolean(p))
+          .map((p) => ({
+            productId: p.id,
+            productType: p.type,
+            quantity: 1,
+            size: p.size,
+            standard: p.standard,
+            professional: p.professional,
+            description: p.description,
+            details: [{}],
+          })),
+      )
+    }
     setShowBookingForm(true)
   }
 
@@ -1468,6 +1559,12 @@ const AdminPage = () => {
         ) {
           payload.productIds = [validated.productId]
         }
+        if (editableProductSpecs.length > 0) {
+          payload.productDetails = editableProductSpecs.map((item) => ({
+            productId: item.productId,
+            details: item.details,
+          }))
+        }
 
         const response = await fetch(`/api/admin/bookings/${editingBooking.id}`, {
           method: 'PATCH',
@@ -1495,6 +1592,14 @@ const AdminPage = () => {
             personalId: validated.personalId,
             ...(fullParticipants.length > 1 ? { participants: fullParticipants } : {}),
             productIds: [validated.productId],
+            ...(editableProductSpecs.length > 0
+              ? {
+                  productDetails: editableProductSpecs.map((item) => ({
+                    productId: item.productId,
+                    details: item.details,
+                  })),
+                }
+              : {}),
             startDate: validated.startDate,
             endDate: validated.endDate,
             totalPrice: parseFloat(validated.totalPrice),
@@ -1851,6 +1956,7 @@ const AdminPage = () => {
   const menuItems = [
     { id: 'dashboard', labelKey: 'menu.dashboard' },
     { id: 'bookings', labelKey: 'menu.bookings' },
+    { id: 'directVisitors', labelKey: 'menu.directVisitors' },
     { id: 'guestsCalendar', labelKey: 'menu.guestsCalendar' },
     { id: 'lessons', labelKey: 'menu.lessons' },
     { id: 'teachers', labelKey: 'menu.teachers' },
@@ -2037,6 +2143,14 @@ const AdminPage = () => {
           </div>
         </div>
 
+        {/* Website vs Direct Visitors Statistics */}
+        <div className="mb-6">
+          <VisitorSourceStatsCard
+            defaultRange="month"
+            onOpenDirectVisitors={() => setActiveTab('directVisitors')}
+          />
+        </div>
+
         {/* Today's Operational Queues */}
         <div className="grid grid-cols-1 xl:grid-cols-3 gap-4 md:gap-6 mb-6">
           {/* Today's Pickups */}
@@ -2072,27 +2186,44 @@ const AdminPage = () => {
                     <div className="text-xs text-gray-600 mt-1 line-clamp-2">{item.equipment}</div>
                     <div className="flex items-center justify-between gap-2 mt-2.5 pt-2 border-t border-gray-200">
                       <span className="text-xs font-bold text-black">{formatCurrency(item.totalPrice)}</span>
-                      {item.status === 'PENDING' && (
+                      <div className="flex items-center gap-1.5">
                         <button
                           type="button"
-                          onClick={() => handleBookingStatusChange(item.id, 'CONFIRMED', 'booking')}
-                          className="px-2.5 py-1 rounded-md text-xs font-semibold bg-[#08964c] text-white hover:bg-[#067a3e] transition-colors"
+                          onClick={() =>
+                            setPhotosModalBooking({
+                              id: item.id,
+                              bookingNumber: item.bookingNumber,
+                              customer: item.customer,
+                              defaultPhase: 'PICKUP',
+                            })
+                          }
+                          className="px-2 py-1 rounded-md text-xs font-medium border border-gray-300 bg-white text-gray-800 hover:bg-gray-100 transition-colors"
+                          title={t('bookingPhotos.title')}
                         >
-                          {t('dashboard.confirm')}
+                          📷{item.photoCounts && item.photoCounts.total > 0 ? ` ${item.photoCounts.total}` : ''}
                         </button>
-                      )}
-                      {item.status === 'CONFIRMED' && (
-                        <button
-                          type="button"
-                          onClick={() => handleBookingStatusChange(item.id, 'PICKED_UP', 'booking')}
-                          className="px-2.5 py-1 rounded-md text-xs font-semibold bg-sky-600 text-white hover:bg-sky-700 transition-colors"
-                        >
-                          {t('dashboard.markPickedUp')}
-                        </button>
-                      )}
-                      {item.status === 'PICKED_UP' && (
-                        <span className="text-xs font-medium text-sky-700">✓ {t('dashboard.pickedUpDone')}</span>
-                      )}
+                        {item.status === 'PENDING' && (
+                          <button
+                            type="button"
+                            onClick={() => handleBookingStatusChange(item.id, 'CONFIRMED', 'booking')}
+                            className="px-2.5 py-1 rounded-md text-xs font-semibold bg-[#08964c] text-white hover:bg-[#067a3e] transition-colors"
+                          >
+                            {t('dashboard.confirm')}
+                          </button>
+                        )}
+                        {item.status === 'CONFIRMED' && (
+                          <button
+                            type="button"
+                            onClick={() => handleBookingStatusChange(item.id, 'PICKED_UP', 'booking')}
+                            className="px-2.5 py-1 rounded-md text-xs font-semibold bg-sky-600 text-white hover:bg-sky-700 transition-colors"
+                          >
+                            {t('dashboard.markPickedUp')}
+                          </button>
+                        )}
+                        {item.status === 'PICKED_UP' && (
+                          <span className="text-xs font-medium text-sky-700">✓ {t('dashboard.pickedUpDone')}</span>
+                        )}
+                      </div>
                     </div>
                   </div>
                 ))}
@@ -2145,18 +2276,35 @@ const AdminPage = () => {
                     <div className="text-xs text-gray-600 mt-1 line-clamp-2">{item.equipment}</div>
                     <div className="flex items-center justify-between gap-2 mt-2.5 pt-2 border-t border-gray-200">
                       <span className="text-xs text-gray-500">{formatDate(item.endDate)}</span>
-                      {(item.status === 'PICKED_UP' || item.status === 'CONFIRMED') && (
+                      <div className="flex items-center gap-1.5">
                         <button
                           type="button"
-                          onClick={() => handleBookingStatusChange(item.id, 'RETURNED', 'booking')}
-                          className="px-2.5 py-1 rounded-md text-xs font-semibold bg-[#08964c] text-white hover:bg-[#067a3e] transition-colors"
+                          onClick={() =>
+                            setPhotosModalBooking({
+                              id: item.id,
+                              bookingNumber: item.bookingNumber,
+                              customer: item.customer,
+                              defaultPhase: 'RETURN',
+                            })
+                          }
+                          className="px-2 py-1 rounded-md text-xs font-medium border border-gray-300 bg-white text-gray-800 hover:bg-gray-100 transition-colors"
+                          title={t('bookingPhotos.title')}
                         >
-                          {t('dashboard.markReturned')}
+                          📷{item.photoCounts && item.photoCounts.total > 0 ? ` ${item.photoCounts.total}` : ''}
                         </button>
-                      )}
-                      {item.status === 'RETURNED' && (
-                        <span className="text-xs font-medium text-[#08964c]">✓ {t('dashboard.returnedDone')}</span>
-                      )}
+                        {(item.status === 'PICKED_UP' || item.status === 'CONFIRMED') && (
+                          <button
+                            type="button"
+                            onClick={() => handleBookingStatusChange(item.id, 'RETURNED', 'booking')}
+                            className="px-2.5 py-1 rounded-md text-xs font-semibold bg-[#08964c] text-white hover:bg-[#067a3e] transition-colors"
+                          >
+                            {t('dashboard.markReturned')}
+                          </button>
+                        )}
+                        {item.status === 'RETURNED' && (
+                          <span className="text-xs font-medium text-[#08964c]">✓ {t('dashboard.returnedDone')}</span>
+                        )}
+                      </div>
                     </div>
                   </div>
                 ))}
@@ -2560,6 +2708,22 @@ const AdminPage = () => {
                     </div>
                   )}
                 </dl>
+                {viewingBooking.type !== 'lesson' && (
+                  <div className="mt-5">
+                    <BookingPhotosManager
+                      bookingId={viewingBooking.id}
+                      bookingNumber={viewingBooking.bookingNumber}
+                      defaultPhase={
+                        ['PICKED_UP', 'RETURNED', 'COMPLETED'].includes(viewingBooking.status)
+                          ? 'RETURN'
+                          : 'PICKUP'
+                      }
+                      onCountsChange={(counts) =>
+                        handleBookingPhotoCountsChange(viewingBooking.id, counts)
+                      }
+                    />
+                  </div>
+                )}
                 <div className="flex flex-wrap justify-end gap-2 mt-6 pt-4 border-t border-gray-200">
                   {(['PENDING', 'CONFIRMED', 'CANCELLED'].includes(viewingBooking.status)) && (
                     <button
@@ -2721,7 +2885,27 @@ const AdminPage = () => {
                     ) : (
                       <select
                         value={bookingFormData.productId}
-                        onChange={(e) => setBookingFormData({ ...bookingFormData, productId: e.target.value })}
+                        onChange={(e) => {
+                          const nextProductId = e.target.value
+                          setBookingFormData({ ...bookingFormData, productId: nextProductId })
+                          const selectedProd = availableProducts.find((p) => p.id === nextProductId)
+                          if (selectedProd) {
+                            setEditableProductSpecs([
+                              {
+                                productId: selectedProd.id,
+                                productType: selectedProd.type,
+                                quantity: 1,
+                                size: selectedProd.size,
+                                standard: selectedProd.standard,
+                                professional: selectedProd.professional,
+                                description: selectedProd.description,
+                                details: [{}],
+                              },
+                            ])
+                          } else {
+                            setEditableProductSpecs([])
+                          }
+                        }}
                         className={`w-full border rounded-lg px-4 py-2 text-black ${
                           bookingFormErrors.productId ? 'border-red-500' : 'border-gray-300'
                         }`}
@@ -2752,6 +2936,11 @@ const AdminPage = () => {
                       <p className="text-red-500 text-xs mt-1">{bookingFormErrors.productId}</p>
                     )}
                   </div>
+
+                  <BookingItemSpecsEditor
+                    items={editableProductSpecs}
+                    onChange={setEditableProductSpecs}
+                  />
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>
@@ -3002,6 +3191,23 @@ const AdminPage = () => {
                     </button>
                   </div>
                 </form>
+
+                {editingBooking && editingBooking.type !== 'lesson' && (
+                  <div className="mt-6">
+                    <BookingPhotosManager
+                      bookingId={editingBooking.id}
+                      bookingNumber={editingBooking.bookingNumber}
+                      defaultPhase={
+                        ['PICKED_UP', 'RETURNED', 'COMPLETED'].includes(editingBooking.status)
+                          ? 'RETURN'
+                          : 'PICKUP'
+                      }
+                      onCountsChange={(counts) =>
+                        handleBookingPhotoCountsChange(editingBooking.id, counts)
+                      }
+                    />
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -3418,13 +3624,36 @@ const AdminPage = () => {
                           {t('bookings.view')}
                         </button>
                         {bookingType !== 'lesson' && (
-                          <button
-                            type="button"
-                            onClick={() => handleEditBooking(booking)}
-                            className="text-xs font-medium text-[#08964c] hover:text-[#067a3e]"
-                          >
-                            {t('equipment.edit')}
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPhotosModalBooking({
+                                  id: booking.id,
+                                  bookingNumber: booking.bookingNumber,
+                                  customer: booking.customer,
+                                  defaultPhase: ['PICKED_UP', 'RETURNED', 'COMPLETED'].includes(
+                                    booking.status,
+                                  )
+                                    ? 'RETURN'
+                                    : 'PICKUP',
+                                })
+                              }
+                              className="text-xs font-medium text-sky-700 hover:text-sky-800"
+                            >
+                              📷 {t('bookingPhotos.buttonLabel')}
+                              {booking.photoCounts && booking.photoCounts.total > 0
+                                ? ` (${booking.photoCounts.total})`
+                                : ''}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleEditBooking(booking)}
+                              className="text-xs font-medium text-[#08964c] hover:text-[#067a3e]"
+                            >
+                              {t('equipment.edit')}
+                            </button>
+                          </>
                         )}
                         <button
                           type="button"
@@ -3601,13 +3830,37 @@ const AdminPage = () => {
                               {t('bookings.view')}
                             </button>
                             {bookingType !== 'lesson' && (
-                              <button
-                                type="button"
-                                onClick={() => handleEditBooking(booking)}
-                                className="text-[#08964c] hover:text-[#067a3e] font-medium whitespace-nowrap"
-                              >
-                                {t('equipment.edit')}
-                              </button>
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setPhotosModalBooking({
+                                      id: booking.id,
+                                      bookingNumber: booking.bookingNumber,
+                                      customer: booking.customer,
+                                      defaultPhase: ['PICKED_UP', 'RETURNED', 'COMPLETED'].includes(
+                                        booking.status,
+                                      )
+                                        ? 'RETURN'
+                                        : 'PICKUP',
+                                    })
+                                  }
+                                  className="text-sky-700 hover:text-sky-800 font-medium whitespace-nowrap"
+                                  title={t('bookingPhotos.title')}
+                                >
+                                  📷 {t('bookingPhotos.buttonLabel')}
+                                  {booking.photoCounts && booking.photoCounts.total > 0
+                                    ? ` (${booking.photoCounts.total})`
+                                    : ''}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleEditBooking(booking)}
+                                  className="text-[#08964c] hover:text-[#067a3e] font-medium whitespace-nowrap"
+                                >
+                                  {t('equipment.edit')}
+                                </button>
+                              </>
                             )}
                             <button
                               type="button"
@@ -3901,6 +4154,23 @@ const AdminPage = () => {
                     </button>
                   </div>
                 </form>
+
+                {editingBooking && editingBooking.type !== 'lesson' && (
+                  <div className="mt-6">
+                    <BookingPhotosManager
+                      bookingId={editingBooking.id}
+                      bookingNumber={editingBooking.bookingNumber}
+                      defaultPhase={
+                        ['PICKED_UP', 'RETURNED', 'COMPLETED'].includes(editingBooking.status)
+                          ? 'RETURN'
+                          : 'PICKUP'
+                      }
+                      onCountsChange={(counts) =>
+                        handleBookingPhotoCountsChange(editingBooking.id, counts)
+                      }
+                    />
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -5583,6 +5853,23 @@ const AdminPage = () => {
                     </button>
                   </div>
                 </form>
+
+                {editingBooking && editingBooking.type !== 'lesson' && (
+                  <div className="mt-6">
+                    <BookingPhotosManager
+                      bookingId={editingBooking.id}
+                      bookingNumber={editingBooking.bookingNumber}
+                      defaultPhase={
+                        ['PICKED_UP', 'RETURNED', 'COMPLETED'].includes(editingBooking.status)
+                          ? 'RETURN'
+                          : 'PICKUP'
+                      }
+                      onCountsChange={(counts) =>
+                        handleBookingPhotoCountsChange(editingBooking.id, counts)
+                      }
+                    />
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -5972,6 +6259,8 @@ const AdminPage = () => {
         return renderDashboard()
       case 'bookings':
         return renderBookings()
+      case 'directVisitors':
+        return <DirectVisitorsTab />
       case 'lessons':
         return renderLessons()
       case 'equipment':
@@ -6176,6 +6465,57 @@ const AdminPage = () => {
         )}
 
         {renderContent()}
+
+        {/* Booking Photos Modal */}
+        {photosModalBooking && (
+          <div className="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center p-2 sm:p-4">
+            <div className="bg-white rounded-xl shadow-xl max-w-3xl w-full max-h-[95vh] overflow-y-auto">
+              <div className="p-4 sm:p-6">
+                <div className="flex items-center justify-between gap-3 mb-3">
+                  <div>
+                    <div className="text-base md:text-lg font-bold text-black">
+                      {photosModalBooking.customer}
+                    </div>
+                    {photosModalBooking.bookingNumber && (
+                      <div className="font-mono text-xs font-semibold text-[#08964c]">
+                        {photosModalBooking.bookingNumber}
+                      </div>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setPhotosModalBooking(null)}
+                    className="text-gray-500 hover:text-black"
+                    aria-label={t('bookingPhotos.close')}
+                  >
+                    <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                    </svg>
+                  </button>
+                </div>
+
+                <BookingPhotosManager
+                  bookingId={photosModalBooking.id}
+                  bookingNumber={photosModalBooking.bookingNumber}
+                  defaultPhase={photosModalBooking.defaultPhase}
+                  onCountsChange={(counts) =>
+                    handleBookingPhotoCountsChange(photosModalBooking.id, counts)
+                  }
+                />
+
+                <div className="flex justify-end mt-5 pt-3 border-t border-gray-200">
+                  <button
+                    type="button"
+                    onClick={() => setPhotosModalBooking(null)}
+                    className="px-4 py-2 rounded-lg bg-gray-200 text-black hover:bg-gray-300 text-sm font-medium"
+                  >
+                    {t('bookingPhotos.close')}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
       </main>
     </div>
   )

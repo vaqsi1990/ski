@@ -102,6 +102,17 @@ export function addDaysYmd(ymd: string, deltaDays: number): string {
   return formatUtcYmd(dt)
 }
 
+/** Returns inclusive calendar days between `startYmd` and `endYmd`, or 0 if invalid/reversed. */
+export function inclusiveDaysYmd(startYmd: string, endYmd: string): number {
+  const start = parseYmd(startYmd)
+  const end = parseYmd(endYmd)
+  if (!start || !end) return 0
+  const startUtc = Date.UTC(start[0], start[1] - 1, start[2])
+  const endUtc = Date.UTC(end[0], end[1] - 1, end[2])
+  if (endUtc < startUtc) return 0
+  return Math.round((endUtc - startUtc) / 86_400_000) + 1
+}
+
 /** Formats a Date as "YYYY-MM-DD" using UTC components (for @db.Date columns). */
 export function formatUtcYmd(date: Date): string {
   const y = date.getUTCFullYear()

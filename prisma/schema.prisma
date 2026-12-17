@@ -32,6 +32,11 @@ enum ProductType {
   SPLITBOARD_SETUP
 }
 
+enum DirectVisitorStatus {
+  ACTIVE
+  RETURNED
+}
+
 enum ProductSize {
   XS
   S
@@ -51,6 +56,11 @@ enum BookingStatus {
   COMPLETED
   CANCELLED
   NO_SHOW
+}
+
+enum BookingPhotoPhase {
+  PICKUP
+  RETURN
 }
 
 enum LessonLevel {
@@ -111,10 +121,27 @@ model Booking {
   participants   Json?
   totalPrice     Float
   products       BookingProduct[]
+  photos         BookingPhoto[]
   createdAt      DateTime      @default(now()) @db.Timestamp(6)
   updatedAt      DateTime      @updatedAt
 
   @@index([startDate, endDate, status])
+}
+
+model BookingPhoto {
+  id        String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  bookingId String            @db.Uuid
+  phase     BookingPhotoPhase
+  url       String?
+  fileKey   String?
+  mimeType  String            @default("image/jpeg")
+  fileName  String?
+  note      String?
+  data      Bytes?
+  booking   Booking           @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  createdAt DateTime          @default(now()) @db.Timestamp(6)
+
+  @@index([bookingId, phase, createdAt])
 }
 
 model BookingProduct {
@@ -186,4 +213,24 @@ model PriceList {
   price         String   // e.g., '50 ₾', '60-150 ₾'
   createdAt     DateTime  @default(now()) @db.Timestamp(6)
   updatedAt     DateTime  @updatedAt
+}
+
+model DirectVisitor {
+  id             String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  customerName   String
+  phoneNumber    String              @default("")
+  personalId     String              @default("")
+  visitDate      DateTime            @db.Date
+  days           Int                 @default(1)
+  numberOfPeople Int                 @default(1)
+  participants   Json?
+  items          Json
+  totalPrice     Float
+  status         DirectVisitorStatus @default(ACTIVE)
+  notes          String?
+  createdAt      DateTime            @default(now()) @db.Timestamp(6)
+  updatedAt      DateTime            @updatedAt
+
+  @@index([visitDate, status])
+  @@index([createdAt])
 }

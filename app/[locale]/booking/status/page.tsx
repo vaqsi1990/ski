@@ -2,36 +2,12 @@
 
 import React, { Suspense, useEffect, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
-import { useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from 'next-intl'
 import { Link } from '@/i18n/navigation'
+import BookingStatusEditor, {
+  type StatusLookupResult,
+} from '@/components/BookingStatusEditor'
 import { formatItemSpecsSummary } from '@/lib/item-specs'
-
-interface StatusLookupResult {
-  kind: 'booking' | 'lesson'
-  bookingNumber: string
-  status: string
-  customerName: string
-  guests?: string[]
-  startDate: string
-  endDate: string
-  startTime?: string | null
-  duration?: number | null
-  numberOfPeople?: string | null
-  totalPrice: number
-  lessonType?: string
-  level?: string
-  language?: string
-  teacherName?: string | null
-  items: Array<{
-    id: string
-    type: string
-    size?: string | null
-    description?: string | null
-    price: number
-    quantity: number
-    details?: unknown
-  }>
-}
 
 function statusBadgeStyle(status: string): string {
   if (status === 'CONFIRMED' || status === 'COMPLETED') {
@@ -49,6 +25,7 @@ function statusBadgeStyle(status: string): string {
 function BookingStatusContent() {
   const searchParams = useSearchParams()
   const initialRef = searchParams.get('ref') || ''
+  const locale = useLocale()
   const tStatus = useTranslations('bookingFlow.statusPage')
   const tFlow = useTranslations('bookingFlow')
   const tEquipment = useTranslations('admin.equipment.types')
@@ -56,17 +33,42 @@ function BookingStatusContent() {
 
   const [refCode, setRefCode] = useState(initialRef)
   const [contact, setContact] = useState('')
+  const [verifiedContact, setVerifiedContact] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [saveSuccess, setSaveSuccess] = useState<string | null>(null)
+  const [isEditing, setIsEditing] = useState(false)
   const [result, setResult] = useState<StatusLookupResult | null>(null)
 
   useEffect(() => {
     if (initialRef) setRefCode(initialRef)
   }, [initialRef])
 
+  const fetchBookingStatus = async (refValue: string, contactValue: string) => {
+    const cleanRef = refValue.trim().toUpperCase()
+    const cleanContact = contactValue.trim()
+    const qs = new URLSearchParams({
+      ref: cleanRef,
+      contact: cleanContact,
+    })
+    const res = await fetch(`/api/bookings/status?${qs.toString()}`, {
+      cache: 'no-store',
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      if (res.status === 404) {
+        throw new Error(tStatus('notFound'))
+      }
+      throw new Error(data.message || tStatus('notFound'))
+    }
+    return data as StatusLookupResult
+  }
+
   const handleLookup = async (e: React.FormEvent) => {
     e.preventDefault()
     setError(null)
+    setSaveSuccess(null)
+    setIsEditing(false)
     setResult(null)
 
     if (!refCode.trim() || !contact.trim()) {
@@ -76,25 +78,28 @@ function BookingStatusContent() {
 
     setLoading(true)
     try {
-      const qs = new URLSearchParams({
-        ref: refCode.trim().toUpperCase(),
-        contact: contact.trim(),
-      })
-      const res = await fetch(`/api/bookings/status?${qs.toString()}`, {
-        cache: 'no-store',
-      })
-      const data = await res.json().catch(() => ({}))
-      if (!res.ok) {
-        if (res.status === 404) {
-          throw new Error(tStatus('notFound'))
-        }
-        throw new Error(data.message || tStatus('notFound'))
-      }
-      setResult(data as StatusLookupResult)
+      const cleanContact = contact.trim()
+      const data = await fetchBookingStatus(refCode, cleanContact)
+      setResult(data)
+      setVerifiedContact(cleanContact)
     } catch (err) {
       setError(err instanceof Error ? err.message : tStatus('notFound'))
     } finally {
       setLoading(false)
+    }
+  }
+
+  const handleLocked = async (lockMessage: string) => {
+    setIsEditing(false)
+    setSaveSuccess(null)
+    setError(lockMessage || tStatus('editLockedError'))
+    if (result && verifiedContact) {
+      try {
+        const refreshed = await fetchBookingStatus(result.bookingNumber, verifiedContact)
+        setResult(refreshed)
+      } catch {
+        // Keep existing result displayed alongside error notice
+      }
     }
   }
 
@@ -180,83 +185,137 @@ function BookingStatusContent() {
               </span>
             </div>
 
-            <div className="mt-4 space-y-3 text-sm">
-              <div className="flex justify-between">
-                <span className="text-slate-500">{tStatus('customer')}</span>
-                <span className="font-semibold text-slate-900">{result.customerName}</span>
+            {saveSuccess && (
+              <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-[#067a3e]">
+                {saveSuccess}
               </div>
+            )}
 
-              {result.guests && result.guests.length > 1 && (
-                <div className="flex items-start justify-between gap-4">
-                  <span className="text-slate-500">{tFlow('guestsListTitle')}</span>
-                  <span className="text-right font-medium text-slate-900">
-                    {result.guests.join(', ')}
+            {result.status === 'PENDING' && result.canEdit ? (
+              !isEditing && (
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3">
+                  <p className="text-xs font-medium text-amber-900 sm:text-sm">
+                    {tStatus('canEditNote')}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSaveSuccess(null)
+                      setError(null)
+                      setIsEditing(true)
+                    }}
+                    className="cursor-pointer rounded-xl bg-[#08964c] px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-[#067a3e] sm:text-sm"
+                  >
+                    {tStatus('editBooking')}
+                  </button>
+                </div>
+              )
+            ) : (
+              <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600 sm:text-sm">
+                {result.status === 'CONFIRMED'
+                  ? tStatus('lockedConfirmedNote')
+                  : tStatus('lockedOtherNote')}
+              </div>
+            )}
+
+            {isEditing && result.status === 'PENDING' && result.canEdit ? (
+              <BookingStatusEditor
+                booking={result}
+                verifiedContact={verifiedContact}
+                locale={locale}
+                onSaved={(updated, nextContact) => {
+                  setResult(updated)
+                  setVerifiedContact(nextContact)
+                  setContact(nextContact)
+                  setIsEditing(false)
+                  setError(null)
+                  setSaveSuccess(tStatus('editSuccess'))
+                }}
+                onLocked={handleLocked}
+                onCancel={() => {
+                  setIsEditing(false)
+                  setError(null)
+                }}
+              />
+            ) : (
+              <div className="mt-4 space-y-3 text-sm">
+                <div className="flex justify-between">
+                  <span className="text-slate-500">{tStatus('customer')}</span>
+                  <span className="font-semibold text-slate-900">{result.customerName}</span>
+                </div>
+
+                {result.guests && result.guests.length > 1 && (
+                  <div className="flex items-start justify-between gap-4">
+                    <span className="text-slate-500">{tFlow('guestsListTitle')}</span>
+                    <span className="text-right font-medium text-slate-900">
+                      {result.guests.join(', ')}
+                    </span>
+                  </div>
+                )}
+
+                <div className="flex justify-between">
+                  <span className="text-slate-500">{tFlow('rentalDuration')}</span>
+                  <span className="font-semibold text-slate-900">
+                    {formatDateOnly(result.startDate)}
+                    {result.kind === 'booking' &&
+                    formatDateOnly(result.endDate) !== formatDateOnly(result.startDate)
+                      ? ` – ${formatDateOnly(result.endDate)}`
+                      : ''}
+                    {result.startTime ? ` • ${result.startTime}` : ''}
                   </span>
                 </div>
-              )}
 
-              <div className="flex justify-between">
-                <span className="text-slate-500">{tFlow('rentalDuration')}</span>
-                <span className="font-semibold text-slate-900">
-                  {formatDateOnly(result.startDate)}
-                  {result.kind === 'booking' &&
-                  formatDateOnly(result.endDate) !== formatDateOnly(result.startDate)
-                    ? ` – ${formatDateOnly(result.endDate)}`
-                    : ''}
-                  {result.startTime ? ` • ${result.startTime}` : ''}
-                </span>
-              </div>
-
-              {result.kind === 'booking' && result.items.length > 0 && (
-                <div className="border-t border-slate-100 pt-3">
-                  <div className="text-slate-500">{tStatus('itemsTitle')}</div>
-                  <ul className="mt-1.5 space-y-1">
-                    {result.items.map((item) => {
-                      const specsText = formatItemSpecsSummary(item.details)
-                      return (
-                        <li key={item.id} className="font-medium text-slate-900">
-                          <div>
-                            {item.quantity}× {tEquipment(item.type) || item.type.replace(/_/g, ' ')}
-                            {item.description ? ` (${item.description})` : ''}
-                            {!specsText && item.size ? ` — ${item.size}` : ''}
-                          </div>
-                          {specsText && (
-                            <div className="mt-0.5 text-xs font-normal text-slate-500">
-                              {specsText}
+                {result.kind === 'booking' && result.items.length > 0 && (
+                  <div className="border-t border-slate-100 pt-3">
+                    <div className="text-slate-500">{tStatus('itemsTitle')}</div>
+                    <ul className="mt-1.5 space-y-1">
+                      {result.items.map((item) => {
+                        const specsText = formatItemSpecsSummary(item.details)
+                        return (
+                          <li key={item.id} className="font-medium text-slate-900">
+                            <div>
+                              {item.quantity}× {tEquipment(item.type) || item.type.replace(/_/g, ' ')}
+                              {item.description ? ` (${item.description})` : ''}
+                              {!specsText && item.size ? ` — ${item.size}` : ''}
                             </div>
-                          )}
-                        </li>
-                      )
-                    })}
-                  </ul>
-                </div>
-              )}
-
-              {result.kind === 'lesson' && (
-                <div className="space-y-2 border-t border-slate-100 pt-3">
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">{tStatus('lessonTitle')}</span>
-                    <span className="font-medium text-slate-900">
-                      {result.lessonType === 'SNOWBOARD'
-                        ? tLessons('snowboard')
-                        : tLessons('ski')}{' '}
-                      ({result.duration}h, {result.numberOfPeople}p)
-                    </span>
+                            {specsText && (
+                              <div className="mt-0.5 text-xs font-normal text-slate-500">
+                                {specsText}
+                              </div>
+                            )}
+                          </li>
+                        )
+                      })}
+                    </ul>
                   </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">{tStatus('instructor')}</span>
-                    <span className="font-medium text-slate-900">
-                      {result.teacherName || tStatus('unassigned')}
-                    </span>
-                  </div>
-                </div>
-              )}
+                )}
 
-              <div className="flex justify-between border-t border-slate-100 pt-3 text-base font-bold text-slate-900">
-                <span>{tFlow('estimatedTotal')}</span>
-                <span className="text-[#08964c] tabular-nums">{result.totalPrice} ₾</span>
+                {result.kind === 'lesson' && (
+                  <div className="space-y-2 border-t border-slate-100 pt-3">
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">{tStatus('lessonTitle')}</span>
+                      <span className="font-medium text-slate-900">
+                        {result.lessonType === 'SNOWBOARD'
+                          ? tLessons('snowboard')
+                          : tLessons('ski')}{' '}
+                        ({result.duration}h, {result.numberOfPeople}p)
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">{tStatus('instructor')}</span>
+                      <span className="font-medium text-slate-900">
+                        {result.teacherName || tStatus('unassigned')}
+                      </span>
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex justify-between border-t border-slate-100 pt-3 text-base font-bold text-slate-900">
+                  <span>{tFlow('estimatedTotal')}</span>
+                  <span className="text-[#08964c] tabular-nums">{result.totalPrice} ₾</span>
+                </div>
               </div>
-            </div>
+            )}
 
             <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4 text-xs text-slate-500">
               <span>{tStatus('needHelp')}</span>
