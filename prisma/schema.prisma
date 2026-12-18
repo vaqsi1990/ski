@@ -58,6 +58,11 @@ enum BookingStatus {
   NO_SHOW
 }
 
+enum PaymentStatus {
+  UNPAID
+  PAID
+}
+
 enum BookingPhotoPhase {
   PICKUP
   RETURN
@@ -121,6 +126,7 @@ model Booking {
   startTime      String?       // Start time in format "HH:MM" (10:00 to 15:00)
   duration       Int?          // Duration in hours (1, 2, or 3)
   status         BookingStatus @default(PENDING)
+  paymentStatus  PaymentStatus @default(UNPAID)
   locale         String?
   reviewEmailSentAt DateTime? @db.Timestamp(6)
   participants   Json?
@@ -132,6 +138,7 @@ model Booking {
   updatedAt      DateTime      @updatedAt
 
   @@index([startDate, endDate, status])
+  @@index([paymentStatus])
 }
 
 model BookingPhoto {

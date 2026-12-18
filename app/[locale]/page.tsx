@@ -2,6 +2,7 @@ import Hero from "@/components/Hero";
 import Weather from "@/components/Weather";
 import LiveCamera from "@/components/LiveCamera";
 import Equipment from "@/components/Equipment";
+import BrandsShowcase from "@/components/BrandsShowcase";
 import BookingSteps from "@/components/BookingSteps";
 import Services from "@/components/Services";
 import Testimonials from "@/components/Testimonials";
@@ -19,15 +20,15 @@ export async function generateMetadata({
   const { locale } = await params;
 
   const titles: Record<string, string> = {
-    en: "Ski Rent Fanatic Gudauri — Ski & Snowboard Rental in New Gudauri",
-    ka: "Ski Rent Fanatic გუდაური — თხილამურებისა და სნოუბორდების გაქირავება ახალ გუდაურში",
-    ru: "Ski Rent Fanatic Гудаури — Прокат лыж и сноубордов в Новом Гудаури"
+    en: "Ski Rent Fanatic Gudauri — Salomon, Burton, Bataleon & Jones Rental",
+    ka: "Ski Rent Fanatic გუდაური — Salomon, Burton, Bataleon და Jones გაქირავება",
+    ru: "Ski Rent Fanatic Гудаури — Прокат Salomon, Burton, Bataleon и Jones"
   };
 
   const descriptions: Record<string, string> = {
-    en: "Rent premium skis, snowboards, boots, winter clothing, and book certified instructors in New Gudauri (Redco IV Block), steps from the main gondola. Online booking & NBG currency prices.",
-    ka: "იქირავეთ პრემიუმ თხილამურები, სნოუბორდები, ფეხსაცმელი, ტანსაცმელი და დაჯავშნეთ ინსტრუქტორის გაკვეთილები ახალ გუდაურში (რედკო IV ბლოკი), გონდოლასთან. ონლაინ დაჯავშნა და NBG კურსი.",
-    ru: "Аренда горных лыж, сноубордов, ботинок, одежды и уроки с инструкторами в Новом Гудаури (Redco IV Блок) рядом с главной гондолой. Онлайн-бронирование и цены по курсу НБГ."
+    en: "Rent Salomon, Burton (including Step On), Bataleon, and Jones skis, snowboards, splitboards, boots, winter clothing, and book certified instructors in New Gudauri (Redco IV Block), steps from the main gondola.",
+    ka: "იქირავეთ Salomon, Burton (Step On), Bataleon და Jones თხილამურები, სნოუბორდები, სპლიტბორდები, ტანსაცმელი და დაჯავშნეთ ინსტრუქტორის გაკვეთილები ახალ გუდაურში (რედკო IV ბლოკი), გონდოლასთან.",
+    ru: "Аренда лыж, сноубордов и сплитбордов Salomon, Burton (включая Step On), Bataleon и Jones, одежды и уроки с инструкторами в Новом Гудаури (Redco IV Блок) у главной гондолы."
   };
 
   return generateMetadataForPage(
@@ -53,6 +54,7 @@ export default async function Home({
       <Hero />
       <Weather />
       {/* <LiveCamera variant="section" /> */}
+      <BrandsShowcase />
       <Equipment />
       <BookingSteps />
       <Services />

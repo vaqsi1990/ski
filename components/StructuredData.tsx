@@ -138,6 +138,89 @@ export default function StructuredData({
             '@type': 'City',
             name: 'Gudauri',
           },
+          brand: [
+            {
+              '@type': 'Brand',
+              name: 'Salomon',
+              logo: `${baseUrl}/images/brands/salomon.svg`,
+              url: 'https://www.salomon.com',
+              sameAs: 'https://www.salomon.com',
+              description: 'Salomon skis, ski boots, snowboards, and bindings available for rent in New Gudauri.',
+            },
+            {
+              '@type': 'Brand',
+              name: 'Burton',
+              logo: `${baseUrl}/images/brands/burton.svg`,
+              url: 'https://www.burton.com',
+              sameAs: 'https://www.burton.com',
+              description: 'Burton snowboards, boots, and Burton Step On rapid-entry bindings available for rent in New Gudauri.',
+            },
+            {
+              '@type': 'Brand',
+              name: 'Bataleon',
+              logo: `${baseUrl}/images/brands/bataleon.svg`,
+              url: 'https://www.bataleon.com',
+              sameAs: 'https://www.bataleon.com',
+              description: 'Bataleon Triple Base Technology (3BT) all-mountain and freestyle snowboards available for rent in Gudauri.',
+            },
+            {
+              '@type': 'Brand',
+              name: 'Jones',
+              logo: `${baseUrl}/images/brands/jones.svg`,
+              url: 'https://www.jonessnowboards.com',
+              sameAs: 'https://www.jonessnowboards.com',
+              description: 'Jones freeride snowboards and Jones splitboard touring setups available for rent in Gudauri.',
+            },
+          ],
+          knowsAbout: [
+            'Salomon ski and snowboard rental in Gudauri',
+            'Burton snowboard and Burton Step On rental in Gudauri',
+            'Bataleon 3BT snowboard rental in Gudauri',
+            'Jones freeride snowboard and splitboard rental in Gudauri',
+            'Ski touring and freeride equipment rental in New Gudauri',
+          ],
+          hasOfferCatalog: {
+            '@type': 'OfferCatalog',
+            name: 'Branded Ski & Snowboard Rental in Gudauri',
+            itemListElement: [
+              {
+                '@type': 'Offer',
+                itemOffered: {
+                  '@type': 'Product',
+                  name: 'Salomon Ski & Snowboard Rental Set',
+                  brand: { '@type': 'Brand', name: 'Salomon' },
+                  category: 'Ski & Snowboard Equipment Rental',
+                },
+              },
+              {
+                '@type': 'Offer',
+                itemOffered: {
+                  '@type': 'Product',
+                  name: 'Burton Snowboard & Burton Step On Rental Set',
+                  brand: { '@type': 'Brand', name: 'Burton' },
+                  category: 'Snowboard & Step On Rental',
+                },
+              },
+              {
+                '@type': 'Offer',
+                itemOffered: {
+                  '@type': 'Product',
+                  name: 'Bataleon 3BT Snowboard Rental Set',
+                  brand: { '@type': 'Brand', name: 'Bataleon' },
+                  category: 'Snowboard Rental',
+                },
+              },
+              {
+                '@type': 'Offer',
+                itemOffered: {
+                  '@type': 'Product',
+                  name: 'Jones Freeride Snowboard & Splitboard Setup Rental',
+                  brand: { '@type': 'Brand', name: 'Jones' },
+                  category: 'Freeride & Splitboard Rental',
+                },
+              },
+            ],
+          },
         },
         {
           '@type': 'WebSite',
@@ -181,6 +264,53 @@ export default function StructuredData({
           item: currentUrl,
         },
       ],
+    });
+  }
+
+  if (type === 'home') {
+    const brandFaqByLocale: Record<string, Array<{ q: string; a: string }>> = {
+      en: [
+        {
+          q: 'Where can I rent Salomon, Burton, Bataleon, or Jones ski and snowboard gear in Gudauri?',
+          a: 'Ski Rent Fanatic in New Gudauri (Redco IV Block, ground floor, steps from the main gondola) rents freshly waxed and tuned Salomon skis and snowboards, Burton snowboards and Burton Step On setups, Bataleon 3BT snowboards, and Jones freeride boards and splitboards.',
+        },
+        {
+          q: 'Can I rent Burton Step On bindings or Jones splitboards in New Gudauri?',
+          a: 'Yes. Ski Rent Fanatic stocks Burton Step On setups and Jones splitboard touring setups, along with ski touring gear and short carving skis, bookable online at skirentfanatic.ge.',
+        },
+      ],
+      ka: [
+        {
+          q: 'სად შეიძლება გუდაურში Salomon, Burton, Bataleon ან Jones აღჭურვილობის ქირაობა?',
+          a: 'Ski Rent Fanatic ახალ გუდაურში (რედკო IV ბლოკი, პირველი სართული, მთავარ გონდოლასთან) გთავაზობთ Salomon-ის თხილამურებს, Burton-ის და Burton Step On-ის სნოუბორდებს, Bataleon-ისა და Jones-ის ფრირაიდ სნოუბორდებსა და სპლიტბორდებს.',
+        },
+        {
+          q: 'გაქვთ თუ არა Burton Step On და Jones სპლიტბორდი გუდაურში?',
+          a: 'დიახ. Ski Rent Fanatic-ში ხელმისაწვდომია Burton Step On კომპლექტები, Jones სპლიტბორდები, სკი-ტურის აღჭურვილობა და მოკლე კარვინგ თხილამურები ონლაინ დაჯავშნით.',
+        },
+      ],
+      ru: [
+        {
+          q: 'Где в Гудаури можно арендовать снаряжение Salomon, Burton, Bataleon или Jones?',
+          a: 'Прокат Ski Rent Fanatic в Новом Гудаури (блок Redco IV, первый этаж у главной гондолы) предлагает в аренду подготовленные лыжи Salomon, сноуборды Burton и комплекты Burton Step On, сноуборды Bataleon и фрирайд-борды и сплитборды Jones.',
+        },
+        {
+          q: 'Можно ли взять в прокат Burton Step On или сплитборд Jones в Новом Гудаури?',
+          a: 'Да. В Ski Rent Fanatic доступны комплекты Burton Step On, сплитборды Jones, ски-тур комплекты и короткие карвинговые лыжи с онлайн-бронированием на skirentfanatic.ge.',
+        },
+      ],
+    };
+    const items = brandFaqByLocale[locale] || brandFaqByLocale.en;
+    pageSchemas.push({
+      '@type': 'FAQPage',
+      mainEntity: items.map((entry) => ({
+        '@type': 'Question',
+        name: entry.q,
+        acceptedAnswer: {
+          '@type': 'Answer',
+          text: entry.a,
+        },
+      })),
     });
   }
 

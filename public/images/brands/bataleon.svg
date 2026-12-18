@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 72" role="img" aria-label="Bataleon logo">
+  <rect x="8" y="14" width="44" height="44" rx="10" fill="#111827"/>
+  <path d="M18 22h24v13c0 8.5-5.8 14-12 17-6.2-3-12-8.5-12-17V22z" fill="none" stroke="#ffffff" stroke-width="3.2"/>
+  <path d="M23 28h14M23 35h14M26 42h8" stroke="#08964c" stroke-width="3" stroke-linecap="round"/>
+  <text x="66" y="45" font-family="Arial, Helvetica, sans-serif" font-size="26" font-weight="900" letter-spacing="2" fill="#111827">BATALEON</text>
+</svg>

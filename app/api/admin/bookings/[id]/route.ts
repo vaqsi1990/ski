@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { requireAdminSession } from '@/lib/admin-session'
 import prisma from '@/lib/prisma'
-import { BookingStatus } from '@/app/generated/prisma/enums'
+import { BookingStatus, PaymentStatus } from '@/app/generated/prisma/enums'
 import { Prisma } from '@/app/generated/prisma/client'
 import { sendRentalBookingEmail, sendReviewRequestEmail } from '@/lib/booking-email'
 import { businessDayStart, isYmd } from '@/lib/date-range'
@@ -71,6 +71,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       startDate: booking.startDate,
       endDate: booking.endDate,
       status: booking.status,
+      paymentStatus: booking.paymentStatus,
       totalPrice: booking.totalPrice,
       createdAt: booking.createdAt,
       updatedAt: booking.updatedAt,
@@ -106,6 +107,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
     if (body.status && Object.values(BookingStatus).includes(body.status)) {
       updateData.status = body.status as BookingStatus
+    }
+    if (body.paymentStatus && Object.values(PaymentStatus).includes(body.paymentStatus)) {
+      updateData.paymentStatus = body.paymentStatus as PaymentStatus
     }
     if (body.firstName) updateData.firstName = body.firstName
     if (body.lastName) updateData.lastName = body.lastName
@@ -380,6 +384,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       startDate: booking.startDate,
       endDate: booking.endDate,
       status: booking.status,
+      paymentStatus: booking.paymentStatus,
       totalPrice: booking.totalPrice,
       emailSent,
       emailError,

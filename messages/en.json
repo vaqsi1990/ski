@@ -29,6 +29,31 @@
     "windUnit": "km/h",
     "humidity": "Humidity"
   },
+  "brands": {
+    "badge": "Official Gear Lineup",
+    "title": "Top Global Ski & Snowboard Brands in Gudauri",
+    "subtitle": "Ride freshly waxed, professionally tuned skis and snowboards from the world's most trusted mountain brands.",
+    "bookCta": "Rent Now",
+    "seoSummary": "Looking to rent Salomon skis, Burton snowboards or Burton Step On bindings, Bataleon 3BT boards, or Jones freeride & splitboard setups in New Gudauri? Ski Rent Fanatic (Redco IV Block, steps from the main gondola) keeps all four brands tuned and ready daily.",
+    "items": {
+      "salomon": {
+        "description": "High-precision alpine skis, carving sets, comfortable ski boots, and all-mountain snowboards for every level.",
+        "tag": "Skis · Boots · Boards"
+      },
+      "burton": {
+        "description": "Iconic freestyle and all-mountain snowboards, boots, and rapid-entry Burton Step On setups.",
+        "tag": "Boards · Step On"
+      },
+      "bataleon": {
+        "description": "Triple Base Technology (3BT) snowboards built for smooth edge-to-edge control, park, and all-mountain fun.",
+        "tag": "3BT Snowboards"
+      },
+      "jones": {
+        "description": "Award-winning freeride snowboards and full backcountry splitboard setups engineered for Gudauri powder.",
+        "tag": "Freeride · Splitboards"
+      }
+    }
+  },
   "equipment": {
     "eyebrow": "Explore Gear & Lessons",
     "title": "Equipment",
@@ -193,6 +218,7 @@
       "directVisitors": "Direct Visitors",
       "guestsCalendar": "Guests calendar",
       "lessons": "Lessons",
+      "specials": "Specials",
       "teachers": "Instructors",
       "equipment": "Equipment",
       "customers": "Customers",
@@ -299,6 +325,15 @@
         "picked_up": "Picked Up",
         "returned": "Returned",
         "no_show": "No Show"
+      },
+      "paymentStatus": {
+        "label": "Payment",
+        "all": "All Payments",
+        "paid": "Paid",
+        "unpaid": "Unpaid",
+        "updateSuccess": "Payment status updated",
+        "bulkMarkPaid": "Mark Paid",
+        "bulkMarkUnpaid": "Mark Unpaid"
       },
       "form": {
         "firstName": "First Name",
@@ -841,6 +876,15 @@
       "downloadPdfError": "Failed to download PDF",
       "regenerateButton": "Regenerate & Re-sign",
       "regenerateConfirm": "This will replace the current signed agreement with a new unsigned contract. Continue?"
+    },
+    "specials": {
+      "title": "Special Equipment Bookings",
+      "subtitle": "Dedicated view for Step-On, Ski Tour, Short Carving Skis, and Splitboard Setup bookings",
+      "searchLabel": "Search Special Bookings",
+      "typeFilter": "Special Equipment",
+      "loadError": "Failed to load special bookings",
+      "empty": "No special equipment bookings found.",
+      "deleteConfirm": "Delete this special equipment booking?"
     }
   },
   "lessons": {

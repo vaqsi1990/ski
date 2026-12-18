@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { requireAdminSession } from '@/lib/admin-session'
 import prisma from '@/lib/prisma'
-import { BookingStatus, LessonStatus } from '@/app/generated/prisma/enums'
+import { BookingStatus, LessonStatus, PaymentStatus } from '@/app/generated/prisma/enums'
 import {
   lessonRecipientsFromJson,
   sendLessonBookingEmail,
@@ -57,6 +57,27 @@ export async function POST(request: Request) {
 
       return NextResponse.json({
         deletedCount: deletedBookings.count + deletedLessons.count,
+      })
+    }
+
+    if (action === 'paymentStatus') {
+      const paymentStatus = body?.paymentStatus as string | undefined
+      if (!paymentStatus || !Object.values(PaymentStatus).includes(paymentStatus as PaymentStatus)) {
+        return NextResponse.json({ message: 'Invalid payment status' }, { status: 400 })
+      }
+      let updatedCount = 0
+      if (bookingIds.length > 0) {
+        const res = await prisma.booking.updateMany({
+          where: { id: { in: bookingIds } },
+          data: { paymentStatus: paymentStatus as PaymentStatus },
+        })
+        updatedCount = res.count
+      }
+      return NextResponse.json({
+        updatedCount,
+        skippedCount: lessonIds.length,
+        emailSentCount: 0,
+        emailError: null,
       })
     }
 

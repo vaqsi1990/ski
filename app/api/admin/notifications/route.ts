@@ -1,10 +1,13 @@
 import { NextResponse } from 'next/server'
 import { requireAdminSession } from '@/lib/admin-session'
 import prisma from '@/lib/prisma'
-import { BookingStatus, LessonStatus } from '@/app/generated/prisma/enums'
+import { BookingStatus, LessonStatus, ProductType } from '@/app/generated/prisma/enums'
 import { businessDayStart, getTodayTbilisiYmd, utcDayStart } from '@/lib/date-range'
+import { SPECIAL_PRODUCT_TYPES } from '@/lib/item-specs'
 
 export const dynamic = 'force-dynamic'
+
+const SPECIAL_TYPES = Array.from(SPECIAL_PRODUCT_TYPES) as ProductType[]
 
 export async function GET(request: Request) {
   const unauthorized = await requireAdminSession(request)
@@ -17,6 +20,7 @@ export async function GET(request: Request) {
 
     const [
       pendingBookings,
+      pendingSpecials,
       pendingLessons,
       overdueReturns,
       unassignedLessons,
@@ -24,7 +28,16 @@ export async function GET(request: Request) {
       latestPendingLesson,
     ] = await Promise.all([
       prisma.booking.count({
-        where: { status: BookingStatus.PENDING },
+        where: {
+          status: BookingStatus.PENDING,
+          products: { none: { product: { type: { in: SPECIAL_TYPES } } } },
+        },
+      }),
+      prisma.booking.count({
+        where: {
+          status: BookingStatus.PENDING,
+          products: { some: { product: { type: { in: SPECIAL_TYPES } } } },
+        },
       }),
       prisma.lesson.count({
         where: { status: LessonStatus.PENDING },
@@ -51,6 +64,7 @@ export async function GET(request: Request) {
           firstName: true,
           lastName: true,
           createdAt: true,
+          products: { select: { product: { select: { type: true } } } },
         },
       }),
       prisma.lesson.findFirst({
@@ -70,6 +84,7 @@ export async function GET(request: Request) {
       id: string
       bookingNumber: string
       type: 'booking' | 'lesson'
+      isSpecial?: boolean
       customer: string
       createdAt: string
     } | null = null
@@ -80,6 +95,9 @@ export async function GET(request: Request) {
           id: latestPendingBooking.id,
           bookingNumber: latestPendingBooking.bookingNumber,
           type: 'booking',
+          isSpecial: latestPendingBooking.products.some((bp) =>
+            SPECIAL_PRODUCT_TYPES.has(bp.product.type),
+          ),
           customer: `${latestPendingBooking.firstName} ${latestPendingBooking.lastName}`.trim(),
           createdAt: latestPendingBooking.createdAt.toISOString(),
         }
@@ -97,6 +115,9 @@ export async function GET(request: Request) {
         id: latestPendingBooking.id,
         bookingNumber: latestPendingBooking.bookingNumber,
         type: 'booking',
+        isSpecial: latestPendingBooking.products.some((bp) =>
+          SPECIAL_PRODUCT_TYPES.has(bp.product.type),
+        ),
         customer: `${latestPendingBooking.firstName} ${latestPendingBooking.lastName}`.trim(),
         createdAt: latestPendingBooking.createdAt.toISOString(),
       }
@@ -112,8 +133,9 @@ export async function GET(request: Request) {
 
     return NextResponse.json({
       pendingBookings,
+      pendingSpecials,
       pendingLessons,
-      pendingTotal: pendingBookings + pendingLessons,
+      pendingTotal: pendingBookings + pendingSpecials + pendingLessons,
       overdueReturns,
       unassignedLessons,
       latestPending,

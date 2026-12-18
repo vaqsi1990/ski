@@ -3,7 +3,7 @@ import { requireAdminSession } from '@/lib/admin-session'
 import prisma from '@/lib/prisma'
 import * as XLSX from 'xlsx'
 import type { Prisma } from '@/app/generated/prisma/client'
-import { BookingStatus, LessonStatus } from '@/app/generated/prisma/enums'
+import { BookingStatus, LessonStatus, PaymentStatus, ProductType } from '@/app/generated/prisma/enums'
 import {
   businessDayEnd,
   businessDayStart,
@@ -15,7 +15,9 @@ import {
   utcDayEnd,
   utcDayStart,
 } from '@/lib/date-range'
-import { formatItemSpecsSummary } from '@/lib/item-specs'
+import { formatItemSpecsSummary, SPECIAL_PRODUCT_TYPES } from '@/lib/item-specs'
+
+const SPECIAL_TYPES = Array.from(SPECIAL_PRODUCT_TYPES) as ProductType[]
 
 export const dynamic = 'force-dynamic'
 
@@ -57,35 +59,67 @@ export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url)
     const status = searchParams.get('status')
+    const specialParam = searchParams.get('special')
+    const productTypeParam = searchParams.get('productType')
+    const paymentStatusParam = searchParams.get('paymentStatus')
     const searchTokens = tokenizeSearch(searchParams.get('search'))
     const { from: dateFrom, to: dateTo } = normalizeYmdRange(
       searchParams.get('dateFrom'),
       searchParams.get('dateTo'),
     )
 
+    const validProductType =
+      productTypeParam && Object.values(ProductType).includes(productTypeParam as ProductType)
+        ? (productTypeParam as ProductType)
+        : null
+    const validPaymentStatus =
+      paymentStatusParam && Object.values(PaymentStatus).includes(paymentStatusParam as PaymentStatus)
+        ? (paymentStatusParam as PaymentStatus)
+        : null
+
     const isStatusParam = Boolean(status && status !== 'all')
     const isRentalOnlyStatus =
-      isStatusParam &&
-      Object.values(BookingStatus).includes(status as BookingStatus) &&
-      !Object.values(LessonStatus).includes(status as LessonStatus)
+      (isStatusParam &&
+        Object.values(BookingStatus).includes(status as BookingStatus) &&
+        !Object.values(LessonStatus).includes(status as LessonStatus)) ||
+      specialParam === 'only' ||
+      Boolean(validProductType) ||
+      Boolean(validPaymentStatus)
 
     const bookingWhere: Prisma.BookingWhereInput = {}
+    const bookingAnd: Prisma.BookingWhereInput[] = []
     if (status && Object.values(BookingStatus).includes(status as BookingStatus)) {
       bookingWhere.status = status as BookingStatus
+    }
+    if (validPaymentStatus) {
+      bookingWhere.paymentStatus = validPaymentStatus
+    }
+    if (specialParam === 'only') {
+      bookingAnd.push({ products: { some: { product: { type: { in: SPECIAL_TYPES } } } } })
+    } else if (specialParam === 'exclude') {
+      bookingAnd.push({ products: { none: { product: { type: { in: SPECIAL_TYPES } } } } })
+    }
+    if (validProductType) {
+      bookingAnd.push({ products: { some: { product: { type: validProductType } } } })
     }
     if (dateFrom) bookingWhere.endDate = { gte: businessDayStart(dateFrom)! }
     if (dateTo) bookingWhere.startDate = { lte: businessDayEnd(dateTo)! }
     if (searchTokens.length > 0) {
-      bookingWhere.AND = searchTokens.map((token) => ({
-        OR: [
-          { bookingNumber: { contains: token, mode: 'insensitive' } },
-          { firstName: { contains: token, mode: 'insensitive' } },
-          { lastName: { contains: token, mode: 'insensitive' } },
-          { email: { contains: token, mode: 'insensitive' } },
-          { phoneNumber: { contains: token, mode: 'insensitive' } },
-          { personalId: { contains: token, mode: 'insensitive' } },
-        ],
-      }))
+      for (const token of searchTokens) {
+        bookingAnd.push({
+          OR: [
+            { bookingNumber: { contains: token, mode: 'insensitive' } },
+            { firstName: { contains: token, mode: 'insensitive' } },
+            { lastName: { contains: token, mode: 'insensitive' } },
+            { email: { contains: token, mode: 'insensitive' } },
+            { phoneNumber: { contains: token, mode: 'insensitive' } },
+            { personalId: { contains: token, mode: 'insensitive' } },
+          ],
+        })
+      }
+    }
+    if (bookingAnd.length > 0) {
+      bookingWhere.AND = bookingAnd
     }
 
     const lessonWhere: Prisma.LessonWhereInput = {}
@@ -159,6 +193,7 @@ export async function GET(request: Request) {
         'Duration': booking.duration ? `${booking.duration}h` : '',
         'People': sanitizeCell(booking.numberOfPeople || '1'),
         'Status': booking.status,
+        'Payment Status': booking.paymentStatus,
         'Total Price': booking.totalPrice,
       }
     })
@@ -188,6 +223,7 @@ export async function GET(request: Request) {
         'Duration': `${lesson.duration}h`,
         'People': String(lesson.numberOfPeople),
         'Status': lesson.status,
+        'Payment Status': '',
         'Total Price': lesson.totalPrice,
       }
     })

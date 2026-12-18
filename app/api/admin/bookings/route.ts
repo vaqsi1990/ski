@@ -5,11 +5,12 @@ import {
   formatAdminBookingProducts,
   formatItemSpecsSummary,
   sanitizeOptionalProductDetails,
+  SPECIAL_PRODUCT_TYPES,
 } from '@/lib/item-specs'
 import { summarizePhotoCounts } from '@/lib/booking-photos'
 import { summarizeAgreement } from '@/lib/rental-agreement'
 import prisma from '@/lib/prisma'
-import { BookingStatus, LessonStatus } from '@/app/generated/prisma/enums'
+import { BookingStatus, LessonStatus, PaymentStatus, ProductType } from '@/app/generated/prisma/enums'
 import { Prisma } from '@/app/generated/prisma/client'
 import {
   type AdminSortOption,
@@ -53,6 +54,8 @@ type SortableBookingItem = {
   createdAt: Date | string
 }
 
+const SPECIAL_TYPES = Array.from(SPECIAL_PRODUCT_TYPES) as ProductType[]
+
 function formatBooking(booking: BookingWithProducts) {
   const equipmentList = booking.products
     .map((bp) => {
@@ -82,6 +85,8 @@ function formatBooking(booking: BookingWithProducts) {
     startDate: booking.startDate,
     endDate: booking.endDate,
     status: booking.status,
+    paymentStatus: booking.paymentStatus,
+    isSpecial: booking.products.some((bp) => SPECIAL_PRODUCT_TYPES.has(bp.product.type)),
     totalPrice: booking.totalPrice,
     createdAt: booking.createdAt,
     updatedAt: booking.updatedAt,
@@ -124,6 +129,8 @@ function formatLesson(lesson: LessonWithTeacher) {
     startDate: dateString,
     endDate: dateString,
     status: lesson.status,
+    paymentStatus: null,
+    isSpecial: false,
     totalPrice: lesson.totalPrice,
     createdAt: lesson.createdAt,
     updatedAt: lesson.updatedAt,
@@ -166,6 +173,9 @@ export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url)
     const status = searchParams.get('status')
+    const specialParam = searchParams.get('special')
+    const productTypeParam = searchParams.get('productType')
+    const paymentStatusParam = searchParams.get('paymentStatus')
     const sort: AdminSortOption = parseAdminSort(searchParams.get('sort'))
     const searchTokens = tokenizeSearch(searchParams.get('search'))
     const { from: dateFrom, to: dateTo } = normalizeYmdRange(
@@ -180,15 +190,39 @@ export async function GET(request: Request) {
     const limit = Number.isFinite(parsedLimit) && parsedLimit > 0 ? parsedLimit : undefined
     const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10) || 1)
 
+    const validProductType =
+      productTypeParam && Object.values(ProductType).includes(productTypeParam as ProductType)
+        ? (productTypeParam as ProductType)
+        : null
+    const validPaymentStatus =
+      paymentStatusParam && Object.values(PaymentStatus).includes(paymentStatusParam as PaymentStatus)
+        ? (paymentStatusParam as PaymentStatus)
+        : null
+
     const isStatusParam = Boolean(status && status !== 'all')
     const isRentalOnlyStatus =
-      isStatusParam &&
-      Object.values(BookingStatus).includes(status as BookingStatus) &&
-      !Object.values(LessonStatus).includes(status as LessonStatus)
+      (isStatusParam &&
+        Object.values(BookingStatus).includes(status as BookingStatus) &&
+        !Object.values(LessonStatus).includes(status as LessonStatus)) ||
+      specialParam === 'only' ||
+      Boolean(validProductType) ||
+      Boolean(validPaymentStatus)
 
     const where: Prisma.BookingWhereInput = {}
+    const whereAnd: Prisma.BookingWhereInput[] = []
     if (status && Object.values(BookingStatus).includes(status as BookingStatus)) {
       where.status = status as BookingStatus
+    }
+    if (validPaymentStatus) {
+      where.paymentStatus = validPaymentStatus
+    }
+    if (specialParam === 'only') {
+      whereAnd.push({ products: { some: { product: { type: { in: SPECIAL_TYPES } } } } })
+    } else if (specialParam === 'exclude') {
+      whereAnd.push({ products: { none: { product: { type: { in: SPECIAL_TYPES } } } } })
+    }
+    if (validProductType) {
+      whereAnd.push({ products: { some: { product: { type: validProductType } } } })
     }
     // A rental is shown for a date range when its rental period overlaps that range
     // (e.g. picking 10 Dec shows a 9–12 Dec rental). Days are interpreted in the
@@ -200,16 +234,21 @@ export async function GET(request: Request) {
       where.startDate = { lte: businessDayEnd(dateTo)! }
     }
     if (searchTokens.length > 0) {
-      where.AND = searchTokens.map((token) => ({
-        OR: [
-          { bookingNumber: { contains: token, mode: 'insensitive' } },
-          { firstName: { contains: token, mode: 'insensitive' } },
-          { lastName: { contains: token, mode: 'insensitive' } },
-          { email: { contains: token, mode: 'insensitive' } },
-          { phoneNumber: { contains: token, mode: 'insensitive' } },
-          { personalId: { contains: token, mode: 'insensitive' } },
-        ],
-      }))
+      for (const token of searchTokens) {
+        whereAnd.push({
+          OR: [
+            { bookingNumber: { contains: token, mode: 'insensitive' } },
+            { firstName: { contains: token, mode: 'insensitive' } },
+            { lastName: { contains: token, mode: 'insensitive' } },
+            { email: { contains: token, mode: 'insensitive' } },
+            { phoneNumber: { contains: token, mode: 'insensitive' } },
+            { personalId: { contains: token, mode: 'insensitive' } },
+          ],
+        })
+      }
+    }
+    if (whereAnd.length > 0) {
+      where.AND = whereAnd
     }
 
     // Lesson.date is a pure calendar date (@db.Date stored at UTC midnight).
@@ -478,6 +517,7 @@ export async function POST(request: Request) {
       duration,
       totalPrice,
       status = BookingStatus.PENDING,
+      paymentStatus = PaymentStatus.UNPAID,
       locale,
     } = body
 
@@ -497,6 +537,9 @@ export async function POST(request: Request) {
 
     if (!Object.values(BookingStatus).includes(status as BookingStatus)) {
       return NextResponse.json({ message: 'Invalid booking status' }, { status: 400 })
+    }
+    if (!Object.values(PaymentStatus).includes(paymentStatus as PaymentStatus)) {
+      return NextResponse.json({ message: 'Invalid payment status' }, { status: 400 })
     }
 
     const parsedPrice = Number(totalPrice)
@@ -571,6 +614,7 @@ export async function POST(request: Request) {
         duration: parsedDuration,
         totalPrice: parsedPrice,
         status: status as BookingStatus,
+        paymentStatus: paymentStatus as PaymentStatus,
         locale: normalizeLocale(locale),
         products: {
           create: productIdArray.map((productId: string) => ({
@@ -643,6 +687,8 @@ export async function POST(request: Request) {
       startDate: booking.startDate,
       endDate: booking.endDate,
       status: booking.status,
+      paymentStatus: booking.paymentStatus,
+      isSpecial: booking.products.some((bp) => SPECIAL_PRODUCT_TYPES.has(bp.product.type)),
       totalPrice: booking.totalPrice,
       createdAt: booking.createdAt,
       updatedAt: booking.updatedAt,

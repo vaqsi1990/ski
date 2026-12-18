@@ -3,13 +3,14 @@
 import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react'
 import { Link, useRouter } from '@/i18n/navigation'
 import { useLocale, useTranslations } from 'next-intl'
-import { BookingStatus, ProductSize, LessonStatus, LessonLevel, LessonLanguage, LessonType } from '@/app/generated/prisma/enums'
+import { BookingStatus, PaymentStatus, ProductSize, LessonStatus, LessonLevel, LessonLanguage, LessonType } from '@/app/generated/prisma/enums'
 import { ProductType } from '@/app/generated/prisma/enums'
 import { z } from 'zod'
 import type { AdminSortOption } from '@/lib/date-range'
 import type { LessonClashInfo } from '@/lib/lesson-clashes'
 import { CLOTHING_SIZES, type ItemUnitSpec } from '@/lib/item-specs'
 import DirectVisitorsTab from '@/components/admin/DirectVisitorsTab'
+import SpecialsTab from '@/components/admin/SpecialsTab'
 import VisitorSourceStatsCard from '@/components/admin/VisitorSourceStatsCard'
 import BookingItemSpecsEditor, {
   type EditableBookingProductSpec,
@@ -54,6 +55,7 @@ type TodayPickupItem = {
   endDate: string
   startTime?: string | null
   status: string
+  paymentStatus?: 'PAID' | 'UNPAID' | null
   totalPrice: number
   photoCounts?: BookingPhotoCounts
   agreement?: AgreementSummary
@@ -68,6 +70,7 @@ type TodayReturnItem = {
   startDate: string
   endDate: string
   status: string
+  paymentStatus?: 'PAID' | 'UNPAID' | null
   totalPrice: number
   isOverdue: boolean
   photoCounts?: BookingPhotoCounts
@@ -121,6 +124,7 @@ type AdminOverview = {
 
 type AdminNotificationData = {
   pendingBookings: number
+  pendingSpecials?: number
   pendingLessons: number
   pendingTotal: number
   overdueReturns: number
@@ -129,6 +133,7 @@ type AdminNotificationData = {
     id: string
     bookingNumber: string
     type: 'booking' | 'lesson'
+    isSpecial?: boolean
     customer: string
     createdAt: string
   } | null
@@ -174,6 +179,7 @@ type Booking = {
   startDate: string
   endDate: string
   status: string
+  paymentStatus?: 'PAID' | 'UNPAID' | null
   totalPrice: number
   createdAt: string
   updatedAt: string
@@ -272,6 +278,7 @@ type BookingFormData = {
   endDate: string
   totalPrice: string
   status: BookingStatus
+  paymentStatus: PaymentStatus
 }
 
 type EditableGuest = {
@@ -307,6 +314,7 @@ const INITIAL_BOOKING_FORM: BookingFormData = {
   endDate: '',
   totalPrice: '',
   status: BookingStatus.PENDING,
+  paymentStatus: PaymentStatus.UNPAID,
 }
 
 const INITIAL_EQUIPMENT_FORM: EquipmentFormData = {
@@ -334,6 +342,7 @@ const bookingSchema = z.object({
   endDate: z.string().min(1, 'End date is required'),
   totalPrice: z.string().min(1, 'Price is required').refine((val) => !isNaN(parseFloat(val)) && parseFloat(val) > 0, 'Price must be a positive number'),
   status: z.nativeEnum(BookingStatus),
+  paymentStatus: z.nativeEnum(PaymentStatus),
 }).refine((data) => !data.startDate || !data.endDate || data.endDate >= data.startDate, {
   message: 'End date must be on or after start date',
   path: ['endDate'],
@@ -419,6 +428,7 @@ const AdminPage = () => {
   const [bookings, setBookings] = useState<Booking[]>([])
   const [bookingsLoading, setBookingsLoading] = useState(false)
   const [bookingsFilter, setBookingsFilter] = useState<string>('all')
+  const [bookingsPaymentFilter, setBookingsPaymentFilter] = useState<string>('all')
   const [bookingsDateFrom, setBookingsDateFrom] = useState<string>('')
   const [bookingsDateTo, setBookingsDateTo] = useState<string>('')
   const [bookingsSort, setBookingsSort] = useState<AdminSortOption>('upcoming')
@@ -556,6 +566,7 @@ const AdminPage = () => {
     bookingNumber: string
     customer: string
     type: 'booking' | 'lesson'
+    isSpecial?: boolean
   } | null>(null)
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() => {
     if (typeof window === 'undefined') return true
@@ -846,7 +857,9 @@ const AdminPage = () => {
     setBookingsLoading(true)
     try {
       const params = new URLSearchParams()
+      params.set('special', 'exclude')
       if (bookingsFilter !== 'all') params.set('status', bookingsFilter)
+      if (bookingsPaymentFilter !== 'all') params.set('paymentStatus', bookingsPaymentFilter)
       if (bookingsDateFrom && isValidFilterYmd(bookingsDateFrom)) params.set('dateFrom', bookingsDateFrom)
       if (bookingsDateTo && isValidFilterYmd(bookingsDateTo)) params.set('dateTo', bookingsDateTo)
       if (bookingsSearch.trim()) params.set('search', bookingsSearch.trim())
@@ -875,7 +888,7 @@ const AdminPage = () => {
         setBookingsLoading(false)
       }
     }
-  }, [bookingsFilter, bookingsDateFrom, bookingsDateTo, bookingsSearch, bookingsSort, bookingsPage, showError])
+  }, [bookingsFilter, bookingsPaymentFilter, bookingsDateFrom, bookingsDateTo, bookingsSearch, bookingsSort, bookingsPage, showError])
 
   useEffect(() => {
     if (activeTab === 'bookings') {
@@ -1229,6 +1242,7 @@ const AdminPage = () => {
               bookingNumber: data.latestPending.bookingNumber,
               customer: data.latestPending.customer,
               type: data.latestPending.type,
+              isSpecial: data.latestPending.isSpecial,
             })
             if (soundEnabledRef.current) {
               playNotificationChime()
@@ -1266,7 +1280,7 @@ const AdminPage = () => {
   useEffect(() => {
     setSelectedBookingIds(new Set())
     setSelectedBookingTypes({})
-  }, [bookingsFilter, bookingsDateFrom, bookingsDateTo, bookingsSearch, bookingsSort, bookingsPage])
+  }, [bookingsFilter, bookingsPaymentFilter, bookingsDateFrom, bookingsDateTo, bookingsSearch, bookingsSort, bookingsPage])
 
   useEffect(() => {
     setSelectedLessonIds(new Set())
@@ -1296,6 +1310,43 @@ const AdminPage = () => {
     } catch (err) {
       console.error(err)
       showError(err instanceof Error ? err.message : 'Failed to update booking status')
+    }
+  }
+
+  const handleBookingPaymentStatusChange = async (id: string, paymentStatus: 'PAID' | 'UNPAID') => {
+    try {
+      const response = await fetch(`/api/admin/bookings/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ paymentStatus }),
+      })
+      const json = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(json.message || 'Failed to update payment status')
+      setBookings((prev) =>
+        prev.map((b) => (b.id === id ? { ...b, paymentStatus } : b)),
+      )
+      setViewingBooking((prev) =>
+        prev && prev.id === id ? { ...prev, paymentStatus } : prev,
+      )
+      setDashboardData((prev) => {
+        if (!prev?.todayWork) return prev
+        return {
+          ...prev,
+          todayWork: {
+            ...prev.todayWork,
+            pickups: prev.todayWork.pickups.map((p) =>
+              p.id === id ? { ...p, paymentStatus } : p,
+            ),
+            returns: prev.todayWork.returns.map((r) =>
+              r.id === id ? { ...r, paymentStatus } : r,
+            ),
+          },
+        }
+      })
+      showSuccess(t('bookings.paymentStatus.updateSuccess'))
+    } catch (err) {
+      console.error(err)
+      showError(err instanceof Error ? err.message : 'Failed to update payment status')
     }
   }
 
@@ -1351,7 +1402,10 @@ const AdminPage = () => {
     }
   }
 
-  const handleBulkBookingsAction = async (action: 'status' | 'delete', status?: string) => {
+  const handleBulkBookingsAction = async (
+    action: 'status' | 'paymentStatus' | 'delete',
+    statusOrPayment?: string,
+  ) => {
     if (selectedBookingIds.size === 0 || bulkLoading) return
     if (
       action === 'delete' &&
@@ -1370,7 +1424,11 @@ const AdminPage = () => {
       const response = await fetch('/api/admin/bookings/bulk', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action, status, items }),
+        body: JSON.stringify(
+          action === 'paymentStatus'
+            ? { action, paymentStatus: statusOrPayment, items }
+            : { action, status: statusOrPayment, items },
+        ),
       })
       const json = await response.json().catch(() => ({}))
       if (!response.ok) throw new Error(json.message || 'Bulk action failed')
@@ -1379,7 +1437,7 @@ const AdminPage = () => {
       setSelectedBookingTypes({})
       if (action === 'delete') {
         showSuccess(t('bulk.deletedSuccess', { count: json.deletedCount ?? items.length }))
-      } else if ((status === 'CONFIRMED' || status === 'CANCELLED') && json.emailError) {
+      } else if ((statusOrPayment === 'CONFIRMED' || statusOrPayment === 'CANCELLED') && json.emailError) {
         showError(t('bookings.emailSendFailed', { reason: json.emailError }))
       } else {
         const baseMsg = t('bulk.updatedSuccess', { count: json.updatedCount ?? 0 })
@@ -1530,6 +1588,9 @@ const AdminPage = () => {
       status: (Object.values(BookingStatus).includes(booking.status as BookingStatus)
         ? booking.status
         : BookingStatus.PENDING) as BookingStatus,
+      paymentStatus: (booking.paymentStatus === PaymentStatus.PAID
+        ? PaymentStatus.PAID
+        : PaymentStatus.UNPAID) as PaymentStatus,
     })
     if (Array.isArray(booking.participants) && booking.participants.length > 1) {
       setAdditionalGuests(
@@ -1626,6 +1687,7 @@ const AdminPage = () => {
           endDate: validated.endDate,
           totalPrice: parseFloat(validated.totalPrice),
           status: validated.status,
+          paymentStatus: validated.paymentStatus,
           numberOfPeople: validated.numberOfPeople || null,
           startTime: validated.startTime || null,
           duration: validated.duration ? parseInt(validated.duration, 10) || null : null,
@@ -1682,6 +1744,7 @@ const AdminPage = () => {
             endDate: validated.endDate,
             totalPrice: parseFloat(validated.totalPrice),
             status: validated.status,
+            paymentStatus: validated.paymentStatus,
             numberOfPeople: validated.numberOfPeople || null,
             startTime: validated.startTime || null,
             duration: validated.duration ? parseInt(validated.duration, 10) || null : null,
@@ -2030,12 +2093,18 @@ const AdminPage = () => {
     return 'bg-gray-100 text-gray-800'
   }
 
+  const paymentStatusBadgeClass = (paymentStatus?: string | null) => {
+    if (paymentStatus === 'PAID') return 'bg-[#08964c] text-white text-[16px] font-semibold'
+    return 'bg-red-600 text-white text-[16px] font-semibold'
+  }
+
   const menuItems = [
     { id: 'dashboard', labelKey: 'menu.dashboard' },
     { id: 'bookings', labelKey: 'menu.bookings' },
     { id: 'directVisitors', labelKey: 'menu.directVisitors' },
     { id: 'guestsCalendar', labelKey: 'menu.guestsCalendar' },
     { id: 'lessons', labelKey: 'menu.lessons' },
+    { id: 'specials', labelKey: 'menu.specials' },
     { id: 'teachers', labelKey: 'menu.teachers' },
     { id: 'equipment', labelKey: 'menu.equipment' },
     { id: 'customers', labelKey: 'menu.customers' },
@@ -2254,7 +2323,23 @@ const AdminPage = () => {
                         {t(`bookings.status.${item.status.toLowerCase()}`)}
                       </span>
                     </div>
-                    <div className="font-semibold text-sm text-black">{item.customer}</div>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="font-semibold text-sm text-black">{item.customer}</div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleBookingPaymentStatusChange(
+                            item.id,
+                            item.paymentStatus === 'PAID' ? 'UNPAID' : 'PAID',
+                          )
+                        }
+                        className={`px-2.5 py-0.5 rounded-full ${paymentStatusBadgeClass(item.paymentStatus)}`}
+                      >
+                        {item.paymentStatus === 'PAID'
+                          ? t('bookings.paymentStatus.paid')
+                          : t('bookings.paymentStatus.unpaid')}
+                      </button>
+                    </div>
                     {item.phoneNumber && (
                       <a href={`tel:${item.phoneNumber}`} className="text-xs text-[#08964c] hover:underline block mt-0.5">
                         {item.phoneNumber}
@@ -2370,7 +2455,23 @@ const AdminPage = () => {
                         {t(`bookings.status.${item.status.toLowerCase()}`)}
                       </span>
                     </div>
-                    <div className="font-semibold text-sm text-black">{item.customer}</div>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="font-semibold text-sm text-black">{item.customer}</div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleBookingPaymentStatusChange(
+                            item.id,
+                            item.paymentStatus === 'PAID' ? 'UNPAID' : 'PAID',
+                          )
+                        }
+                        className={`px-2.5 py-0.5 rounded-full ${paymentStatusBadgeClass(item.paymentStatus)}`}
+                      >
+                        {item.paymentStatus === 'PAID'
+                          ? t('bookings.paymentStatus.paid')
+                          : t('bookings.paymentStatus.unpaid')}
+                      </button>
+                    </div>
                     {item.phoneNumber && (
                       <a href={`tel:${item.phoneNumber}`} className="text-xs text-[#08964c] hover:underline block mt-0.5">
                         {item.phoneNumber}
@@ -2748,6 +2849,30 @@ const AdminPage = () => {
                       </span>
                     </dd>
                   </div>
+                  {viewingBooking.type !== 'lesson' && (
+                    <div>
+                      <dt className="text-gray-500">{t('bookings.paymentStatus.label')}</dt>
+                      <dd className="mt-0.5">
+                        <select
+                          value={viewingBooking.paymentStatus || 'UNPAID'}
+                          onChange={(e) =>
+                            handleBookingPaymentStatusChange(
+                              viewingBooking.id,
+                              e.target.value as 'PAID' | 'UNPAID',
+                            )
+                          }
+                          className={`px-3 py-1 rounded-full border-0 cursor-pointer ${paymentStatusBadgeClass(viewingBooking.paymentStatus)}`}
+                        >
+                          <option value="UNPAID" className="bg-white text-black text-sm">
+                            {t('bookings.paymentStatus.unpaid')}
+                          </option>
+                          <option value="PAID" className="bg-white text-black text-sm">
+                            {t('bookings.paymentStatus.paid')}
+                          </option>
+                        </select>
+                      </dd>
+                    </div>
+                  )}
                   <div>
                     <dt className="text-gray-500">{t('bookings.form.email')}</dt>
                     <dd className="text-black mt-0.5 break-all">{viewingBooking.email || '—'}</dd>
@@ -3160,6 +3285,29 @@ const AdminPage = () => {
                         <option value="NO_SHOW">{t('bookings.status.no_show')}</option>
                       </select>
                     </div>
+
+                    <div>
+                      <label className="block text-[16px] font-medium text-black mb-1">
+                        {t('bookings.paymentStatus.label')} *
+                      </label>
+                      <select
+                        value={bookingFormData.paymentStatus}
+                        onChange={(e) => {
+                          const value = e.target.value
+                          if (Object.values(PaymentStatus).includes(value as PaymentStatus)) {
+                            setBookingFormData({ ...bookingFormData, paymentStatus: value as PaymentStatus })
+                          }
+                        }}
+                        className={`w-full rounded-lg px-4 py-2 border-0 ${paymentStatusBadgeClass(bookingFormData.paymentStatus)}`}
+                      >
+                        <option value="UNPAID" className="bg-white text-black text-sm">
+                          {t('bookings.paymentStatus.unpaid')}
+                        </option>
+                        <option value="PAID" className="bg-white text-black text-sm">
+                          {t('bookings.paymentStatus.paid')}
+                        </option>
+                      </select>
+                    </div>
                   </div>
 
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -3385,7 +3533,9 @@ const AdminPage = () => {
                 onClick={async () => {
                   try {
                     const params = new URLSearchParams()
+                    params.set('special', 'exclude')
                     if (bookingsFilter !== 'all') params.set('status', bookingsFilter)
+                    if (bookingsPaymentFilter !== 'all') params.set('paymentStatus', bookingsPaymentFilter)
                     if (bookingsDateFrom && isValidFilterYmd(bookingsDateFrom)) params.set('dateFrom', bookingsDateFrom)
                     if (bookingsDateTo && isValidFilterYmd(bookingsDateTo)) params.set('dateTo', bookingsDateTo)
                     if (bookingsSearch.trim()) params.set('search', bookingsSearch.trim())
@@ -3446,7 +3596,7 @@ const AdminPage = () => {
               </button>
             )}
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
             <div className="flex flex-col gap-1">
               <label htmlFor="bookings-status-filter" className="text-xs md:text-sm font-medium text-black">
                 {t('bookings.filter')}
@@ -3468,6 +3618,24 @@ const AdminPage = () => {
                 <option value="COMPLETED">{t('bookings.status.completed')}</option>
                 <option value="CANCELLED">{t('bookings.status.cancelled')}</option>
                 <option value="NO_SHOW">{t('bookings.status.no_show')}</option>
+              </select>
+            </div>
+            <div className="flex flex-col gap-1">
+              <label htmlFor="bookings-payment-filter" className="text-xs md:text-sm font-medium text-black">
+                {t('bookings.paymentStatus.label')}
+              </label>
+              <select
+                id="bookings-payment-filter"
+                value={bookingsPaymentFilter}
+                onChange={(e) => {
+                  setBookingsPaymentFilter(e.target.value)
+                  setBookingsPage(1)
+                }}
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm text-black bg-white"
+              >
+                <option value="all">{t('bookings.paymentStatus.all')}</option>
+                <option value="UNPAID">{t('bookings.paymentStatus.unpaid')}</option>
+                <option value="PAID">{t('bookings.paymentStatus.paid')}</option>
               </select>
             </div>
             <div className="flex flex-col gap-1">
@@ -3530,11 +3698,12 @@ const AdminPage = () => {
               </select>
             </div>
             <div className="flex items-center gap-2 flex-wrap">
-              {(bookingsFilter !== 'all' || bookingsDateFrom || bookingsDateTo || bookingsSort !== 'upcoming' || bookingsSearchInput) && (
+              {(bookingsFilter !== 'all' || bookingsPaymentFilter !== 'all' || bookingsDateFrom || bookingsDateTo || bookingsSort !== 'upcoming' || bookingsSearchInput) && (
                 <button
                   type="button"
                   onClick={() => {
                     setBookingsFilter('all')
+                    setBookingsPaymentFilter('all')
                     setBookingsDateFrom('')
                     setBookingsDateTo('')
                     setBookingsSort('upcoming')
@@ -3641,6 +3810,22 @@ const AdminPage = () => {
                 <button
                   type="button"
                   disabled={bulkLoading}
+                  onClick={() => handleBulkBookingsAction('paymentStatus', 'PAID')}
+                  className="px-2.5 py-1 rounded-md text-xs font-semibold bg-[#08964c] text-white hover:bg-[#067a3e] disabled:opacity-50"
+                >
+                  {t('bookings.paymentStatus.bulkMarkPaid')}
+                </button>
+                <button
+                  type="button"
+                  disabled={bulkLoading}
+                  onClick={() => handleBulkBookingsAction('paymentStatus', 'UNPAID')}
+                  className="px-2.5 py-1 rounded-md text-xs font-semibold bg-red-600 text-white hover:bg-red-700 disabled:opacity-50"
+                >
+                  {t('bookings.paymentStatus.bulkMarkUnpaid')}
+                </button>
+                <button
+                  type="button"
+                  disabled={bulkLoading}
                   onClick={() => handleBulkBookingsAction('delete')}
                   className="px-2.5 py-1 rounded-md text-xs font-semibold bg-red-600 text-white hover:bg-red-700 disabled:opacity-50"
                 >
@@ -3727,25 +3912,46 @@ const AdminPage = () => {
                           </span>
                         )}
                       </div>
-                      <select
-                        value={booking.status}
-                        onChange={(e) => handleBookingStatusChange(booking.id, e.target.value, bookingType)}
-                        className={`text-xs font-medium px-2.5 py-1 rounded-full border-0 ${statusBadgeClass(booking.status)}`}
-                      >
-                        <option value="PENDING" className="bg-white text-black">{t('bookings.status.pending')}</option>
-                        <option value="CONFIRMED" className="bg-white text-black">{t('bookings.status.confirmed')}</option>
+                      <div className="flex items-center gap-1.5 flex-wrap justify-end">
                         {bookingType !== 'lesson' && (
-                          <>
-                            <option value="PICKED_UP" className="bg-white text-black">{t('bookings.status.picked_up')}</option>
-                            <option value="RETURNED" className="bg-white text-black">{t('bookings.status.returned')}</option>
-                          </>
+                          <select
+                            value={booking.paymentStatus || 'UNPAID'}
+                            onChange={(e) =>
+                              handleBookingPaymentStatusChange(
+                                booking.id,
+                                e.target.value as 'PAID' | 'UNPAID',
+                              )
+                            }
+                            className={`px-2.5 py-0.5 rounded-full border-0 cursor-pointer ${paymentStatusBadgeClass(booking.paymentStatus)}`}
+                          >
+                            <option value="UNPAID" className="bg-white text-black text-sm">
+                              {t('bookings.paymentStatus.unpaid')}
+                            </option>
+                            <option value="PAID" className="bg-white text-black text-sm">
+                              {t('bookings.paymentStatus.paid')}
+                            </option>
+                          </select>
                         )}
-                        <option value="COMPLETED" className="bg-white text-black">{t('bookings.status.completed')}</option>
-                        <option value="CANCELLED" className="bg-white text-black">{t('bookings.status.cancelled')}</option>
-                        {bookingType !== 'lesson' && (
-                          <option value="NO_SHOW" className="bg-white text-black">{t('bookings.status.no_show')}</option>
-                        )}
-                      </select>
+                        <select
+                          value={booking.status}
+                          onChange={(e) => handleBookingStatusChange(booking.id, e.target.value, bookingType)}
+                          className={`text-xs font-medium px-2.5 py-1 rounded-full border-0 ${statusBadgeClass(booking.status)}`}
+                        >
+                          <option value="PENDING" className="bg-white text-black">{t('bookings.status.pending')}</option>
+                          <option value="CONFIRMED" className="bg-white text-black">{t('bookings.status.confirmed')}</option>
+                          {bookingType !== 'lesson' && (
+                            <>
+                              <option value="PICKED_UP" className="bg-white text-black">{t('bookings.status.picked_up')}</option>
+                              <option value="RETURNED" className="bg-white text-black">{t('bookings.status.returned')}</option>
+                            </>
+                          )}
+                          <option value="COMPLETED" className="bg-white text-black">{t('bookings.status.completed')}</option>
+                          <option value="CANCELLED" className="bg-white text-black">{t('bookings.status.cancelled')}</option>
+                          {bookingType !== 'lesson' && (
+                            <option value="NO_SHOW" className="bg-white text-black">{t('bookings.status.no_show')}</option>
+                          )}
+                        </select>
+                      </div>
                     </div>
 
                     <div>
@@ -3891,6 +4097,9 @@ const AdminPage = () => {
                     {t('bookings.table.price')}
                   </th>
                   <th className="px-2 py-2.5 text-left text-xs font-semibold text-black uppercase tracking-wider whitespace-nowrap">
+                    {t('bookings.paymentStatus.label')}
+                  </th>
+                  <th className="px-2 py-2.5 text-left text-xs font-semibold text-black uppercase tracking-wider whitespace-nowrap">
                     {t('bookings.table.status')}
                   </th>
                   <th className="px-2 py-2.5 text-left text-xs font-semibold text-black uppercase tracking-wider whitespace-nowrap">
@@ -3901,14 +4110,14 @@ const AdminPage = () => {
               <tbody>
                 {bookingsLoading && (
                   <tr className="border-b border-gray-100">
-                    <td className="py-3 px-4 text-[16px] text-black" colSpan={8}>
+                    <td className="py-3 px-4 text-[16px] text-black" colSpan={9}>
                       {t('bookings.loading')}
                     </td>
                   </tr>
                 )}
                 {!bookingsLoading && sortedBookings.length === 0 && (
                   <tr className="border-b border-gray-100">
-                    <td className="py-3 px-4 text-[16px] text-black" colSpan={8}>
+                    <td className="py-3 px-4 text-[16px] text-black" colSpan={9}>
                       {t('bookings.empty')}
                     </td>
                   </tr>
@@ -3974,6 +4183,29 @@ const AdminPage = () => {
                         </td>
                         <td className="px-2 py-2.5 text-xs font-medium text-black whitespace-nowrap">
                           {formatCurrency(booking.totalPrice)}
+                        </td>
+                        <td className="px-2 py-2.5 whitespace-nowrap">
+                          {bookingType === 'lesson' ? (
+                            <span className="text-xs text-gray-400">—</span>
+                          ) : (
+                            <select
+                              value={booking.paymentStatus || 'UNPAID'}
+                              onChange={(e) =>
+                                handleBookingPaymentStatusChange(
+                                  booking.id,
+                                  e.target.value as 'PAID' | 'UNPAID',
+                                )
+                              }
+                              className={`px-2.5 py-1 rounded-full border-0 cursor-pointer ${paymentStatusBadgeClass(booking.paymentStatus)}`}
+                            >
+                              <option value="UNPAID" className="bg-white text-black text-sm">
+                                {t('bookings.paymentStatus.unpaid')}
+                              </option>
+                              <option value="PAID" className="bg-white text-black text-sm">
+                                {t('bookings.paymentStatus.paid')}
+                              </option>
+                            </select>
+                          )}
                         </td>
                         <td className="px-2 py-2.5">
                           <select
@@ -6487,6 +6719,8 @@ const AdminPage = () => {
         return <DirectVisitorsTab />
       case 'lessons':
         return renderLessons()
+      case 'specials':
+        return <SpecialsTab onNotificationsRefresh={() => fetchNotifications(false)} />
       case 'equipment':
         return renderEquipment()
       case 'customers':
@@ -6547,6 +6781,8 @@ const AdminPage = () => {
                 let badgeClass = 'bg-red-600 text-white'
                 if (item.id === 'bookings') {
                   badgeCount = notifications?.pendingBookings ?? 0
+                } else if (item.id === 'specials') {
+                  badgeCount = notifications?.pendingSpecials ?? 0
                 } else if (item.id === 'lessons') {
                   badgeCount = notifications?.pendingLessons ?? 0
                 } else if (item.id === 'dashboard') {
@@ -6643,6 +6879,8 @@ const AdminPage = () => {
                     setLessonsSearch('')
                     setLessonsPage(1)
                     setActiveTab('lessons')
+                  } else if (newBookingBanner.isSpecial) {
+                    setActiveTab('specials')
                   } else {
                     setBookingsFilter('PENDING')
                     setBookingsDateFrom('')
