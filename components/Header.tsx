@@ -24,8 +24,12 @@ export default function Header() {
     return pathname === href || pathname.startsWith(`${href}/`);
   };
 
+  if (pathname?.startsWith('/agreement')) {
+    return null;
+  }
+
   return (
-    <header className="sticky top-0 z-50 h-16 border-b border-neutral-200 bg-white">
+    <header className="sticky top-0 z-50 h-16 border-b border-neutral-200 bg-white print:hidden">
       <div className="mx-auto flex h-full max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
         {/* Brand */}
         <Link

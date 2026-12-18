@@ -10,7 +10,7 @@ export default function FloatingWhatsApp() {
   const pathname = usePathname();
   const tFlow = useTranslations('bookingFlow');
 
-  if (pathname?.startsWith('/admin')) {
+  if (pathname?.startsWith('/admin') || pathname?.startsWith('/agreement')) {
     return null;
   }
 

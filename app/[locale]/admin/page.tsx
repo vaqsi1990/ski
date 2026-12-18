@@ -17,7 +17,10 @@ import BookingItemSpecsEditor, {
 import BookingPhotosManager, {
   type BookingPhotoCounts,
 } from '@/components/admin/BookingPhotosManager'
+import BookingAgreementManager from '@/components/admin/BookingAgreementManager'
 import { arePhotoCountsEqual } from '@/lib/booking-photos'
+import { formatGelCurrency } from '@/lib/direct-visitors'
+import { type AgreementSummary, areAgreementSummariesEqual } from '@/lib/rental-agreement'
 
 // Types
 type AdminStats = {
@@ -53,6 +56,7 @@ type TodayPickupItem = {
   status: string
   totalPrice: number
   photoCounts?: BookingPhotoCounts
+  agreement?: AgreementSummary
 }
 
 type TodayReturnItem = {
@@ -67,6 +71,7 @@ type TodayReturnItem = {
   totalPrice: number
   isOverdue: boolean
   photoCounts?: BookingPhotoCounts
+  agreement?: AgreementSummary
 }
 
 type TodayLessonItem = {
@@ -174,6 +179,7 @@ type Booking = {
   updatedAt: string
   type?: string
   photoCounts?: BookingPhotoCounts
+  agreement?: AgreementSummary
 }
 
 type Product = {
@@ -438,6 +444,12 @@ const AdminPage = () => {
     customer: string
     defaultPhase: 'PICKUP' | 'RETURN'
   } | null>(null)
+  const [agreementModalBooking, setAgreementModalBooking] = useState<{
+    id: string
+    bookingNumber?: string
+    customer: string
+    phoneNumber?: string
+  } | null>(null)
 
   // Equipment state
   const [equipment, setEquipment] = useState<Product[]>([])
@@ -670,6 +682,54 @@ const AdminPage = () => {
             returns: returnChanged
               ? prev.todayWork.returns.map((r) =>
                   r.id === bookingId ? { ...r, photoCounts: counts } : r,
+                )
+              : prev.todayWork.returns,
+          },
+        }
+      })
+    },
+    [],
+  )
+
+  const handleBookingAgreementChange = useCallback(
+    (bookingId: string, summary: AgreementSummary) => {
+      setBookings((prev) => {
+        const target = prev.find((b) => b.id === bookingId)
+        if (!target || areAgreementSummariesEqual(target.agreement, summary)) {
+          return prev
+        }
+        return prev.map((b) => (b.id === bookingId ? { ...b, agreement: summary } : b))
+      })
+      setViewingBooking((prev) =>
+        prev && prev.id === bookingId && !areAgreementSummariesEqual(prev.agreement, summary)
+          ? { ...prev, agreement: summary }
+          : prev,
+      )
+      setDashboardData((prev) => {
+        if (!prev?.todayWork) return prev
+        const pickupMatch = prev.todayWork.pickups.find((p) => p.id === bookingId)
+        const returnMatch = prev.todayWork.returns.find((r) => r.id === bookingId)
+        const pickupChanged = Boolean(
+          pickupMatch && !areAgreementSummariesEqual(pickupMatch.agreement, summary),
+        )
+        const returnChanged = Boolean(
+          returnMatch && !areAgreementSummariesEqual(returnMatch.agreement, summary),
+        )
+        if (!pickupChanged && !returnChanged) {
+          return prev
+        }
+        return {
+          ...prev,
+          todayWork: {
+            ...prev.todayWork,
+            pickups: pickupChanged
+              ? prev.todayWork.pickups.map((p) =>
+                  p.id === bookingId ? { ...p, agreement: summary } : p,
+                )
+              : prev.todayWork.pickups,
+            returns: returnChanged
+              ? prev.todayWork.returns.map((r) =>
+                  r.id === bookingId ? { ...r, agreement: summary } : r,
                 )
               : prev.todayWork.returns,
           },
@@ -1928,8 +1988,7 @@ const AdminPage = () => {
     }
   }
 
-  const formatCurrency = (amount: number) =>
-    new Intl.NumberFormat(locale || 'ka-GE', { style: 'currency', currency: 'GEL' }).format(amount)
+  const formatCurrency = (amount: number) => formatGelCurrency(amount)
 
   const formatDate = (value: string | null) => {
     if (!value) return '—'
@@ -2220,6 +2279,32 @@ const AdminPage = () => {
                         >
                           📷{item.photoCounts && item.photoCounts.total > 0 ? ` ${item.photoCounts.total}` : ''}
                         </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setAgreementModalBooking({
+                              id: item.id,
+                              bookingNumber: item.bookingNumber,
+                              customer: item.customer,
+                              phoneNumber: item.phoneNumber,
+                            })
+                          }
+                          className={`px-2 py-1 rounded-md text-xs font-medium border transition-colors ${
+                            item.agreement?.status === 'SIGNED'
+                              ? 'border-emerald-300 bg-emerald-50 text-[#08964c] hover:bg-emerald-100'
+                              : item.agreement?.status === 'PENDING'
+                                ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                                : 'border-gray-300 bg-white text-gray-800 hover:bg-gray-100'
+                          }`}
+                          title={t('agreement.title')}
+                        >
+                          📄
+                          {item.agreement?.status === 'SIGNED'
+                            ? ' ✓'
+                            : item.agreement?.status === 'PENDING'
+                              ? ' ⏳'
+                              : ''}
+                        </button>
                         {item.status === 'PENDING' && (
                           <button
                             type="button"
@@ -2309,6 +2394,32 @@ const AdminPage = () => {
                           title={t('bookingPhotos.title')}
                         >
                           📷{item.photoCounts && item.photoCounts.total > 0 ? ` ${item.photoCounts.total}` : ''}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setAgreementModalBooking({
+                              id: item.id,
+                              bookingNumber: item.bookingNumber,
+                              customer: item.customer,
+                              phoneNumber: item.phoneNumber,
+                            })
+                          }
+                          className={`px-2 py-1 rounded-md text-xs font-medium border transition-colors ${
+                            item.agreement?.status === 'SIGNED'
+                              ? 'border-emerald-300 bg-emerald-50 text-[#08964c] hover:bg-emerald-100'
+                              : item.agreement?.status === 'PENDING'
+                                ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                                : 'border-gray-300 bg-white text-gray-800 hover:bg-gray-100'
+                          }`}
+                          title={t('agreement.title')}
+                        >
+                          📄
+                          {item.agreement?.status === 'SIGNED'
+                            ? ' ✓'
+                            : item.agreement?.status === 'PENDING'
+                              ? ' ⏳'
+                              : ''}
                         </button>
                         {(item.status === 'PICKED_UP' || item.status === 'CONFIRMED') && (
                           <button
@@ -2727,7 +2838,7 @@ const AdminPage = () => {
                   )}
                 </dl>
                 {viewingBooking.type !== 'lesson' && (
-                  <div className="mt-5">
+                  <div className="mt-5 space-y-5">
                     <BookingPhotosManager
                       bookingId={viewingBooking.id}
                       bookingNumber={viewingBooking.bookingNumber}
@@ -2738,6 +2849,17 @@ const AdminPage = () => {
                       }
                       onCountsChange={(counts) =>
                         handleBookingPhotoCountsChange(viewingBooking.id, counts)
+                      }
+                    />
+                    <BookingAgreementManager
+                      entityId={viewingBooking.id}
+                      apiBaseUrl={`/api/admin/bookings/${viewingBooking.id}/agreement`}
+                      referenceLabel={viewingBooking.bookingNumber}
+                      customerName={viewingBooking.customer}
+                      phoneNumber={viewingBooking.phoneNumber}
+                      defaultLocale={locale}
+                      onAgreementChange={(summary) =>
+                        handleBookingAgreementChange(viewingBooking.id, summary)
                       }
                     />
                   </div>
@@ -3211,7 +3333,7 @@ const AdminPage = () => {
                 </form>
 
                 {editingBooking && editingBooking.type !== 'lesson' && (
-                  <div className="mt-6">
+                  <div className="mt-6 space-y-6">
                     <BookingPhotosManager
                       bookingId={editingBooking.id}
                       bookingNumber={editingBooking.bookingNumber}
@@ -3222,6 +3344,17 @@ const AdminPage = () => {
                       }
                       onCountsChange={(counts) =>
                         handleBookingPhotoCountsChange(editingBooking.id, counts)
+                      }
+                    />
+                    <BookingAgreementManager
+                      entityId={editingBooking.id}
+                      apiBaseUrl={`/api/admin/bookings/${editingBooking.id}/agreement`}
+                      referenceLabel={editingBooking.bookingNumber}
+                      customerName={editingBooking.customer}
+                      phoneNumber={editingBooking.phoneNumber}
+                      defaultLocale={locale}
+                      onAgreementChange={(summary) =>
+                        handleBookingAgreementChange(editingBooking.id, summary)
                       }
                     />
                   </div>
@@ -3666,6 +3799,31 @@ const AdminPage = () => {
                             </button>
                             <button
                               type="button"
+                              onClick={() =>
+                                setAgreementModalBooking({
+                                  id: booking.id,
+                                  bookingNumber: booking.bookingNumber,
+                                  customer: booking.customer,
+                                  phoneNumber: booking.phoneNumber,
+                                })
+                              }
+                              className={`text-xs font-medium ${
+                                booking.agreement?.status === 'SIGNED'
+                                  ? 'text-[#08964c] hover:text-[#067a3e]'
+                                  : booking.agreement?.status === 'PENDING'
+                                    ? 'text-amber-700 hover:text-amber-800'
+                                    : 'text-gray-700 hover:text-black'
+                              }`}
+                            >
+                              📄 {t('agreement.buttonLabel')}
+                              {booking.agreement?.status === 'SIGNED'
+                                ? ' ✓'
+                                : booking.agreement?.status === 'PENDING'
+                                  ? ' ⏳'
+                                  : ''}
+                            </button>
+                            <button
+                              type="button"
                               onClick={() => handleEditBooking(booking)}
                               className="text-xs font-medium text-[#08964c] hover:text-[#067a3e]"
                             >
@@ -3870,6 +4028,32 @@ const AdminPage = () => {
                                   {booking.photoCounts && booking.photoCounts.total > 0
                                     ? ` (${booking.photoCounts.total})`
                                     : ''}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setAgreementModalBooking({
+                                      id: booking.id,
+                                      bookingNumber: booking.bookingNumber,
+                                      customer: booking.customer,
+                                      phoneNumber: booking.phoneNumber,
+                                    })
+                                  }
+                                  className={`font-medium whitespace-nowrap ${
+                                    booking.agreement?.status === 'SIGNED'
+                                      ? 'text-[#08964c] hover:text-[#067a3e]'
+                                      : booking.agreement?.status === 'PENDING'
+                                        ? 'text-amber-700 hover:text-amber-800'
+                                        : 'text-gray-700 hover:text-black'
+                                  }`}
+                                  title={t('agreement.title')}
+                                >
+                                  📄 {t('agreement.buttonLabel')}
+                                  {booking.agreement?.status === 'SIGNED'
+                                    ? ' ✓'
+                                    : booking.agreement?.status === 'PENDING'
+                                      ? ' ⏳'
+                                      : ''}
                                 </button>
                                 <button
                                   type="button"
@@ -4174,7 +4358,7 @@ const AdminPage = () => {
                 </form>
 
                 {editingBooking && editingBooking.type !== 'lesson' && (
-                  <div className="mt-6">
+                  <div className="mt-6 space-y-6">
                     <BookingPhotosManager
                       bookingId={editingBooking.id}
                       bookingNumber={editingBooking.bookingNumber}
@@ -4185,6 +4369,17 @@ const AdminPage = () => {
                       }
                       onCountsChange={(counts) =>
                         handleBookingPhotoCountsChange(editingBooking.id, counts)
+                      }
+                    />
+                    <BookingAgreementManager
+                      entityId={editingBooking.id}
+                      apiBaseUrl={`/api/admin/bookings/${editingBooking.id}/agreement`}
+                      referenceLabel={editingBooking.bookingNumber}
+                      customerName={editingBooking.customer}
+                      phoneNumber={editingBooking.phoneNumber}
+                      defaultLocale={locale}
+                      onAgreementChange={(summary) =>
+                        handleBookingAgreementChange(editingBooking.id, summary)
                       }
                     />
                   </div>
@@ -5873,7 +6068,7 @@ const AdminPage = () => {
                 </form>
 
                 {editingBooking && editingBooking.type !== 'lesson' && (
-                  <div className="mt-6">
+                  <div className="mt-6 space-y-6">
                     <BookingPhotosManager
                       bookingId={editingBooking.id}
                       bookingNumber={editingBooking.bookingNumber}
@@ -5884,6 +6079,17 @@ const AdminPage = () => {
                       }
                       onCountsChange={(counts) =>
                         handleBookingPhotoCountsChange(editingBooking.id, counts)
+                      }
+                    />
+                    <BookingAgreementManager
+                      entityId={editingBooking.id}
+                      apiBaseUrl={`/api/admin/bookings/${editingBooking.id}/agreement`}
+                      referenceLabel={editingBooking.bookingNumber}
+                      customerName={editingBooking.customer}
+                      phoneNumber={editingBooking.phoneNumber}
+                      defaultLocale={locale}
+                      onAgreementChange={(summary) =>
+                        handleBookingAgreementChange(editingBooking.id, summary)
                       }
                     />
                   </div>
@@ -6525,6 +6731,60 @@ const AdminPage = () => {
                   <button
                     type="button"
                     onClick={() => setPhotosModalBooking(null)}
+                    className="px-4 py-2 rounded-lg bg-gray-200 text-black hover:bg-gray-300 text-sm font-medium"
+                  >
+                    {t('bookingPhotos.close')}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Booking Agreement Modal */}
+        {agreementModalBooking && (
+          <div className="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center p-2 sm:p-4">
+            <div className="bg-white rounded-xl shadow-xl max-w-3xl w-full max-h-[95vh] overflow-y-auto">
+              <div className="p-4 sm:p-6">
+                <div className="flex items-center justify-between gap-3 mb-3">
+                  <div>
+                    <div className="text-base md:text-lg font-bold text-black">
+                      {agreementModalBooking.customer}
+                    </div>
+                    {agreementModalBooking.bookingNumber && (
+                      <div className="font-mono text-xs font-semibold text-[#08964c]">
+                        {agreementModalBooking.bookingNumber}
+                      </div>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setAgreementModalBooking(null)}
+                    className="text-gray-500 hover:text-black"
+                    aria-label={t('bookingPhotos.close')}
+                  >
+                    <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                    </svg>
+                  </button>
+                </div>
+
+                <BookingAgreementManager
+                  entityId={agreementModalBooking.id}
+                  apiBaseUrl={`/api/admin/bookings/${agreementModalBooking.id}/agreement`}
+                  referenceLabel={agreementModalBooking.bookingNumber}
+                  customerName={agreementModalBooking.customer}
+                  phoneNumber={agreementModalBooking.phoneNumber}
+                  defaultLocale={locale}
+                  onAgreementChange={(summary) =>
+                    handleBookingAgreementChange(agreementModalBooking.id, summary)
+                  }
+                />
+
+                <div className="flex justify-end mt-5 pt-3 border-t border-gray-200">
+                  <button
+                    type="button"
+                    onClick={() => setAgreementModalBooking(null)}
                     className="px-4 py-2 rounded-lg bg-gray-200 text-black hover:bg-gray-300 text-sm font-medium"
                   >
                     {t('bookingPhotos.close')}

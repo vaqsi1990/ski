@@ -7,14 +7,17 @@ import { getTodayTbilisiYmd, inclusiveDaysYmd } from '@/lib/date-range'
 import {
   calculateDailySubtotal,
   calculateDirectVisitorTotal,
+  formatGelCurrency,
   type DirectVisitorDto,
   type DirectVisitorItem,
   type DirectVisitorParticipant,
   type DirectVisitorStatusValue,
 } from '@/lib/direct-visitors'
 import { arePhotoCountsEqual, type BookingPhotoCounts } from '@/lib/booking-photos'
+import { type AgreementSummary, areAgreementSummariesEqual } from '@/lib/rental-agreement'
 import { compressImageFile } from '@/lib/image-compress'
 import BookingPhotosManager from '@/components/admin/BookingPhotosManager'
+import BookingAgreementManager from '@/components/admin/BookingAgreementManager'
 import VisitorSourceStatsCard from '@/components/admin/VisitorSourceStatsCard'
 
 type EditableItemRow = {
@@ -151,6 +154,7 @@ export default function DirectVisitorsTab() {
   const [submitting, setSubmitting] = useState(false)
   const [updatingId, setUpdatingId] = useState<string | null>(null)
   const [photosModalVisitor, setPhotosModalVisitor] = useState<DirectVisitorDto | null>(null)
+  const [agreementModalVisitor, setAgreementModalVisitor] = useState<DirectVisitorDto | null>(null)
 
   // Staged photos while creating a new Direct Visitor
   const [stagedPhotos, setStagedPhotos] = useState<StagedPhoto[]>([])
@@ -230,10 +234,32 @@ export default function DirectVisitorsTab() {
     [],
   )
 
+  const updateVisitorAgreement = useCallback(
+    (visitorId: string, summary: AgreementSummary) => {
+      setVisitors((prev) => {
+        const target = prev.find((v) => v.id === visitorId)
+        if (!target || areAgreementSummariesEqual(target.agreement, summary)) {
+          return prev
+        }
+        return prev.map((v) => (v.id === visitorId ? { ...v, agreement: summary } : v))
+      })
+      setEditingVisitor((prev) =>
+        prev && prev.id === visitorId && !areAgreementSummariesEqual(prev.agreement, summary)
+          ? { ...prev, agreement: summary }
+          : prev,
+      )
+      setAgreementModalVisitor((prev) =>
+        prev && prev.id === visitorId && !areAgreementSummariesEqual(prev.agreement, summary)
+          ? { ...prev, agreement: summary }
+          : prev,
+      )
+    },
+    [],
+  )
+
   const formatCurrency = useCallback(
-    (amount: number) =>
-      new Intl.NumberFormat(locale || 'ka-GE', { style: 'currency', currency: 'GEL' }).format(amount),
-    [locale],
+    (amount: number) => formatGelCurrency(amount),
+    [],
   )
 
   const formatDate = useCallback(
@@ -1068,6 +1094,27 @@ export default function DirectVisitorsTab() {
                   </button>
                   <button
                     type="button"
+                    onClick={() => setAgreementModalVisitor(visitor)}
+                    className={`px-2.5 py-1 rounded-md text-xs font-medium border inline-flex items-center gap-1 ${
+                      visitor.agreement?.status === 'SIGNED'
+                        ? 'border-emerald-300 bg-emerald-50 text-[#08964c] hover:bg-emerald-100'
+                        : visitor.agreement?.status === 'PENDING'
+                          ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                          : 'border-gray-300 bg-white text-gray-800 hover:bg-gray-50'
+                    }`}
+                    title={t('agreement.title')}
+                  >
+                    <span>📄</span>
+                    <span>
+                      {visitor.agreement?.status === 'SIGNED'
+                        ? '✓'
+                        : visitor.agreement?.status === 'PENDING'
+                          ? '⏳'
+                          : '+'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => openEditModal(visitor)}
                     className="px-2.5 py-1 rounded-md text-xs font-medium border border-gray-300 text-gray-800 hover:bg-gray-50"
                   >
@@ -1283,6 +1330,27 @@ export default function DirectVisitorsTab() {
                             {visitor.photoCounts.total > 0
                               ? `${visitor.photoCounts.pickup}/${visitor.photoCounts.return}`
                               : '+'}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setAgreementModalVisitor(visitor)}
+                          className={`px-2 py-1 rounded-md text-xs font-medium border inline-flex items-center gap-1 ${
+                            visitor.agreement?.status === 'SIGNED'
+                              ? 'border-emerald-300 bg-emerald-50 text-[#08964c] hover:bg-emerald-100'
+                              : visitor.agreement?.status === 'PENDING'
+                                ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                                : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-100'
+                          }`}
+                          title={t('agreement.title')}
+                        >
+                          <span>📄</span>
+                          <span>
+                            {visitor.agreement?.status === 'SIGNED'
+                              ? '✓'
+                              : visitor.agreement?.status === 'PENDING'
+                                ? '⏳'
+                                : '+'}
                           </span>
                         </button>
                         <button
@@ -1823,7 +1891,7 @@ export default function DirectVisitorsTab() {
             </form>
 
             {editingVisitor && (
-              <div className="px-4 sm:px-6 pb-6">
+              <div className="px-4 sm:px-6 pb-6 space-y-5">
                 <BookingPhotosManager
                   bookingId={editingVisitor.id}
                   apiBaseUrl={`/api/admin/direct-visitors/${editingVisitor.id}/photos`}
@@ -1831,6 +1899,16 @@ export default function DirectVisitorsTab() {
                   defaultPhase={editingVisitor.status === 'RETURNED' ? 'RETURN' : 'PICKUP'}
                   onCountsChange={(counts) =>
                     updateVisitorPhotoCounts(editingVisitor.id, counts)
+                  }
+                />
+                <BookingAgreementManager
+                  entityId={editingVisitor.id}
+                  apiBaseUrl={`/api/admin/direct-visitors/${editingVisitor.id}/agreement`}
+                  customerName={editingVisitor.customerName}
+                  phoneNumber={editingVisitor.phoneNumber}
+                  defaultLocale={locale}
+                  onAgreementChange={(summary) =>
+                    updateVisitorAgreement(editingVisitor.id, summary)
                   }
                 />
               </div>
@@ -1872,6 +1950,48 @@ export default function DirectVisitorsTab() {
               defaultPhase={photosModalVisitor.status === 'RETURNED' ? 'RETURN' : 'PICKUP'}
               onCountsChange={(counts) =>
                 updateVisitorPhotoCounts(photosModalVisitor.id, counts)
+              }
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Dedicated Direct Visitor Agreement Modal */}
+      {agreementModalVisitor && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center p-2 sm:p-4">
+          <div className="bg-white rounded-xl shadow-xl max-w-3xl w-full max-h-[92vh] overflow-y-auto p-4 sm:p-6 space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-gray-200">
+              <div>
+                <h2 className="text-lg font-bold text-black">
+                  📄 {t('agreement.title')} — {agreementModalVisitor.customerName}
+                </h2>
+                <div className="text-xs text-gray-500 mt-0.5">
+                  {formatDate(agreementModalVisitor.visitDate)}
+                  {agreementModalVisitor.days > 1
+                    ? ` – ${formatDate(agreementModalVisitor.endDate)}`
+                    : ''}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAgreementModalVisitor(null)}
+                className="text-gray-500 hover:text-black"
+                aria-label={t('bookingPhotos.close')}
+              >
+                <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+
+            <BookingAgreementManager
+              entityId={agreementModalVisitor.id}
+              apiBaseUrl={`/api/admin/direct-visitors/${agreementModalVisitor.id}/agreement`}
+              customerName={agreementModalVisitor.customerName}
+              phoneNumber={agreementModalVisitor.phoneNumber}
+              defaultLocale={locale}
+              onAgreementChange={(summary) =>
+                updateVisitorAgreement(agreementModalVisitor.id, summary)
               }
             />
           </div>

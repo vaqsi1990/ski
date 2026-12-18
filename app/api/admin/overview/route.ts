@@ -13,6 +13,7 @@ import {
 } from '@/lib/date-range'
 import { formatItemSpecsSummary } from '@/lib/item-specs'
 import { summarizePhotoCounts } from '@/lib/booking-photos'
+import { summarizeAgreement } from '@/lib/rental-agreement'
 import {
   findLessonClashesForTeacher,
   formatEndTime,
@@ -173,6 +174,15 @@ export async function GET(request: Request) {
         include: {
           products: { include: { product: true } },
           photos: { select: { phase: true } },
+          agreement: {
+            select: {
+              id: true,
+              status: true,
+              token: true,
+              signedAt: true,
+              signerName: true,
+            },
+          },
         },
       }),
       // Today's returns + overdue pickups
@@ -195,6 +205,15 @@ export async function GET(request: Request) {
         include: {
           products: { include: { product: true } },
           photos: { select: { phase: true } },
+          agreement: {
+            select: {
+              id: true,
+              status: true,
+              token: true,
+              signedAt: true,
+              signerName: true,
+            },
+          },
         },
       }),
       // Today's lessons
@@ -344,6 +363,7 @@ export async function GET(request: Request) {
       status: b.status,
       totalPrice: b.totalPrice,
       photoCounts: summarizePhotoCounts(b.photos),
+      agreement: summarizeAgreement(b.agreement),
     }))
 
     const returnsPriority = (item: { isOverdue: boolean; status: BookingStatus }) => {
@@ -368,6 +388,7 @@ export async function GET(request: Request) {
           totalPrice: b.totalPrice,
           isOverdue,
           photoCounts: summarizePhotoCounts(b.photos),
+          agreement: summarizeAgreement(b.agreement),
         }
       })
       .sort((a, b) => returnsPriority(a) - returnsPriority(b))

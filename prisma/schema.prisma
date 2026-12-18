@@ -63,6 +63,11 @@ enum BookingPhotoPhase {
   RETURN
 }
 
+enum AgreementStatus {
+  PENDING
+  SIGNED
+}
+
 enum LessonLevel {
   BEGINNER      // დამწყები
   INTERMEDIATE  // საშუალოდ მცოდნე
@@ -122,6 +127,7 @@ model Booking {
   totalPrice     Float
   products       BookingProduct[]
   photos         BookingPhoto[]
+  agreement      RentalAgreement?
   createdAt      DateTime      @default(now()) @db.Timestamp(6)
   updatedAt      DateTime      @updatedAt
 
@@ -229,6 +235,7 @@ model DirectVisitor {
   status         DirectVisitorStatus @default(ACTIVE)
   notes          String?
   photos         DirectVisitorPhoto[]
+  agreement      RentalAgreement?
   createdAt      DateTime            @default(now()) @db.Timestamp(6)
   updatedAt      DateTime            @updatedAt
 
@@ -250,4 +257,28 @@ model DirectVisitorPhoto {
   createdAt       DateTime          @default(now()) @db.Timestamp(6)
 
   @@index([directVisitorId, phase, createdAt])
+}
+
+model RentalAgreement {
+  id               String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  token            String          @unique
+  bookingId        String?         @unique @db.Uuid
+  directVisitorId  String?         @unique @db.Uuid
+  status           AgreementStatus @default(PENDING)
+  locale           String          @default("en")
+  contractVersion  String          @default("v1")
+  snapshot         Json
+  termsText        String?
+  signerName       String?
+  signerPersonalId String?
+  signatureDataUrl String?
+  signedAt         DateTime?       @db.Timestamp(6)
+  signerIp         String?
+  signerUserAgent  String?
+  booking          Booking?        @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  directVisitor    DirectVisitor?  @relation(fields: [directVisitorId], references: [id], onDelete: Cascade)
+  createdAt        DateTime        @default(now()) @db.Timestamp(6)
+  updatedAt        DateTime        @updatedAt
+
+  @@index([status, createdAt])
 }

@@ -83,7 +83,18 @@ export async function GET(request: Request) {
       const candidates = await prisma.directVisitor.findMany({
         where,
         orderBy,
-        include: { photos: { select: { phase: true } } },
+        include: {
+          photos: { select: { phase: true } },
+          agreement: {
+            select: {
+              id: true,
+              status: true,
+              token: true,
+              signedAt: true,
+              signerName: true,
+            },
+          },
+        },
       })
       const matched = candidates.filter((row) => matchesDirectVisitorTokens(row, searchTokens))
       const total = matched.length
@@ -132,7 +143,18 @@ export async function GET(request: Request) {
             orderBy,
             skip,
             take: limit,
-            include: { photos: { select: { phase: true } } },
+            include: {
+              photos: { select: { phase: true } },
+              agreement: {
+                select: {
+                  id: true,
+                  status: true,
+                  token: true,
+                  signedAt: true,
+                  signerName: true,
+                },
+              },
+            },
           })
         : []
 

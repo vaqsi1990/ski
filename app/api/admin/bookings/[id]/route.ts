@@ -10,6 +10,7 @@ import {
   formatItemSpecsSummary,
   sanitizeOptionalProductDetails,
 } from '@/lib/item-specs'
+import { summarizeAgreement } from '@/lib/rental-agreement'
 
 export const dynamic = 'force-dynamic'
 
@@ -25,6 +26,15 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
         products: {
           include: {
             product: true,
+          },
+        },
+        agreement: {
+          select: {
+            id: true,
+            status: true,
+            token: true,
+            signedAt: true,
+            signerName: true,
           },
         },
       },
@@ -57,6 +67,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       equipment: equipmentList || '—',
       productIds: booking.products.map((bp) => bp.productId),
       bookingProducts: formatAdminBookingProducts(booking.products),
+      agreement: summarizeAgreement(booking.agreement),
       startDate: booking.startDate,
       endDate: booking.endDate,
       status: booking.status,
@@ -252,6 +263,15 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
             product: true,
           },
         },
+        agreement: {
+          select: {
+            id: true,
+            status: true,
+            token: true,
+            signedAt: true,
+            signerName: true,
+          },
+        },
       },
     })
 
@@ -356,6 +376,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       equipment: equipmentList || '—',
       productIds: booking.products.map((bp) => bp.productId),
       bookingProducts: formatAdminBookingProducts(booking.products),
+      agreement: summarizeAgreement(booking.agreement),
       startDate: booking.startDate,
       endDate: booking.endDate,
       status: booking.status,

@@ -2,16 +2,21 @@
 
 import React from 'react';
 import Image from 'next/image';
-import { Link } from '@/i18n/navigation';
+import { Link, usePathname } from '@/i18n/navigation';
 import { useTranslations } from 'next-intl';
 
 export default function Footer() {
   const t = useTranslations('footer');
   const tHeader = useTranslations('header');
+  const pathname = usePathname();
   const currentYear = new Date().getFullYear();
 
+  if (pathname?.startsWith('/agreement')) {
+    return null;
+  }
+
   return (
-    <footer className="border-t border-neutral-800 bg-neutral-900 text-neutral-300">
+    <footer className="border-t border-neutral-800 bg-neutral-900 text-neutral-300 print:hidden">
       <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
         <div className="grid grid-cols-1 gap-10 md:grid-cols-2 lg:grid-cols-4">
           {/* Brand Column */}

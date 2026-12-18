@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react'
 import { useLocale, useTranslations } from 'next-intl'
 import MobileDateInput from '@/components/MobileDateInput'
 import { getTodayTbilisiYmd } from '@/lib/date-range'
-import type { VisitorStatsRange, VisitorStatsResponse } from '@/lib/direct-visitors'
+import { formatGelCurrency, type VisitorStatsRange, type VisitorStatsResponse } from '@/lib/direct-visitors'
 
 type Props = {
   refreshKey?: number
@@ -31,9 +31,8 @@ export default function VisitorSourceStatsCard({
   const [error, setError] = useState<string | null>(null)
 
   const formatCurrency = useCallback(
-    (amount: number) =>
-      new Intl.NumberFormat(locale || 'ka-GE', { style: 'currency', currency: 'GEL' }).format(amount),
-    [locale],
+    (amount: number) => formatGelCurrency(amount),
+    [],
   )
 
   const loadStats = useCallback(async () => {

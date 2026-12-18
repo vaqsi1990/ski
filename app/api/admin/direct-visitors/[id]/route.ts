@@ -32,7 +32,18 @@ export async function GET(
 
     const record = await prisma.directVisitor.findUnique({
       where: { id },
-      include: { photos: { select: { phase: true } } },
+      include: {
+        photos: { select: { phase: true } },
+        agreement: {
+          select: {
+            id: true,
+            status: true,
+            token: true,
+            signedAt: true,
+            signerName: true,
+          },
+        },
+      },
     })
     if (!record) {
       return NextResponse.json({ message: 'Direct visitor not found' }, { status: 404 })
@@ -205,7 +216,18 @@ export async function PATCH(
     const updated = await prisma.directVisitor.update({
       where: { id },
       data: updateData,
-      include: { photos: { select: { phase: true } } },
+      include: {
+        photos: { select: { phase: true } },
+        agreement: {
+          select: {
+            id: true,
+            status: true,
+            token: true,
+            signedAt: true,
+            signerName: true,
+          },
+        },
+      },
     })
 
     return NextResponse.json(formatDirectVisitor(updated))

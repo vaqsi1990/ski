@@ -6,7 +6,7 @@ const MAX_BUCKETS = 5000
 const buckets = new Map<string, RateLimitEntry>()
 let callsSincePrune = 0
 
-function extractClientIp(request: Request): string {
+export function extractClientIp(request: Request): string {
   const vercelIp = request.headers.get('x-vercel-forwarded-for')?.split(',').pop()?.trim()
   if (vercelIp) return vercelIp
 

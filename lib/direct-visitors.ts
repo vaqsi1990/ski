@@ -1,5 +1,6 @@
 import { addDaysYmd, formatUtcYmd } from '@/lib/date-range'
 import { type BookingPhotoCounts, summarizePhotoCounts } from '@/lib/booking-photos'
+import { type AgreementSummary, summarizeAgreement } from '@/lib/rental-agreement'
 
 export type DirectVisitorItem = {
   name: string
@@ -33,6 +34,7 @@ export type DirectVisitorDto = {
   status: DirectVisitorStatusValue
   notes: string | null
   photoCounts: BookingPhotoCounts
+  agreement: AgreementSummary
   createdAt: string
   updatedAt: string
 }
@@ -223,6 +225,15 @@ export function calculateDirectVisitorTotal(items: DirectVisitorItem[], days: nu
   return Math.round(calculateDailySubtotal(items) * safeDays * 100) / 100
 }
 
+export function formatGelCurrency(amount: number): string {
+  const safe = Number.isFinite(amount) ? amount : 0
+  const sign = safe < 0 ? '-' : ''
+  const fixed = Math.abs(safe).toFixed(2)
+  const [intPart, decPart] = fixed.split('.')
+  const grouped = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+  return `${sign}${grouped}.${decPart} ₾`
+}
+
 export function formatDirectVisitorItemsSummary(items: DirectVisitorItem[]): string {
   if (items.length === 0) return '—'
   return items
@@ -254,6 +265,13 @@ export type DirectVisitorRecord = {
   status: string
   notes: string | null
   photos?: Array<{ phase: string }>
+  agreement?: {
+    id: string
+    status: string
+    token: string
+    signedAt: Date | null
+    signerName: string | null
+  } | null
   createdAt: Date
   updatedAt: Date
 }
@@ -290,6 +308,7 @@ export function formatDirectVisitor(record: DirectVisitorRecord): DirectVisitorD
     status: record.status === 'RETURNED' ? 'RETURNED' : 'ACTIVE',
     notes: record.notes,
     photoCounts: summarizePhotoCounts(record.photos ?? []),
+    agreement: summarizeAgreement(record.agreement),
     createdAt: record.createdAt.toISOString(),
     updatedAt: record.updatedAt.toISOString(),
   }

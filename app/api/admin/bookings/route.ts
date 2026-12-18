@@ -7,6 +7,7 @@ import {
   sanitizeOptionalProductDetails,
 } from '@/lib/item-specs'
 import { summarizePhotoCounts } from '@/lib/booking-photos'
+import { summarizeAgreement } from '@/lib/rental-agreement'
 import prisma from '@/lib/prisma'
 import { BookingStatus, LessonStatus } from '@/app/generated/prisma/enums'
 import { Prisma } from '@/app/generated/prisma/client'
@@ -30,6 +31,15 @@ type BookingWithProducts = Prisma.BookingGetPayload<{
   include: {
     products: { include: { product: true } }
     photos: { select: { phase: true } }
+    agreement: {
+      select: {
+        id: true
+        status: true
+        token: true
+        signedAt: true
+        signerName: true
+      }
+    }
   }
 }>
 
@@ -65,6 +75,7 @@ function formatBooking(booking: BookingWithProducts) {
     productIds: booking.products.map((bp) => bp.productId),
     bookingProducts: formatAdminBookingProducts(booking.products),
     photoCounts: summarizePhotoCounts(booking.photos),
+    agreement: summarizeAgreement(booking.agreement),
     numberOfPeople: booking.numberOfPeople,
     startTime: booking.startTime,
     duration: booking.duration,
@@ -103,6 +114,7 @@ function formatLesson(lesson: LessonWithTeacher) {
     productIds: [],
     bookingProducts: [],
     photoCounts: { pickup: 0, return: 0, total: 0 },
+    agreement: null,
     lessonType: lesson.lessonType,
     level: lesson.level,
     language: lesson.language,
@@ -276,6 +288,15 @@ export async function GET(request: Request) {
               include: {
                 products: { include: { product: true } },
                 photos: { select: { phase: true } },
+                agreement: {
+                  select: {
+                    id: true,
+                    status: true,
+                    token: true,
+                    signedAt: true,
+                    signerName: true,
+                  },
+                },
               },
             })
           : Promise.resolve([]),
@@ -295,6 +316,15 @@ export async function GET(request: Request) {
               include: {
                 products: { include: { product: true } },
                 photos: { select: { phase: true } },
+                agreement: {
+                  select: {
+                    id: true,
+                    status: true,
+                    token: true,
+                    signedAt: true,
+                    signerName: true,
+                  },
+                },
               },
             })
           : Promise.resolve([]),
@@ -382,6 +412,15 @@ export async function GET(request: Request) {
           photos: {
             select: {
               phase: true,
+            },
+          },
+          agreement: {
+            select: {
+              id: true,
+              status: true,
+              token: true,
+              signedAt: true,
+              signerName: true,
             },
           },
         },
@@ -597,6 +636,7 @@ export async function POST(request: Request) {
       equipment: equipmentList || '—',
       productIds: booking.products.map((bp) => bp.productId),
       bookingProducts: formatAdminBookingProducts(booking.products),
+      agreement: null,
       numberOfPeople: booking.numberOfPeople,
       startTime: booking.startTime,
       duration: booking.duration,

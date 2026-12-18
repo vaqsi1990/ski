@@ -350,3 +350,9 @@ input[type="date"] {
 input[type="date"]::-webkit-calendar-picker-indicator {
   cursor: pointer;
 }
+
+@media print {
+  body {
+    background: #ffffff !important;
+  }
+}
