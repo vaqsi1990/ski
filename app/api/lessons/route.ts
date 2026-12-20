@@ -12,6 +12,7 @@ import {
 } from '@/lib/date-range'
 import { getPeakConcurrentLessons, isValidSlotStartTime } from '@/lib/lesson-clashes'
 import { checkRateLimit, isHoneypotTriggered } from '@/lib/rate-limit'
+import { LESSONS_ENABLED_KEY, isLessonsBookingEnabled } from '@/lib/app-settings'
 
 export const dynamic = 'force-dynamic'
 
@@ -85,8 +86,11 @@ function sanitizeLessonParticipants(rawParticipants: unknown, maxCount: number) 
 }
 
 export async function GET() {
-  const pricing = await getPricing()
-  return NextResponse.json({ pricing })
+  const [pricing, lessonsEnabled] = await Promise.all([
+    getPricing(),
+    isLessonsBookingEnabled(),
+  ])
+  return NextResponse.json({ pricing, lessonsEnabled })
 }
 
 export async function POST(request: Request) {
@@ -109,6 +113,13 @@ export async function POST(request: Request) {
 
     if (isHoneypotTriggered(body)) {
       return NextResponse.json({ message: 'Invalid submission' }, { status: 400 })
+    }
+
+    if (!(await isLessonsBookingEnabled())) {
+      return NextResponse.json(
+        { code: 'LESSONS_DISABLED', message: 'Lesson bookings are currently unavailable.' },
+        { status: 403 },
+      )
     }
 
     const {
@@ -208,6 +219,18 @@ export async function POST(request: Request) {
 
     const lesson = await prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(7281902)`
+
+      const setting = await tx.appSetting.findUnique({
+        where: { key: LESSONS_ENABLED_KEY },
+        select: { value: true },
+      })
+      if (setting?.value === 'false') {
+        throw new LessonHttpError(
+          403,
+          'Lesson bookings are currently unavailable.',
+          'LESSONS_DISABLED',
+        )
+      }
 
       const [totalInstructors, dayLessons] = await Promise.all([
         tx.teacher.count(),

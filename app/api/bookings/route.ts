@@ -31,10 +31,14 @@ import {
   isValidSlotStartTime,
 } from '@/lib/lesson-clashes'
 import { checkRateLimit, isHoneypotTriggered } from '@/lib/rate-limit'
+import { LESSONS_ENABLED_KEY } from '@/lib/app-settings'
 import {
   formatItemSpecsSummary,
   getItemSpecRequirement,
+  getProductPriceOptions,
+  isRepairProductType,
   isSpecialProductType,
+  isValidRepairTime,
   needsAnySpec,
   sanitizeUnitSpec,
   validateUnitSpec,
@@ -92,8 +96,8 @@ function parseInputYmd(value: unknown): string | null {
 
 function normalizeItems(
   body: Record<string, unknown>,
-): Array<{ productId: string; quantity: number; details: unknown[] }> {
-  const merged = new Map<string, { quantity: number; details: unknown[] }>()
+): Array<{ productId: string; quantity: number; unitPrice: number | null; details: unknown[] }> {
+  const merged = new Map<string, { quantity: number; unitPrice: number | null; details: unknown[] }>()
 
   if (Array.isArray(body.items)) {
     for (const raw of body.items) {
@@ -103,15 +107,21 @@ function normalizeItems(
       if (!productId) continue
       const qtyRaw = Number(row.quantity)
       const qty = Number.isFinite(qtyRaw) ? Math.min(20, Math.max(1, Math.floor(qtyRaw))) : 1
+      const priceRaw =
+        row.unitPrice !== undefined && row.unitPrice !== null && row.unitPrice !== ''
+          ? Number(row.unitPrice)
+          : NaN
+      const unitPrice = Number.isFinite(priceRaw) ? priceRaw : null
       const rowDetails = Array.isArray(row.details) ? row.details : []
       const existing = merged.get(productId)
       if (existing) {
         merged.set(productId, {
           quantity: Math.min(20, existing.quantity + qty),
+          unitPrice: unitPrice ?? existing.unitPrice,
           details: [...existing.details, ...rowDetails],
         })
       } else {
-        merged.set(productId, { quantity: qty, details: rowDetails })
+        merged.set(productId, { quantity: qty, unitPrice, details: rowDetails })
       }
     }
   }
@@ -130,6 +140,7 @@ function normalizeItems(
       const existing = merged.get(id)
       merged.set(id, {
         quantity: Math.min(20, (existing?.quantity ?? 0) + 1),
+        unitPrice: existing?.unitPrice ?? null,
         details: existing?.details ?? [],
       })
     }
@@ -138,6 +149,7 @@ function normalizeItems(
   return Array.from(merged.entries()).map(([productId, entry]) => ({
     productId,
     quantity: entry.quantity,
+    unitPrice: entry.unitPrice,
     details: entry.details,
   }))
 }
@@ -394,6 +406,60 @@ export async function POST(request: Request) {
         }
       }
 
+      const hasRepair = products.some((p) => isRepairProductType(p.type))
+      if (hasRepair) {
+        if (items.length !== 1) {
+          throw new BookingHttpError(
+            400,
+            'Repair & waxing service must be booked separately',
+            'REPAIR_EXCLUSIVE',
+          )
+        }
+        if (items[0].quantity > 10) {
+          throw new BookingHttpError(
+            400,
+            'Maximum 10 items per repair booking',
+            'REPAIR_MAX_QTY',
+          )
+        }
+        if (lessonInput) {
+          throw new BookingHttpError(
+            400,
+            'Repair & waxing service cannot be combined with a lesson in the same booking',
+            'REPAIR_NO_LESSON',
+          )
+        }
+        if (guestCount !== 1) {
+          throw new BookingHttpError(
+            400,
+            'Repair & waxing bookings require 1 client contact',
+            'REPAIR_SINGLE_GUEST',
+          )
+        }
+        if (startYmd !== endYmd) {
+          throw new BookingHttpError(
+            400,
+            'Repair & waxing service must be booked for a single date',
+            'REPAIR_SINGLE_DAY',
+          )
+        }
+        if (!isValidRepairTime(startTime)) {
+          throw new BookingHttpError(
+            400,
+            'Repair service time must be between 09:00 and 19:00',
+            'INVALID_REPAIR_TIME',
+          )
+        }
+        const repairSlotHour = parseInt(startTime.split(':')[0], 10)
+        if (startYmd === todayYmd && repairSlotHour <= currentTbilisiHour) {
+          throw new BookingHttpError(
+            400,
+            'Selected repair time slot has already passed',
+            'PAST_REPAIR_TIME',
+          )
+        }
+      }
+
       const hasVehicle = products.some((p) => VEHICLE_TYPES.has(p.type))
 
       if (hasVehicle) {
@@ -517,16 +583,43 @@ export async function POST(request: Request) {
       }
 
       // Always calculate totalPrice strictly on the server
+      const resolvedUnitPrices = new Map<string, number | null>()
       let dailyTotal = 0
       for (const item of items) {
         const product = productMap.get(item.productId)!
-        dailyTotal += product.price * item.quantity
+        const allowedPrices = getProductPriceOptions(product)
+        if (allowedPrices) {
+          const chosen = item.unitPrice ?? allowedPrices[0]
+          if (!allowedPrices.includes(chosen)) {
+            throw new BookingHttpError(
+              400,
+              'Invalid price option selected',
+              'INVALID_PRICE_OPTION',
+            )
+          }
+          resolvedUnitPrices.set(item.productId, chosen)
+          dailyTotal += chosen * item.quantity
+        } else {
+          resolvedUnitPrices.set(item.productId, null)
+          dailyTotal += product.price * item.quantity
+        }
       }
-      const serverTotalPrice = Math.round(dailyTotal * days * 100) / 100
+      const serverTotalPrice = Math.round(dailyTotal * (hasRepair ? 1 : days) * 100) / 100
 
       // Optional lesson creation + instructor availability check inside the same transaction
       let createdLesson: Prisma.LessonGetPayload<Record<string, never>> | null = null
       if (lessonInput) {
+        const setting = await tx.appSetting.findUnique({
+          where: { key: LESSONS_ENABLED_KEY },
+          select: { value: true },
+        })
+        if (setting?.value === 'false') {
+          throw new BookingHttpError(
+            403,
+            'Lesson bookings are currently unavailable.',
+            'LESSONS_DISABLED',
+          )
+        }
         const [totalInstructors, dayLessons, pricingRow] = await Promise.all([
           tx.teacher.count(),
           tx.lesson.findMany({
@@ -613,7 +706,7 @@ export async function POST(request: Request) {
           numberOfPeople,
           startDate,
           endDate,
-          startTime: hasVehicle ? startTime : null,
+          startTime: hasVehicle || hasRepair ? startTime : null,
           duration: hasVehicle ? 1 : null,
           totalPrice: serverTotalPrice,
           status: BookingStatus.PENDING,
@@ -621,9 +714,11 @@ export async function POST(request: Request) {
           products: {
             create: items.map((item) => {
               const unitDetails = sanitizedDetailsByProductId.get(item.productId)
+              const resolvedUnitPrice = resolvedUnitPrices.get(item.productId) ?? null
               return {
                 productId: item.productId,
                 quantity: item.quantity,
+                ...(resolvedUnitPrice !== null ? { unitPrice: resolvedUnitPrice } : {}),
                 ...(unitDetails && unitDetails.length > 0
                   ? { details: unitDetails as Prisma.InputJsonValue }
                   : {}),
@@ -645,7 +740,8 @@ export async function POST(request: Request) {
     const equipmentList = booking.products
       .map((bp) => {
         const specs = formatItemSpecsSummary(bp.details)
-        return `${bp.quantity > 1 ? `${bp.quantity}× ` : ''}${bp.product.type}${!specs && bp.product.size ? ` (${bp.product.size})` : ''}${specs ? ` [${specs}]` : ''}`
+        const priceNote = bp.unitPrice != null ? ` (${bp.unitPrice} ₾)` : ''
+        return `${bp.quantity > 1 ? `${bp.quantity}× ` : ''}${bp.product.type}${priceNote}${!specs && bp.product.size ? ` (${bp.product.size})` : ''}${specs ? ` [${specs}]` : ''}`
       })
       .join(', ')
 
@@ -673,6 +769,7 @@ export async function POST(request: Request) {
           products: booking.products.map((bp) => ({
             ...bp.product,
             quantity: bp.quantity,
+            unitPrice: bp.unitPrice,
             details: bp.details,
           })),
         })

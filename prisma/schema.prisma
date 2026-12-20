@@ -20,6 +20,7 @@ enum ProductType {
   CHILD_SKI_SET
   CHILD_SNOWBOARD_SET
   ADULT_SNOWBOARD_SET
+  PROFESSIONAL_SNOWBOARD_SET
   ACCESSORY
   VEHICLES
   QUAD_BIKE
@@ -30,6 +31,7 @@ enum ProductType {
   SKI_TOUR
   SHORT_CARVING_SKIS
   SPLITBOARD_SETUP
+  REPAIR_SERVICE
 }
 
 enum DirectVisitorStatus {
@@ -162,6 +164,7 @@ model BookingProduct {
   bookingId String   @db.Uuid
   productId String   @db.Uuid
   quantity  Int      @default(1)
+  unitPrice Float?
   details   Json?
   booking   Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
   product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
@@ -288,4 +291,10 @@ model RentalAgreement {
   updatedAt        DateTime        @updatedAt
 
   @@index([status, createdAt])
+}
+
+model AppSetting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
 }

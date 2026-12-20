@@ -408,6 +408,7 @@
         "CHILD_SKI_SET": "Child Ski Set",
         "CHILD_SNOWBOARD_SET": "Child Snowboard Set",
         "ADULT_SNOWBOARD_SET": "Adult Snowboard Set",
+        "PROFESSIONAL_SNOWBOARD_SET": "Professional Snowboard Set",
         "ACCESSORY": "Accessory",
         "VEHICLES": "Adventure Off-Road Vehicles",
         "QUAD_BIKE": "Quad Bike (1 person)",
@@ -417,7 +418,8 @@
         "STEP_ON": "Step-On",
         "SKI_TOUR": "Ski Tour",
         "SHORT_CARVING_SKIS": "Short Carving Skis",
-        "SPLITBOARD_SETUP": "Splitboard Setup"
+        "SPLITBOARD_SETUP": "Splitboard Setup",
+        "REPAIR_SERVICE": "Ski and snowboard repair, edge sharpening and waxing"
       },
       "form": {
         "title": "Title",
@@ -609,6 +611,17 @@
         "assignAnyway": "Assign Anyway",
         "cancel": "Cancel",
         "warningBanner": "Conflicts with {items}"
+      },
+      "bookingToggle": {
+        "label": "Lesson Bookings",
+        "enabled": "Enabled",
+        "disabled": "Disabled",
+        "enableBtn": "Enable Lessons",
+        "disableBtn": "Disable Lessons",
+        "enabledDesc": "Customers can book new lessons online.",
+        "disabledDesc": "New lesson bookings are paused across the website.",
+        "saving": "Saving...",
+        "updateError": "Failed to update lesson booking setting."
       }
     },
     "prices": {
@@ -640,7 +653,8 @@
       "jacket": "Jacket (Ski Jacket)",
       "pants": "Pants (Ski pants)",
       "sledge": "Sledge (Up to 14 years)",
-      "instructor": "Instructor (Lesson English/Russian)"
+      "instructor": "Instructor (Lesson English/Russian)",
+      "repairService": "Ski and snowboard repair, edge sharpening and waxing"
     },
     "quickActions": {
       "title": "Quick Actions",
@@ -982,6 +996,7 @@
     "perDay": "day",
     "perHour": "1 hour",
     "bookNow": "Book Now",
+    "unavailable": "Unavailable",
     "categorySki": "Ski Rental",
     "categorySkiDesc": "Full sets, skis and boots",
     "categorySnowboard": "Snowboard Rental",
@@ -992,6 +1007,10 @@
     "categoryAccessoriesDesc": "Helmet, goggles, gloves, poles and sledge",
     "categoryLessons": "Lessons",
     "categoryLessonsDesc": "Certified instructors (English / Russian)",
+    "categoryRepair": "Repair & Waxing",
+    "categoryRepairDesc": "Ski & snowboard repair, edge sharpening and hot waxing",
+    "perService": "service",
+    "repairIncludes": "Repair, edge sharpening & waxing",
     "nbgRateLabel": "Official NBG rate",
     "currencyLabel": "Currency",
     "item": "Item",
@@ -1028,7 +1047,8 @@
     "jacket": "Jacket (Ski Jacket)",
     "pants": "Pants (Ski pants)",
     "sledge": "Sledge (Up to 14 years)",
-    "instructor": "Instructor (Lesson English/Russian)"
+    "instructor": "Instructor (Lesson English/Russian)",
+    "repairService": "Ski and snowboard repair, edge sharpening and waxing"
   },
   "faq": {
     "title": "Frequently Asked Questions",
@@ -1103,6 +1123,18 @@
     "specialOtherBlocked": "Blocked while another item is selected",
     "chooseDayLabel": "Choose Day",
     "singleGuestLocked": "1 guest (fixed for Special)",
+    "tabRepair": "Repair & Waxing",
+    "repairSubtitle": "Choose a date, time, and enter your contact details. 120 ₾ per ski/snowboard.",
+    "lessonsDisabledTitle": "Lesson bookings are currently unavailable",
+    "lessonsDisabledDesc": "Online lesson bookings are temporarily paused. You can still book equipment below or contact us on WhatsApp.",
+    "repairDateLabel": "Service Date",
+    "repairTimeLabel": "Appointment Time",
+    "repairSelectTime": "Select time",
+    "repairPerUnit": "service",
+    "repairQuantityLabel": "Number of skis / snowboards",
+    "repairBlockedNote": "Repair & waxing service is booked separately with a date and time. Clear your repair selection to book rental gear or lessons.",
+    "repairSingleGuestLocked": "1 client (contact info)",
+    "selectPriceTier": "Choose price",
     "productLabels": {
       "gloves": "Gloves",
       "pants": "Pants",
@@ -1149,6 +1181,8 @@
       "maxTwoWeeks": "Booking period cannot exceed 14 days.",
       "selectVehicleTime": "Please select a start time for your vehicle booking.",
       "selectLessonDetails": "Please fill in the lesson date, start time, and duration.",
+      "selectRepairDate": "Please select a date for the repair service.",
+      "selectRepairTime": "Please select a time for the repair service.",
       "footSizeRequired": "Enter foot size (20–52 EU).",
       "heightRequired": "Enter height (70–230 cm).",
       "weightRequired": "Enter weight (10–180 kg).",
@@ -1196,6 +1230,8 @@
       "updatedTotal": "Updated Total",
       "perDay": "day",
       "vehicleStartTime": "Pickup Time",
+      "repairDateLabel": "Service Date",
+      "repairTimeLabel": "Appointment Time",
       "loadingCatalog": "Loading equipment...",
       "statuses": {
         "PENDING": "Pending Confirmation",

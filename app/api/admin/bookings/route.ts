@@ -60,7 +60,8 @@ function formatBooking(booking: BookingWithProducts) {
   const equipmentList = booking.products
     .map((bp) => {
       const specs = formatItemSpecsSummary(bp.details)
-      return `${bp.quantity > 1 ? `${bp.quantity}× ` : ''}${bp.product.type.replace(/_/g, ' ')}${!specs && bp.product.size ? ` (${bp.product.size})` : ''}${specs ? ` [${specs}]` : ''}`
+      const priceNote = bp.unitPrice != null ? ` (${bp.unitPrice} ₾)` : ''
+      return `${bp.quantity > 1 ? `${bp.quantity}× ` : ''}${bp.product.type.replace(/_/g, ' ')}${priceNote}${!specs && bp.product.size ? ` (${bp.product.size})` : ''}${specs ? ` [${specs}]` : ''}`
     })
     .join(', ')
   return {
@@ -637,7 +638,8 @@ export async function POST(request: Request) {
     const equipmentList = booking.products
       .map((bp) => {
         const specs = formatItemSpecsSummary(bp.details)
-        return `${bp.quantity > 1 ? `${bp.quantity}× ` : ''}${bp.product.type.replace(/_/g, ' ')}${!specs && bp.product.size ? ` (${bp.product.size})` : ''}${specs ? ` [${specs}]` : ''}`
+        const priceNote = bp.unitPrice != null ? ` (${bp.unitPrice} ₾)` : ''
+        return `${bp.quantity > 1 ? `${bp.quantity}× ` : ''}${bp.product.type.replace(/_/g, ' ')}${priceNote}${!specs && bp.product.size ? ` (${bp.product.size})` : ''}${specs ? ` [${specs}]` : ''}`
       })
       .join(', ')
 
@@ -661,6 +663,7 @@ export async function POST(request: Request) {
           products: booking.products.map((bp) => ({
             ...bp.product,
             quantity: bp.quantity,
+            unitPrice: bp.unitPrice,
             details: bp.details,
           })),
         })

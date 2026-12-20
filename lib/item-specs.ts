@@ -11,6 +11,41 @@ export function isSpecialProductType(productType: string): boolean {
   return SPECIAL_PRODUCT_TYPES.has(productType)
 }
 
+export const REPAIR_PRODUCT_TYPE = 'REPAIR_SERVICE' as const
+export const REPAIR_TIME_SLOTS = [
+  '09:00',
+  '10:00',
+  '11:00',
+  '12:00',
+  '13:00',
+  '14:00',
+  '15:00',
+  '16:00',
+  '17:00',
+  '18:00',
+  '19:00',
+] as const
+
+export function isRepairProductType(productType: string): boolean {
+  return productType === REPAIR_PRODUCT_TYPE
+}
+
+export function isValidRepairTime(value: string): boolean {
+  return (REPAIR_TIME_SLOTS as readonly string[]).includes(value)
+}
+
+export const SNOWBOARD_PRO_SET_PRICES = [90, 100, 110, 120, 130, 140, 150] as const
+
+export function getProductPriceOptions(product: {
+  type: string
+  professional?: boolean | null
+}): readonly number[] | null {
+  if (product.type === 'PROFESSIONAL_SNOWBOARD_SET') {
+    return SNOWBOARD_PRO_SET_PRICES
+  }
+  return null
+}
+
 export type ClothingSize = (typeof CLOTHING_SIZES)[number]
 
 export type ItemUnitSpec = {
@@ -66,6 +101,7 @@ export function getItemSpecRequirement(productType: string): ItemSpecRequirement
         childAge: false,
       }
     case 'ADULT_SNOWBOARD_SET':
+    case 'PROFESSIONAL_SNOWBOARD_SET':
     case 'SNOWBOARD':
       return {
         footSize: true,
@@ -272,6 +308,7 @@ export type AdminBookingProductDto = {
   professional: boolean
   description: string | null
   price: number
+  unitPrice?: number | null
   quantity: number
   details: ItemUnitSpec[]
 }
@@ -280,6 +317,7 @@ export function formatAdminBookingProducts(
   products: Array<{
     productId: string
     quantity: number
+    unitPrice?: number | null
     details: unknown
     product: {
       type: string
@@ -298,7 +336,8 @@ export function formatAdminBookingProducts(
     standard: bp.product.standard,
     professional: bp.product.professional,
     description: bp.product.description,
-    price: bp.product.price,
+    price: bp.unitPrice ?? bp.product.price,
+    unitPrice: bp.unitPrice ?? null,
     quantity: bp.quantity,
     details: Array.isArray(bp.details) ? (bp.details as ItemUnitSpec[]) : [],
   }))

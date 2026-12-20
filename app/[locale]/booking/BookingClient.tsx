@@ -17,15 +17,19 @@ import type { InitialProduct } from '@/lib/booking-initial-data'
 import {
   CHILD_AGES,
   CLOTHING_SIZES,
+  REPAIR_TIME_SLOTS,
   formatItemSpecsSummary,
   getItemSpecRequirement,
+  getProductPriceOptions,
+  isRepairProductType,
   isSpecialProductType,
   needsAnySpec,
   sanitizeUnitSpec,
   type ItemUnitSpec,
 } from '@/lib/item-specs'
+import { getCurrentTbilisiHour } from '@/lib/date-range'
 
-type EquipmentTab = 'ski' | 'accessories' | 'lessons' | 'special' | 'vehicles'
+type EquipmentTab = 'ski' | 'accessories' | 'lessons' | 'special' | 'repair' | 'vehicles'
 
 type AvailabilitySlotInfo = {
   stock: number | null
@@ -59,7 +63,12 @@ const EMPTY_GUEST: GuestContact = {
 type ConfirmedSummary = {
   bookingNumber: string
   lessonBookingNumber?: string | null
-  items: Array<{ product: InitialProduct; quantity: number; details?: ItemUnitSpec[] }>
+  items: Array<{
+    product: InitialProduct
+    quantity: number
+    unitPrice?: number
+    details?: ItemUnitSpec[]
+  }>
   startDate: string
   endDate: string
   days: number
@@ -82,6 +91,7 @@ const SKI_TAB_TYPES = new Set([
   'ADULT_SKI_SET',
   'CHILD_SKI_SET',
   'ADULT_SNOWBOARD_SET',
+  'PROFESSIONAL_SNOWBOARD_SET',
   'CHILD_SNOWBOARD_SET',
   'SKI',
   'SNOWBOARD',
@@ -91,6 +101,7 @@ const SKI_TAB_TYPES = new Set([
 
 const SNOWBOARD_GEAR_TYPES = new Set([
   'ADULT_SNOWBOARD_SET',
+  'PROFESSIONAL_SNOWBOARD_SET',
   'CHILD_SNOWBOARD_SET',
   'SNOWBOARD',
   'SNOWBOARD_BOOTS',
@@ -110,6 +121,7 @@ const TYPE_SORT_ORDER: Record<string, number> = {
   ADULT_SKI_SET: 1,
   CHILD_SKI_SET: 2,
   ADULT_SNOWBOARD_SET: 3,
+  PROFESSIONAL_SNOWBOARD_SET: 3.5,
   CHILD_SNOWBOARD_SET: 4,
   SKI: 5,
   SNOWBOARD: 6,
@@ -127,6 +139,7 @@ const TYPE_SORT_ORDER: Record<string, number> = {
   SKI_TOUR: 18,
   SHORT_CARVING_SKIS: 19,
   SPLITBOARD_SETUP: 20,
+  REPAIR_SERVICE: 21,
 }
 
 const TIME_SLOTS = ['10:00', '11:00', '12:00', '13:00', '14:00', '15:00']
@@ -154,6 +167,7 @@ function inclusiveDaysYmd(startYmd: string, endYmd: string): number {
 }
 
 function tabForProductType(type: string): EquipmentTab {
+  if (isRepairProductType(type)) return 'repair'
   if (isSpecialProductType(type)) return 'special'
   if (ACCESSORY_TAB_TYPES.has(type)) return 'accessories'
   if (VEHICLE_TAB_TYPES.has(type)) return 'vehicles'
@@ -162,6 +176,9 @@ function tabForProductType(type: string): EquipmentTab {
 
 function tabFromUrlParam(typeParam: string | null, lessonFirst = false): EquipmentTab {
   if (!typeParam) return 'ski'
+  if (typeParam === 'REPAIR' || typeParam === 'REPAIR_SERVICE') {
+    return 'repair'
+  }
   if ((typeParam === 'LESSONS' || typeParam === 'LESSON') && !lessonFirst) {
     return 'lessons'
   }
@@ -196,7 +213,7 @@ function downloadIcsFile(summary: ConfirmedSummary) {
     `DTEND;VALUE=DATE:${endCompact}`,
     `SUMMARY:Ski Rent Fanatic Pickup (${summary.bookingNumber})`,
     'LOCATION:Redco IV Block, New Gudauri, Georgia',
-    `DESCRIPTION:Booking ${summary.bookingNumber} — Total ${summary.grandTotal} GEL (Pay on site). Phone: +995577614151`,
+    `DESCRIPTION:Booking ${summary.bookingNumber}${summary.startTime ? ` at ${summary.startTime}` : ''} — Total ${summary.grandTotal} GEL (Pay on site). Phone: +995577614151`,
     'END:VEVENT',
     'END:VCALENDAR',
   ].join('\r\n')
@@ -226,6 +243,7 @@ type BookingClientProps = {
   initialLessonPricing: Record<number, Record<number, number>>
   initialExchangeData: ExchangeRatesResponse | null
   initialTodayYmd: string
+  initialLessonsEnabled?: boolean
   defaultIncludeLesson?: boolean
   lessonFirst?: boolean
 }
@@ -235,9 +253,11 @@ export default function BookingClient({
   initialLessonPricing,
   initialExchangeData,
   initialTodayYmd,
+  initialLessonsEnabled = true,
   defaultIncludeLesson = false,
   lessonFirst = false,
 }: BookingClientProps) {
+  const lessonsEnabled = initialLessonsEnabled
   const t = useTranslations('admin.bookings.form')
   const tFlow = useTranslations('bookingFlow')
   const tLessons = useTranslations('lessons')
@@ -253,20 +273,25 @@ export default function BookingClient({
 
   const [products, setProducts] = useState<InitialProduct[]>(initialProducts)
   const [loading, setLoading] = useState(initialProducts.length === 0)
-  const [activeTab, setActiveTab] = useState<EquipmentTab>(() =>
-    productIdFromUrl
-      ? tabForProductType(
-          initialProducts.find((p) => p.id === productIdFromUrl)?.type || '',
-        )
-      : tabFromUrlParam(typeFromUrl, lessonFirst),
-  )
+  const [activeTab, setActiveTab] = useState<EquipmentTab>(() => {
+    if (productIdFromUrl) {
+      return tabForProductType(
+        initialProducts.find((p) => p.id === productIdFromUrl)?.type || '',
+      )
+    }
+    const candidate = tabFromUrlParam(typeFromUrl, lessonFirst)
+    return candidate === 'lessons' && !initialLessonsEnabled ? 'ski' : candidate
+  })
   const [cart, setCart] = useState<Record<string, number>>(() =>
     productIdFromUrl ? { [productIdFromUrl]: 1 } : {},
   )
   const [itemSpecs, setItemSpecs] = useState<Record<string, ItemUnitSpec[]>>({})
+  const [selectedPrices, setSelectedPrices] = useState<Record<string, number>>({})
 
   const [startDate, setStartDate] = useState('')
   const [endDate, setEndDate] = useState('')
+  const [repairDate, setRepairDate] = useState('')
+  const [repairTime, setRepairTime] = useState('')
   const [vehicleStartTime, setVehicleStartTime] = useState('')
   const [groupSize, setGroupSize] = useState('1')
 
@@ -281,15 +306,20 @@ export default function BookingClient({
   const [currency, setCurrency] = useState<CurrencyCode>('GEL')
 
   // Optional Lesson Add-on (always accessible in the same 1-session checkout)
-  const preselectedIsSpecial = Boolean(
-    productIdFromUrl &&
-      isSpecialProductType(
-        initialProducts.find((p) => p.id === productIdFromUrl)?.type || '',
-      ),
+  const preselectedProductType = productIdFromUrl
+    ? initialProducts.find((p) => p.id === productIdFromUrl)?.type || ''
+    : ''
+  const preselectedIsSpecial = Boolean(preselectedProductType && isSpecialProductType(preselectedProductType))
+  const preselectedIsRepair = Boolean(
+    (preselectedProductType && isRepairProductType(preselectedProductType)) ||
+      typeFromUrl === 'REPAIR' ||
+      typeFromUrl === 'REPAIR_SERVICE',
   )
   const [includeLesson, setIncludeLesson] = useState(
     () =>
+      initialLessonsEnabled &&
       !preselectedIsSpecial &&
+      !preselectedIsRepair &&
       (defaultIncludeLesson ||
         typeFromUrl === 'LESSONS' ||
         typeFromUrl === 'LESSON' ||
@@ -381,12 +411,13 @@ export default function BookingClient({
       return
     }
     if (typeFromUrl) {
-      setActiveTab(tabFromUrlParam(typeFromUrl, lessonFirst))
-      if (typeFromUrl === 'LESSONS' || typeFromUrl === 'LESSON') {
+      const nextTab = tabFromUrlParam(typeFromUrl, lessonFirst)
+      setActiveTab(nextTab === 'lessons' && !lessonsEnabled ? 'ski' : nextTab)
+      if (lessonsEnabled && (typeFromUrl === 'LESSONS' || typeFromUrl === 'LESSON')) {
         setIncludeLesson(true)
       }
     }
-  }, [typeFromUrl, productIdFromUrl, lessonFirst, products])
+  }, [typeFromUrl, productIdFromUrl, lessonFirst, lessonsEnabled, products])
 
   // Fetch stock availability whenever rental dates or vehicleStartTime change
   useEffect(() => {
@@ -518,8 +549,8 @@ export default function BookingClient({
 
   const tabProducts = useMemo(() => {
     return sortedProducts.filter((p) => {
-      if (isSpecialProductType(p.type)) return false
-      if (activeTab === 'lessons') return false
+      if (isSpecialProductType(p.type) || isRepairProductType(p.type)) return false
+      if (activeTab === 'lessons' || activeTab === 'repair') return false
       if (activeTab === 'ski') return SKI_TAB_TYPES.has(p.type)
       if (activeTab === 'accessories') return ACCESSORY_TAB_TYPES.has(p.type)
       return VEHICLE_TAB_TYPES.has(p.type)
@@ -528,6 +559,11 @@ export default function BookingClient({
 
   const specialProducts = useMemo(
     () => sortedProducts.filter((p) => isSpecialProductType(p.type)),
+    [sortedProducts],
+  )
+
+  const repairProducts = useMemo(
+    () => sortedProducts.filter((p) => isRepairProductType(p.type)),
     [sortedProducts],
   )
 
@@ -547,6 +583,25 @@ export default function BookingClient({
   )
   const isSpecialMode = Boolean(selectedSpecialItem)
 
+  const selectedRepairItem = useMemo(
+    () => cartItems.find((i) => isRepairProductType(i.product.type)) ?? null,
+    [cartItems],
+  )
+  const isRepairMode = Boolean(selectedRepairItem)
+  const hasNonRepairCartItems = useMemo(
+    () => cartItems.some((i) => !isRepairProductType(i.product.type)),
+    [cartItems],
+  )
+  const isRepairBlockedByOther = isSpecialMode || hasNonRepairCartItems || includeLesson
+
+  const getEffectiveProductPrice = (product: InitialProduct): number => {
+    const opts = getProductPriceOptions(product)
+    if (opts) {
+      return selectedPrices[product.id] ?? opts[0]
+    }
+    return product.price
+  }
+
   const equipmentQty = useMemo(
     () => cartItems.reduce((sum, i) => sum + i.quantity, 0),
     [cartItems],
@@ -558,14 +613,29 @@ export default function BookingClient({
       accessories: 0,
       lessons: includeLesson ? 1 : 0,
       special: isSpecialMode ? 1 : 0,
+      repair: selectedRepairItem ? selectedRepairItem.quantity : 0,
       vehicles: 0,
     }
     for (const item of cartItems) {
-      if (isSpecialProductType(item.product.type)) continue
+      if (isSpecialProductType(item.product.type) || isRepairProductType(item.product.type)) continue
       counts[tabForProductType(item.product.type)] += item.quantity
     }
     return counts
-  }, [cartItems, includeLesson, isSpecialMode])
+  }, [cartItems, includeLesson, isSpecialMode, selectedRepairItem])
+
+  // Auto-select the repair service when opening /booking?type=REPAIR_SERVICE with an empty cart
+  useEffect(() => {
+    if (
+      (typeFromUrl === 'REPAIR' || typeFromUrl === 'REPAIR_SERVICE') &&
+      !productIdFromUrl &&
+      cartItems.length === 0 &&
+      !includeLesson &&
+      repairProducts[0]
+    ) {
+      setCart({ [repairProducts[0].id]: 1 })
+      setGroupSize('1')
+    }
+  }, [typeFromUrl, productIdFromUrl, cartItems.length, includeLesson, repairProducts])
 
   // Keep guest count synced with lesson participant count when booking a lesson individually
   useEffect(() => {
@@ -639,13 +709,20 @@ export default function BookingClient({
   const rentalDays = inclusiveDaysYmd(startDate, endDate)
 
   const equipmentTotalGel = useMemo(() => {
+    if (isRepairMode) {
+      const total = cartItems.reduce(
+        (sum, item) => sum + getEffectiveProductPrice(item.product) * item.quantity,
+        0,
+      )
+      return Math.round(total * 100) / 100
+    }
     if (rentalDays <= 0) return 0
     const daily = cartItems.reduce(
-      (sum, item) => sum + item.product.price * item.quantity,
+      (sum, item) => sum + getEffectiveProductPrice(item.product) * item.quantity,
       0,
     )
     return Math.round(daily * rentalDays * 100) / 100
-  }, [cartItems, rentalDays])
+  }, [cartItems, rentalDays, isRepairMode, selectedPrices])
 
   const lessonTotalGel = useMemo(() => {
     if (!includeLesson) return 0
@@ -781,7 +858,7 @@ export default function BookingClient({
   }
 
   const openBundleLessonSection = () => {
-    if (isSpecialMode) return
+    if (!lessonsEnabled || isSpecialMode || isRepairMode) return
     const hasSnowboard = cartItems.some((i) => SNOWBOARD_GEAR_TYPES.has(i.product.type))
     const hasSki = cartItems.some((i) => SKI_GEAR_TYPES.has(i.product.type))
     setLessonForm((prev) => ({
@@ -799,7 +876,7 @@ export default function BookingClient({
   }
 
   const selectLessonsTab = () => {
-    if (isSpecialMode) return
+    if (!lessonsEnabled || isSpecialMode || isRepairMode) return
     const hasSnowboard = cartItems.some((i) => SNOWBOARD_GEAR_TYPES.has(i.product.type))
     const hasSki = cartItems.some((i) => SKI_GEAR_TYPES.has(i.product.type))
     setLessonForm((prev) => ({
@@ -811,7 +888,62 @@ export default function BookingClient({
     setActiveTab('lessons')
   }
 
+  const selectRepairTab = () => {
+    setActiveTab('repair')
+    if (!isRepairBlockedByOther && cartItems.length === 0 && repairProducts[0]) {
+      setCart({ [repairProducts[0].id]: 1 })
+      setGroupSize('1')
+      setErrors({})
+      setSubmitError(null)
+    }
+  }
+
+  const toggleRepairProduct = (product: InitialProduct) => {
+    if (isRepairBlockedByOther) return
+    if (cart[product.id]) {
+      setCart({})
+      setErrors({})
+      setSubmitError(null)
+      return
+    }
+    setCart({ [product.id]: 1 })
+    setIncludeLesson(false)
+    setGroupSize('1')
+    setVehicleStartTime('')
+    setErrors({})
+    setSubmitError(null)
+  }
+
+  const updateRepairQuantity = (product: InitialProduct, delta: number) => {
+    if (isRepairBlockedByOther) return
+    setCart((prev) => {
+      const current = prev[product.id] || 1
+      const next = Math.max(1, Math.min(10, current + delta))
+      return { [product.id]: next }
+    })
+    setSubmitError(null)
+  }
+
+  const handleRepairDateChange = (nextDate: string) => {
+    setErrors((prev) => {
+      if (!prev.repairDate) return prev
+      const next = { ...prev }
+      delete next.repairDate
+      return next
+    })
+    const clamped = nextDate && nextDate < initialTodayYmd ? initialTodayYmd : nextDate
+    setRepairDate(clamped)
+    if (clamped === initialTodayYmd && repairTime) {
+      const currentHour = getCurrentTbilisiHour()
+      const slotHour = parseInt(repairTime.split(':')[0], 10)
+      if (slotHour <= currentHour) {
+        setRepairTime('')
+      }
+    }
+  }
+
   const toggleSpecialProduct = (product: InitialProduct) => {
+    if (isRepairMode) return
     if (cart[product.id]) {
       setCart({})
       setErrors({})
@@ -827,7 +959,7 @@ export default function BookingClient({
   }
 
   const updateCartQuantity = (product: InitialProduct, delta: number) => {
-    if (isSpecialMode) return
+    if (isSpecialMode || isRepairMode) return
     const stockInfo = availability[product.id]
     const maxRemaining =
       stockInfo && stockInfo.remaining !== null
@@ -908,7 +1040,7 @@ export default function BookingClient({
       newErrors.items = tFlow('errors.selectItemsOrLesson')
     }
 
-    if (hasEquipment) {
+    if (hasEquipment && !isRepairMode) {
       if (!startDate || !endDate || startDate < initialTodayYmd) {
         newErrors.dates = tFlow('errors.selectDates')
       } else if (endDate < startDate) {
@@ -918,11 +1050,26 @@ export default function BookingClient({
       }
     }
 
+    if (isRepairMode) {
+      if (!repairDate || repairDate < initialTodayYmd) {
+        newErrors.repairDate = tFlow('errors.selectRepairDate')
+      }
+      if (!repairTime) {
+        newErrors.repairTime = tFlow('errors.selectRepairTime')
+      } else if (repairDate === initialTodayYmd) {
+        const slotHour = parseInt(repairTime.split(':')[0], 10)
+        if (slotHour <= getCurrentTbilisiHour()) {
+          newErrors.repairTime = tFlow('errors.selectRepairTime')
+        }
+      }
+    }
+
     if (hasVehicleInCart && !vehicleStartTime) {
       newErrors.vehicleStartTime = tFlow('errors.selectVehicleTime')
     }
 
     if (
+      lessonsEnabled &&
       includeLesson &&
       (!lessonForm.date ||
         lessonForm.date < initialTodayYmd ||
@@ -982,9 +1129,10 @@ export default function BookingClient({
     }
 
     const maxGuestCap = !hasEquipment && includeLesson ? 4 : 10
-    const effectiveGuestCount = isSpecialMode
-      ? 1
-      : Math.min(maxGuestCap, Math.max(1, parseInt(groupSize, 10) || 1))
+    const effectiveGuestCount =
+      isSpecialMode || isRepairMode
+        ? 1
+        : Math.min(maxGuestCap, Math.max(1, parseInt(groupSize, 10) || 1))
     const activeGuests = Array.from(
       { length: effectiveGuestCount },
       (_, idx) => guests[idx] ?? { ...EMPTY_GUEST },
@@ -1018,6 +1166,9 @@ export default function BookingClient({
       ) {
         setActiveTab('special')
       }
+      if (isRepairMode && (newErrors.repairDate || newErrors.repairTime)) {
+        setActiveTab('repair')
+      }
       scrollToFirstError()
       return
     }
@@ -1033,7 +1184,7 @@ export default function BookingClient({
 
     setSubmitting(true)
     try {
-      if (!hasEquipment && includeLesson && lessonForm.date) {
+      if (!hasEquipment && lessonsEnabled && includeLesson && lessonForm.date) {
         const lessonPeopleCount = Math.min(
           4,
           Math.max(1, parseInt(lessonForm.numberOfPeople, 10) || 1),
@@ -1097,16 +1248,20 @@ export default function BookingClient({
       }
 
       const payload: Record<string, unknown> = {
-        items: cartItems.map((item) => ({
-          productId: item.product.id,
-          quantity: item.quantity,
-          ...(sanitizedSpecsMap[item.product.id]
-            ? { details: sanitizedSpecsMap[item.product.id] }
-            : {}),
-        })),
-        startDate,
-        endDate,
-        startTime: hasVehicleInCart ? vehicleStartTime : '',
+        items: cartItems.map((item) => {
+          const hasPriceOptions = Boolean(getProductPriceOptions(item.product))
+          return {
+            productId: item.product.id,
+            quantity: item.quantity,
+            ...(hasPriceOptions ? { unitPrice: getEffectiveProductPrice(item.product) } : {}),
+            ...(sanitizedSpecsMap[item.product.id]
+              ? { details: sanitizedSpecsMap[item.product.id] }
+              : {}),
+          }
+        }),
+        startDate: isRepairMode ? repairDate : startDate,
+        endDate: isRepairMode ? repairDate : endDate,
+        startTime: isRepairMode ? repairTime : hasVehicleInCart ? vehicleStartTime : '',
         duration: hasVehicleInCart ? '1' : '',
         numberOfPeople: String(effectiveGuestCount),
         firstName: primaryGuest.firstName,
@@ -1119,7 +1274,7 @@ export default function BookingClient({
         locale,
       }
 
-      if (includeLesson && lessonForm.date) {
+      if (lessonsEnabled && includeLesson && lessonForm.date && !isRepairMode) {
         payload.lesson = {
           lessonType: lessonForm.lessonType,
           level: lessonForm.level,
@@ -1147,19 +1302,20 @@ export default function BookingClient({
         lessonBookingNumber: data.lessonBookingNumber || null,
         items: cartItems.map((item) => ({
           ...item,
+          unitPrice: getEffectiveProductPrice(item.product),
           details: sanitizedSpecsMap[item.product.id],
         })),
-        startDate,
-        endDate,
-        days: rentalDays,
-        startTime: hasVehicleInCart ? vehicleStartTime : undefined,
+        startDate: isRepairMode ? repairDate : startDate,
+        endDate: isRepairMode ? repairDate : endDate,
+        days: isRepairMode ? 1 : rentalDays,
+        startTime: isRepairMode ? repairTime : hasVehicleInCart ? vehicleStartTime : undefined,
         numberOfPeople: String(effectiveGuestCount),
         guests: sanitizedGuests,
         bookingTotal: typeof data.totalPrice === 'number' ? data.totalPrice : equipmentTotalGel,
         lessonTotal: typeof data.lessonTotalPrice === 'number' ? data.lessonTotalPrice : lessonTotalGel,
         grandTotal: typeof data.grandTotal === 'number' ? data.grandTotal : grandTotalGel,
         lessonDetails:
-          includeLesson && lessonForm.date
+          includeLesson && lessonForm.date && !isRepairMode
             ? {
                 lessonType: lessonForm.lessonType,
                 date: lessonForm.date,
@@ -1185,6 +1341,8 @@ export default function BookingClient({
   const maxEndDate = startDate ? addDaysYmd(startDate, 13) : undefined
   const isStandaloneLessonTabView =
     !lessonFirst && activeTab === 'lessons' && cartItems.length === 0 && includeLesson
+  const isRepairView =
+    isRepairMode || (activeTab === 'repair' && cartItems.length === 0 && !includeLesson)
 
   const rentalDatesInputs = isStandaloneLessonTabView ? (
     <div className="max-w-sm">
@@ -1461,7 +1619,9 @@ export default function BookingClient({
           : undefined
       }
       className={`rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs sm:p-6 ${
-        isSpecialMode && activeTab !== 'special' ? 'opacity-75' : ''
+        (isSpecialMode && activeTab !== 'special') || (isRepairMode && activeTab !== 'repair')
+          ? 'opacity-75'
+          : ''
       }`}
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1492,28 +1652,47 @@ export default function BookingClient({
         </div>
       )}
 
-      {/* Category Tabs (Skis & Snowboards | Clothing & Accessories | Lessons | Special | Vehicles) */}
+      {isRepairMode && activeTab !== 'repair' && (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
+          <span>{tFlow('repairBlockedNote')}</span>
+          <button
+            type="button"
+            onClick={() => setCart({})}
+            className="shrink-0 cursor-pointer touch-manipulation rounded-lg border border-amber-300 bg-white px-2.5 py-1 font-semibold text-amber-900 hover:bg-amber-100"
+          >
+            {tFlow('clearCart')}
+          </button>
+        </div>
+      )}
+
+      {/* Category Tabs (Skis & Snowboards | Clothing & Accessories | Lessons | Special | Repair | Vehicles) */}
       <div className="mt-4 flex flex-wrap gap-2">
         {(
           [
             { id: 'ski', label: tFlow('tabSki') },
             { id: 'accessories', label: tFlow('tabAccessories') },
-            ...(!lessonFirst ? [{ id: 'lessons' as const, label: tFlow('tabLessons') }] : []),
+            ...(!lessonFirst && lessonsEnabled
+              ? [{ id: 'lessons' as const, label: tFlow('tabLessons') }]
+              : []),
             { id: 'special', label: tFlow('tabSpecial') },
+            { id: 'repair', label: tFlow('tabRepair') },
             { id: 'vehicles', label: tFlow('tabVehicles') },
           ] as const
         ).map((tab) => {
           const isActive = activeTab === tab.id
           const badgeCount = tabSelectedCounts[tab.id]
           const isLessonsTab = tab.id === 'lessons'
+          const isRepairTabBtn = tab.id === 'repair'
           return (
             <button
               key={tab.id}
               type="button"
-              disabled={isLessonsTab && isSpecialMode}
+              disabled={isLessonsTab && (isSpecialMode || isRepairMode)}
               onClick={() => {
                 if (isLessonsTab) {
                   selectLessonsTab()
+                } else if (isRepairTabBtn) {
+                  selectRepairTab()
                 } else {
                   setActiveTab(tab.id)
                 }
@@ -1814,6 +1993,189 @@ export default function BookingClient({
             )
           })()}
         </div>
+      ) : activeTab === 'repair' ? (
+        <div className="mt-5">
+          <p className="text-xs text-slate-500">{tFlow('repairSubtitle')}</p>
+
+          {isRepairBlockedByOther && (
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
+              <span>{tFlow('repairBlockedNote')}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setCart({})
+                  setIncludeLesson(false)
+                  setErrors({})
+                  setSubmitError(null)
+                }}
+                className="shrink-0 cursor-pointer touch-manipulation rounded-lg border border-amber-300 bg-white px-2.5 py-1 font-semibold text-amber-900 hover:bg-amber-100"
+              >
+                {tFlow('clearCart')}
+              </button>
+            </div>
+          )}
+
+          {repairProducts.length === 0 ? (
+            <p className="mt-4 text-sm text-slate-500">{tFlow('noProductsInCategory')}</p>
+          ) : (
+            <div className="mt-4 space-y-4">
+              {repairProducts.map((product) => {
+                const isSelected = selectedRepairItem?.product.id === product.id
+                const qty = isSelected ? selectedRepairItem.quantity : 0
+                return (
+                  <div
+                    key={product.id}
+                    className={`rounded-xl border p-4 transition-colors sm:p-5 ${
+                      isSelected
+                        ? 'border-[#08964c] bg-emerald-50/40 ring-1 ring-[#08964c]/30'
+                        : 'border-slate-200 bg-white hover:border-slate-300'
+                    }`}
+                  >
+                    <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
+                      <div>
+                        <h3 className="text-sm font-bold text-slate-900 sm:text-base">
+                          {tEquipment('REPAIR_SERVICE')}
+                        </h3>
+                        <p className="mt-1 text-xs text-slate-500">{tFlow('repairSubtitle')}</p>
+                      </div>
+                      <span className="shrink-0 text-base font-extrabold text-slate-900 tabular-nums">
+                        {formatMoney(product.price)}
+                        <span className="text-[11px] font-normal text-slate-400">
+                          {' '}
+                          / {tFlow('repairPerUnit')}
+                        </span>
+                      </span>
+                    </div>
+
+                    <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+                      {isSelected ? (
+                        <div className="flex items-center gap-3">
+                          <span className="text-xs font-medium text-slate-700">
+                            {tFlow('repairQuantityLabel')}
+                          </span>
+                          <div className="inline-flex items-center gap-2 rounded-lg border border-[#08964c]/30 bg-white px-2 py-1">
+                            <button
+                              type="button"
+                              aria-label="Decrease quantity"
+                              disabled={qty <= 1}
+                              onClick={() => updateRepairQuantity(product, -1)}
+                              className="flex h-8 w-8 cursor-pointer touch-manipulation items-center justify-center rounded bg-slate-100 text-sm font-bold text-slate-700 hover:bg-slate-200 disabled:cursor-not-allowed disabled:opacity-40"
+                            >
+                              −
+                            </button>
+                            <span className="min-w-[1.5rem] text-center text-sm font-bold text-slate-900 tabular-nums">
+                              {qty}
+                            </span>
+                            <button
+                              type="button"
+                              aria-label="Increase quantity"
+                              disabled={qty >= 10}
+                              onClick={() => updateRepairQuantity(product, 1)}
+                              className="flex h-8 w-8 cursor-pointer touch-manipulation items-center justify-center rounded bg-[#08964c] text-sm font-bold text-white hover:bg-[#067a3e] disabled:cursor-not-allowed disabled:opacity-40"
+                            >
+                              +
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <span />
+                      )}
+
+                      <button
+                        type="button"
+                        disabled={isRepairBlockedByOther}
+                        onClick={() => toggleRepairProduct(product)}
+                        className={`min-h-[40px] cursor-pointer touch-manipulation rounded-lg px-4 py-2 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500 ${
+                          isSelected
+                            ? 'border border-red-200 bg-white text-red-600 hover:bg-red-50'
+                            : 'bg-[#08964c] text-white hover:bg-[#067a3e]'
+                        }`}
+                      >
+                        {isSelected ? tFlow('selectedSpecialBtn') : tFlow('selectSpecialBtn')}
+                      </button>
+                    </div>
+                  </div>
+                )
+              })}
+
+              {/* Repair Date & Clock Picker */}
+              {isRepairMode && (
+                <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/30 p-4 sm:p-5">
+                  <div className="grid grid-cols-1 gap-4">
+                    <div
+                      className="max-w-sm"
+                      data-has-error={errors.repairDate ? 'true' : undefined}
+                    >
+                      <label
+                        htmlFor="booking-repair-date"
+                        className="mb-1.5 block text-xs font-medium text-slate-700"
+                      >
+                        {tFlow('repairDateLabel')} *
+                      </label>
+                      <MobileDateInput
+                        id="booking-repair-date"
+                        min={initialTodayYmd}
+                        value={repairDate}
+                        onChange={handleRepairDateChange}
+                        placeholder={tLessons('selectDate')}
+                        hasError={Boolean(errors.repairDate)}
+                        locale={locale}
+                        todayYmd={initialTodayYmd}
+                      />
+                      {errors.repairDate && (
+                        <p className="mt-1.5 text-xs font-medium text-red-600">
+                          {errors.repairDate}
+                        </p>
+                      )}
+                    </div>
+
+                    <div data-has-error={errors.repairTime ? 'true' : undefined}>
+                      <label className="mb-2 block text-xs font-medium text-slate-700">
+                        {tFlow('repairTimeLabel')} *
+                      </label>
+                      <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+                        {REPAIR_TIME_SLOTS.map((slot) => {
+                          const slotHour = parseInt(slot.split(':')[0], 10)
+                          const isPastSlot =
+                            repairDate === initialTodayYmd && slotHour <= getCurrentTbilisiHour()
+                          const selected = repairTime === slot
+                          return (
+                            <button
+                              key={slot}
+                              type="button"
+                              disabled={isPastSlot}
+                              onClick={() => {
+                                setRepairTime(slot)
+                                setErrors((prev) => {
+                                  if (!prev.repairTime) return prev
+                                  const next = { ...prev }
+                                  delete next.repairTime
+                                  return next
+                                })
+                              }}
+                              className={`min-h-[44px] cursor-pointer touch-manipulation rounded-xl border px-3 py-2 text-center text-sm font-semibold tabular-nums transition-colors disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400 ${
+                                selected
+                                  ? 'border-[#08964c] bg-[#08964c] text-white'
+                                  : 'border-slate-200 bg-white text-slate-800 hover:border-[#08964c]/60'
+                              }`}
+                            >
+                              {slot}
+                            </button>
+                          )
+                        })}
+                      </div>
+                      {errors.repairTime && (
+                        <p className="mt-1.5 text-xs font-medium text-red-600">
+                          {errors.repairTime}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       ) : tabProducts.length === 0 ? (
         <p className="mt-5 text-sm text-slate-500">{tFlow('noProductsInCategory')}</p>
       ) : (
@@ -1833,6 +2195,8 @@ export default function BookingClient({
               product.type === 'ADULT_CLOTH' ||
               product.type === 'CHILD_CLOTH' ||
               product.type === 'CLOTHES'
+            const priceOptions = getProductPriceOptions(product)
+            const effectivePrice = getEffectiveProductPrice(product)
 
             return (
               <div
@@ -1849,7 +2213,7 @@ export default function BookingClient({
                       {getProductDisplay(product).title}
                     </h3>
                     <span className="shrink-0 text-sm font-extrabold text-slate-900 tabular-nums">
-                      {formatMoney(product.price)}
+                      {formatMoney(effectivePrice)}
                       <span className="text-[11px] font-normal text-slate-400">
                         {' '}
                         / {tPrices('perDay')}
@@ -1879,6 +2243,11 @@ export default function BookingClient({
                         {tEquipForm('professional')}
                       </span>
                     )}
+                    {priceOptions && (
+                      <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600 tabular-nums">
+                        {priceOptions[0]}–{priceOptions[priceOptions.length - 1]} ₾
+                      </span>
+                    )}
                     {!isClothingItem && product.size && (
                       <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700">
                         {product.size}
@@ -1900,13 +2269,39 @@ export default function BookingClient({
                       </span>
                     )}
                   </div>
+
+                  {priceOptions && (
+                    <div className="mt-3">
+                      <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                        {tFlow('selectPriceTier')}
+                      </label>
+                      <select
+                        value={effectivePrice}
+                        onChange={(e) =>
+                          setSelectedPrices((prev) => ({
+                            ...prev,
+                            [product.id]: Number(e.target.value),
+                          }))
+                        }
+                        className="min-h-[40px] w-full cursor-pointer rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-semibold text-slate-900 tabular-nums focus:border-[#08964c] focus:outline-none"
+                      >
+                        {priceOptions.map((opt) => (
+                          <option key={opt} value={opt}>
+                            {currency !== 'GEL'
+                              ? `${formatMoney(opt)} (${opt} ₾) / ${tPrices('perDay')}`
+                              : `${opt} ₾ / ${tPrices('perDay')}`}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
                 </div>
 
                 <div className="mt-4 flex items-center justify-end">
                   {qty === 0 ? (
                     <button
                       type="button"
-                      disabled={isSoldOut || isSpecialMode}
+                      disabled={isSoldOut || isSpecialMode || isRepairMode}
                       onClick={() => updateCartQuantity(product, 1)}
                       className="min-h-[40px] cursor-pointer touch-manipulation rounded-lg bg-emerald-50 px-4 py-2 text-xs font-semibold text-[#08964c] transition-colors hover:bg-[#08964c] hover:text-white disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
                     >
@@ -2237,6 +2632,32 @@ export default function BookingClient({
     </section>
   )
 
+  const lessonDisabledNoticeNode = (
+    <section
+      id="lesson-section"
+      className="scroll-mt-20 rounded-2xl border border-amber-200 bg-amber-50/70 p-5 shadow-2xs sm:p-6"
+    >
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h2 className="text-base font-bold text-amber-950 sm:text-lg">
+            {tFlow('lessonsDisabledTitle')}
+          </h2>
+          <p className="mt-1 text-xs text-amber-900 sm:text-sm">
+            {tFlow('lessonsDisabledDesc')}
+          </p>
+        </div>
+        <a
+          href="https://wa.me/995577614151"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex min-h-[40px] shrink-0 items-center justify-center rounded-xl bg-[#08964c] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#067a3e] sm:text-sm"
+        >
+          {tFlow('whatsappButton')}
+        </a>
+      </div>
+    </section>
+  )
+
   const lessonSectionNode = (
     <section
       id="lesson-section"
@@ -2362,10 +2783,19 @@ export default function BookingClient({
               <div className="mt-5 space-y-3 border-y border-slate-100 py-4 text-sm">
                 {confirmed.items.length > 0 && (
                   <div className="flex justify-between gap-2">
-                    <span className="text-slate-500">{t('dates')}</span>
+                    <span className="text-slate-500">
+                      {confirmed.items.some((i) => isRepairProductType(i.product.type))
+                        ? tFlow('repairDateLabel')
+                        : t('dates')}
+                    </span>
                     <span className="text-right font-semibold text-slate-900">
-                      {confirmed.startDate} – {confirmed.endDate} ({confirmed.days}{' '}
-                      {confirmed.days === 1 ? tFlow('daySingular') : tFlow('dayPlural')})
+                      {confirmed.startDate}
+                      {confirmed.endDate !== confirmed.startDate
+                        ? ` – ${confirmed.endDate} (${confirmed.days} ${
+                            confirmed.days === 1 ? tFlow('daySingular') : tFlow('dayPlural')
+                          })`
+                        : ''}
+                      {confirmed.startTime ? ` • ${confirmed.startTime}` : ''}
                     </span>
                   </div>
                 )}
@@ -2374,14 +2804,17 @@ export default function BookingClient({
                   <div>
                     <div className="text-slate-500">{t('equipment')}</div>
                     <ul className="mt-1.5 space-y-1.5 text-slate-900">
-                      {confirmed.items.map(({ product, quantity, details }) => {
+                      {confirmed.items.map(({ product, quantity, unitPrice, details }) => {
                         const specsText = formatItemSpecsSummary(details)
                         const display = getProductDisplay(product)
+                        const effectivePrice = unitPrice ?? product.price
+                        const hasPriceOptions = Boolean(getProductPriceOptions(product))
                         return (
                           <li key={product.id} className="flex justify-between gap-3">
                             <div>
                               <span>
                                 {quantity}× {display.title}
+                                {hasPriceOptions ? ` (${effectivePrice} ₾)` : ''}
                                 {!specsText && product.size ? ` — ${product.size}` : ''}
                               </span>
                               {specsText && (
@@ -2389,7 +2822,7 @@ export default function BookingClient({
                               )}
                             </div>
                             <span className="shrink-0 font-medium tabular-nums">
-                              {formatMoney(product.price * quantity * confirmed.days)}
+                              {formatMoney(effectivePrice * quantity * confirmed.days)}
                             </span>
                           </li>
                         )
@@ -2481,27 +2914,37 @@ export default function BookingClient({
           <div className="space-y-6 lg:col-span-8">
             {lessonFirst ? (
               <>
-                {lessonSectionNode}
+                {lessonsEnabled ? lessonSectionNode : lessonDisabledNoticeNode}
                 {equipmentSectionNode}
               </>
             ) : (
               <>
-                {rentalDatesSectionNode}
+                {!lessonsEnabled &&
+                  (typeFromUrl === 'LESSONS' ||
+                    typeFromUrl === 'LESSON' ||
+                    withLessonFromUrl === '1') &&
+                  lessonDisabledNoticeNode}
+                {!isRepairView && rentalDatesSectionNode}
                 {equipmentSectionNode}
-                {activeTab !== 'lessons' &&
+                {lessonsEnabled &&
+                  activeTab !== 'lessons' &&
                   activeTab !== 'special' &&
+                  activeTab !== 'repair' &&
                   !isSpecialMode &&
+                  !isRepairMode &&
                   lessonSectionNode}
               </>
             )}
 
-            {/* Contact Details (one form per guest; locked to 1 guest for Special) */}
+            {/* Contact Details (one form per guest; locked to 1 guest for Special / Repair) */}
             <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs sm:p-6">
               <h2 className="text-lg font-bold text-slate-900">
                 {lessonFirst ||
                 activeTab === 'lessons' ||
                 activeTab === 'special' ||
-                isSpecialMode
+                activeTab === 'repair' ||
+                isSpecialMode ||
+                isRepairMode
                   ? tFlow('stepContactShort')
                   : tFlow('stepContact')}
               </h2>
@@ -2515,9 +2958,9 @@ export default function BookingClient({
                 >
                   {tFlow('groupSizeLabel')}
                 </label>
-                {isSpecialMode ? (
+                {isSpecialMode || isRepairMode || isRepairView ? (
                   <span className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-[#08964c]">
-                    {tFlow('singleGuestLocked')}
+                    {isSpecialMode ? tFlow('singleGuestLocked') : tFlow('repairSingleGuestLocked')}
                   </span>
                 ) : (
                   <div className="inline-flex items-center gap-2">
@@ -2579,7 +3022,7 @@ export default function BookingClient({
                 {guests
                   .slice(
                     0,
-                    isSpecialMode
+                    isSpecialMode || isRepairMode || isRepairView
                       ? 1
                       : Math.min(
                           isStandaloneLessonActive ? 4 : 10,
@@ -2743,27 +3186,38 @@ export default function BookingClient({
                       product.type === 'ADULT_CLOTH' ||
                       product.type === 'CHILD_CLOTH' ||
                       product.type === 'CLOTHES'
+                    const isRepairItem = isRepairProductType(product.type)
+                    const priceOptions = getProductPriceOptions(product)
+                    const effectivePrice = getEffectiveProductPrice(product)
                     const display = getProductDisplay(product)
                     return (
                       <div key={product.id} className="flex items-start justify-between gap-3">
                         <div className="text-slate-700">
                           <span className="font-semibold text-slate-900">{quantity}×</span>{' '}
                           {display.title}
+                          {priceOptions ? ` (${effectivePrice} ₾)` : ''}
                           {!isClothingItem && !specsText && product.size ? ` (${product.size})` : ''}
                           {specsText && (
                             <div className="text-xs text-slate-500">{specsText}</div>
                           )}
-                          {rentalDays > 0 && (
+                          {isRepairItem && (repairDate || repairTime) && (
+                            <div className="text-xs text-slate-500">
+                              {[repairDate, repairTime].filter(Boolean).join(' • ')}
+                            </div>
+                          )}
+                          {!isRepairItem && rentalDays > 0 && (
                             <div className="text-xs text-slate-400">
-                              {formatMoney(product.price)} × {rentalDays}{' '}
+                              {formatMoney(effectivePrice)} × {rentalDays}{' '}
                               {rentalDays === 1 ? tFlow('daySingular') : tFlow('dayPlural')}
                             </div>
                           )}
                         </div>
                         <span className="shrink-0 font-semibold text-slate-900 tabular-nums">
-                          {rentalDays > 0
-                            ? formatMoney(product.price * quantity * rentalDays)
-                            : `${formatMoney(product.price * quantity)}/${tPrices('perDay')}`}
+                          {isRepairItem
+                            ? formatMoney(effectivePrice * quantity)
+                            : rentalDays > 0
+                              ? formatMoney(effectivePrice * quantity * rentalDays)
+                              : `${formatMoney(effectivePrice * quantity)}/${tPrices('perDay')}`}
                         </span>
                       </div>
                     )

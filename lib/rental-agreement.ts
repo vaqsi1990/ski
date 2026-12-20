@@ -266,6 +266,7 @@ export function buildBookingAgreementSnapshot(booking: {
   totalPrice: number
   products: Array<{
     quantity: number
+    unitPrice?: number | null
     details: unknown
     product: {
       type: string
@@ -316,7 +317,8 @@ export function buildBookingAgreementSnapshot(booking: {
         : ''
     const specs = formatItemSpecsSummary(bp.details)
     const sizeNote = !specs && bp.product.size ? bp.product.size : ''
-    const detailParts = [tier, sizeNote, specs].filter(Boolean)
+    const priceNote = bp.unitPrice != null ? `${bp.unitPrice} GEL/day` : ''
+    const detailParts = [tier, priceNote, sizeNote, specs].filter(Boolean)
     return {
       label: typeLabel,
       quantity: bp.quantity,

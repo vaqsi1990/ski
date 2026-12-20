@@ -9,6 +9,7 @@ import {
   utcDayStart,
 } from '@/lib/date-range'
 import { getPeakConcurrentLessons } from '@/lib/lesson-clashes'
+import { isLessonsBookingEnabled } from '@/lib/app-settings'
 
 export const dynamic = 'force-dynamic'
 
@@ -32,7 +33,8 @@ export async function GET(request: Request) {
     const currentHour = getCurrentTbilisiHour()
     const isPastDay = date < todayYmd
 
-    const [totalInstructors, dayLessons] = await Promise.all([
+    const [lessonsEnabled, totalInstructors, dayLessons] = await Promise.all([
+      isLessonsBookingEnabled(),
       prisma.teacher.count(),
       isPastDay
         ? Promise.resolve([])
@@ -60,7 +62,7 @@ export async function GET(request: Request) {
 
       const remaining =
         totalInstructors > 0 ? Math.max(0, totalInstructors - booked) : null
-      const available = !isPast && (remaining === null || remaining > 0)
+      const available = lessonsEnabled && !isPast && (remaining === null || remaining > 0)
 
       slots[slot] = {
         available,
@@ -74,6 +76,7 @@ export async function GET(request: Request) {
       date,
       duration,
       totalInstructors,
+      lessonsEnabled,
       slots,
     })
   } catch (error) {

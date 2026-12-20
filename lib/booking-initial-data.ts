@@ -22,12 +22,23 @@ export async function ensureSpecialProducts(): Promise<void> {
     globalForSpecialSeed.specialProductsPromise = (async () => {
       try {
         const specialTypes = SPECIAL_EQUIPMENT_SEEDS.map((s) => s.type)
+        const trackedTypes = [
+          ...specialTypes,
+          ProductType.REPAIR_SERVICE,
+          ProductType.PROFESSIONAL_SNOWBOARD_SET,
+        ]
         const existing = await prisma.product.findMany({
-          where: { type: { in: specialTypes } },
+          where: { type: { in: trackedTypes } },
           select: { type: true },
         })
         const existingSet = new Set(existing.map((row) => row.type))
-        if (SPECIAL_EQUIPMENT_SEEDS.every((seed) => existingSet.has(seed.type))) {
+        const hasRepair = existingSet.has(ProductType.REPAIR_SERVICE)
+        const hasProSnowboardSet = existingSet.has(ProductType.PROFESSIONAL_SNOWBOARD_SET)
+        if (
+          SPECIAL_EQUIPMENT_SEEDS.every((seed) => existingSet.has(seed.type)) &&
+          hasRepair &&
+          hasProSnowboardSet
+        ) {
           return
         }
 
@@ -35,21 +46,47 @@ export async function ensureSpecialProducts(): Promise<void> {
           async (tx) => {
             await tx.$executeRaw`SELECT pg_advisory_xact_lock(7281903)`
             const current = await tx.product.findMany({
-              where: { type: { in: specialTypes } },
+              where: { type: { in: trackedTypes } },
               select: { type: true },
             })
             const currentSet = new Set(current.map((row) => row.type))
             const missing = SPECIAL_EQUIPMENT_SEEDS.filter((seed) => !currentSet.has(seed.type))
-            if (missing.length > 0) {
-              await tx.product.createMany({
-                data: missing.map((seed) => ({
-                  type: seed.type,
-                  price: seed.price,
-                  description: seed.description,
-                  standard: false,
-                  professional: false,
-                })),
+            const toCreate: Array<{
+              type: ProductType
+              price: number
+              description: string | null
+              standard: boolean
+              professional: boolean
+            }> = missing.map((seed) => ({
+              type: seed.type,
+              price: seed.price,
+              description: seed.description,
+              standard: false,
+              professional: false,
+            }))
+
+            if (!currentSet.has(ProductType.REPAIR_SERVICE)) {
+              toCreate.push({
+                type: ProductType.REPAIR_SERVICE,
+                price: 120,
+                description: null,
+                standard: false,
+                professional: false,
               })
+            }
+
+            if (!currentSet.has(ProductType.PROFESSIONAL_SNOWBOARD_SET)) {
+              toCreate.push({
+                type: ProductType.PROFESSIONAL_SNOWBOARD_SET,
+                price: 90,
+                description: 'Board, Boots',
+                standard: false,
+                professional: true,
+              })
+            }
+
+            if (toCreate.length > 0) {
+              await tx.product.createMany({ data: toCreate })
             }
           },
           { maxWait: 10000, timeout: 15000 },

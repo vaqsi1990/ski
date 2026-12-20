@@ -289,6 +289,7 @@ export async function GET(request: Request) {
     const formatProductsList = (
       products: Array<{
         quantity: number
+        unitPrice?: number | null
         details: unknown
         product: { type: string; size: string | null }
       }>,
@@ -296,7 +297,8 @@ export async function GET(request: Request) {
       products
         .map((bp) => {
           const specs = formatItemSpecsSummary(bp.details)
-          return `${bp.quantity > 1 ? `${bp.quantity}× ` : ''}${bp.product.type.replace(/_/g, ' ')}${!specs && bp.product.size ? ` (${bp.product.size})` : ''}${specs ? ` [${specs}]` : ''}`
+          const priceNote = bp.unitPrice != null ? ` (${bp.unitPrice} ₾)` : ''
+          return `${bp.quantity > 1 ? `${bp.quantity}× ` : ''}${bp.product.type.replace(/_/g, ' ')}${priceNote}${!specs && bp.product.size ? ` (${bp.product.size})` : ''}${specs ? ` [${specs}]` : ''}`
         })
         .join(', ') || '—'
 

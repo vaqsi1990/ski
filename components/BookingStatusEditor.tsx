@@ -12,7 +12,10 @@ import {
   inclusiveDaysYmd,
 } from '@/lib/date-range'
 import {
+  REPAIR_TIME_SLOTS,
   getItemSpecRequirement,
+  getProductPriceOptions,
+  isRepairProductType,
   isSpecialProductType,
   needsAnySpec,
   sanitizeUnitSpec,
@@ -279,31 +282,40 @@ export default function BookingStatusEditor({
     () => items.some((i) => isSpecialProductType(i.productType)),
     [items],
   )
+  const hasRepair = useMemo(
+    () => items.some((i) => isRepairProductType(i.productType)),
+    [items],
+  )
   const hasVehicle = useMemo(
     () => items.some((i) => VEHICLE_TYPES.has(i.productType)),
     [items],
   )
 
   useEffect(() => {
-    if (booking.kind === 'booking' && hasSpecial && guestCount !== 1) {
+    if (booking.kind === 'booking' && (hasSpecial || hasRepair) && guestCount !== 1) {
       setGuestCount(1)
       setParticipants((prev) => prev.slice(0, 1))
     }
-  }, [booking.kind, guestCount, hasSpecial])
+  }, [booking.kind, guestCount, hasSpecial, hasRepair])
 
   const rentalDays = useMemo(() => {
+    if (hasRepair) return 1
     if (!startDate || !endDate) return 0
     return inclusiveDaysYmd(startDate, endDate)
-  }, [startDate, endDate])
+  }, [startDate, endDate, hasRepair])
 
   const computedRentalTotal = useMemo(() => {
+    if (hasRepair) {
+      const total = items.reduce((sum, item) => sum + item.price * item.quantity, 0)
+      return Math.round(total * 100) / 100
+    }
     if (rentalDays <= 0) return 0
     const dailyTotal = items.reduce(
       (sum, item) => sum + item.price * item.quantity,
       0,
     )
     return Math.round(dailyTotal * rentalDays * 100) / 100
-  }, [items, rentalDays])
+  }, [items, rentalDays, hasRepair])
 
   const computedLessonTotal = useMemo(() => {
     return (
@@ -316,6 +328,10 @@ export default function BookingStatusEditor({
   const handleStartDateChange = (nextStart: string) => {
     setStartDate(nextStart)
     if (!nextStart) return
+    if (hasRepair) {
+      setEndDate(nextStart)
+      return
+    }
     if (!endDate || endDate < nextStart) {
       setEndDate(nextStart)
       return
@@ -326,7 +342,7 @@ export default function BookingStatusEditor({
   }
 
   const handleGuestCountChange = (nextCount: number) => {
-    const maxAllowed = booking.kind === 'lesson' ? 4 : hasSpecial ? 1 : 10
+    const maxAllowed = booking.kind === 'lesson' ? 4 : hasSpecial || hasRepair ? 1 : 10
     const clamped = Math.min(maxAllowed, Math.max(1, nextCount))
     setGuestCount(clamped)
     setParticipants((prev) =>
@@ -353,7 +369,8 @@ export default function BookingStatusEditor({
       prev.map((item, idx) => {
         if (idx !== index) return item
         if (isSpecialProductType(item.productType)) return item
-        const nextQty = Math.min(20, Math.max(1, item.quantity + delta))
+        const maxQty = isRepairProductType(item.productType) ? 10 : 20
+        const nextQty = Math.min(maxQty, Math.max(1, item.quantity + delta))
         const nextDetails =
           nextQty < item.details.length
             ? item.details.slice(0, nextQty)
@@ -363,16 +380,24 @@ export default function BookingStatusEditor({
     )
   }
 
+  const updateItemUnitPrice = (index: number, nextPrice: number) => {
+    setItems((prev) =>
+      prev.map((item, idx) => (idx === index ? { ...item, price: nextPrice } : item)),
+    )
+  }
+
   const removeItem = (index: number) => {
     if (items.length <= 1) return
     setItems((prev) => prev.filter((_, idx) => idx !== index))
   }
 
   const addCatalogItem = () => {
-    if (!selectedAddProductId || hasSpecial) return
+    if (!selectedAddProductId || hasSpecial || hasRepair) return
     const product = catalog.find((p) => p.id === selectedAddProductId)
     if (!product) return
-    if (isSpecialProductType(product.type) && items.length > 0) return
+    if ((isSpecialProductType(product.type) || isRepairProductType(product.type)) && items.length > 0) return
+    const priceOptions = getProductPriceOptions(product)
+    const initialPrice = priceOptions ? priceOptions[0] : product.price
 
     setItems((prev) => {
       const existingIdx = prev.findIndex((i) => i.productId === product.id)
@@ -393,7 +418,7 @@ export default function BookingStatusEditor({
           standard: product.standard,
           professional: product.professional,
           description: product.description,
-          price: product.price,
+          price: initialPrice,
           details: [],
         },
       ]
@@ -451,6 +476,10 @@ export default function BookingStatusEditor({
         setError(tFlow('errors.selectVehicleTime'))
         return
       }
+      if (hasRepair && !startTime) {
+        setError(tFlow('errors.selectRepairTime'))
+        return
+      }
 
       for (const item of items) {
         const req = getItemSpecRequirement(item.productType)
@@ -490,8 +519,8 @@ export default function BookingStatusEditor({
             ref: booking.bookingNumber,
             contact: verifiedContact,
             startDate,
-            endDate,
-            startTime: hasVehicle ? startTime : undefined,
+            endDate: hasRepair ? startDate : endDate,
+            startTime: hasVehicle || hasRepair ? startTime : undefined,
             numberOfPeople: String(guestCount),
             firstName: primary.firstName.trim(),
             lastName: primary.lastName.trim(),
@@ -505,11 +534,20 @@ export default function BookingStatusEditor({
               phoneNumber: g.phoneNumber.trim(),
               personalId: g.personalId.trim(),
             })),
-            items: items.map((item) => ({
-              productId: item.productId,
-              quantity: item.quantity,
-              details: item.details.slice(0, item.quantity),
-            })),
+            items: items.map((item) => {
+              const hasPriceOptions = Boolean(
+                getProductPriceOptions({
+                  type: item.productType,
+                  professional: item.professional,
+                }),
+              )
+              return {
+                productId: item.productId,
+                quantity: item.quantity,
+                ...(hasPriceOptions ? { unitPrice: item.price } : {}),
+                details: item.details.slice(0, item.quantity),
+              }
+            }),
           }),
         })
         const data = await res.json().catch(() => ({}))
@@ -616,51 +654,84 @@ export default function BookingStatusEditor({
 
       {booking.kind === 'booking' ? (
         <>
-          {/* Dates & optional vehicle time */}
+          {/* Dates & optional vehicle / repair time */}
           <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/60 p-4">
             <div className="flex items-center justify-between">
               <span className="text-sm font-semibold text-slate-900">
-                {tFlow('rentalDuration')}
+                {hasRepair ? tStatus('repairDateLabel') : tFlow('rentalDuration')}
               </span>
-              {rentalDays > 0 && (
+              {!hasRepair && rentalDays > 0 && (
                 <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-[#067a3e]">
                   {rentalDays} {rentalDays === 1 ? tFlow('daySingular') : tFlow('dayPlural')}
                 </span>
               )}
             </div>
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div>
-                <label className="mb-1 block text-xs font-medium text-slate-700">
-                  {tStatus('dateFrom')} *
-                </label>
-                <MobileDateInput
-                  value={startDate}
-                  min={todayYmd}
-                  onChange={handleStartDateChange}
-                  locale={locale}
-                  todayYmd={todayYmd}
-                  rangeStart={startDate}
-                  rangeEnd={endDate}
-                />
+            {hasRepair ? (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">
+                    {tStatus('repairDateLabel')} *
+                  </label>
+                  <MobileDateInput
+                    value={startDate}
+                    min={todayYmd}
+                    onChange={handleStartDateChange}
+                    locale={locale}
+                    todayYmd={todayYmd}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">
+                    {tStatus('repairTimeLabel')} *
+                  </label>
+                  <select
+                    value={startTime}
+                    onChange={(e) => setStartTime(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-[#08964c] focus:outline-none"
+                  >
+                    {REPAIR_TIME_SLOTS.map((slot) => (
+                      <option key={slot} value={slot}>
+                        {slot}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
-              <div>
-                <label className="mb-1 block text-xs font-medium text-slate-700">
-                  {tStatus('dateTo')} *
-                </label>
-                <MobileDateInput
-                  value={endDate}
-                  min={startDate || todayYmd}
-                  max={startDate ? addDaysYmd(startDate, 13) : undefined}
-                  onChange={setEndDate}
-                  locale={locale}
-                  todayYmd={todayYmd}
-                  rangeStart={startDate}
-                  rangeEnd={endDate}
-                  align="right"
-                />
+            ) : (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">
+                    {tStatus('dateFrom')} *
+                  </label>
+                  <MobileDateInput
+                    value={startDate}
+                    min={todayYmd}
+                    onChange={handleStartDateChange}
+                    locale={locale}
+                    todayYmd={todayYmd}
+                    rangeStart={startDate}
+                    rangeEnd={endDate}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">
+                    {tStatus('dateTo')} *
+                  </label>
+                  <MobileDateInput
+                    value={endDate}
+                    min={startDate || todayYmd}
+                    max={startDate ? addDaysYmd(startDate, 13) : undefined}
+                    onChange={setEndDate}
+                    locale={locale}
+                    todayYmd={todayYmd}
+                    rangeStart={startDate}
+                    rangeEnd={endDate}
+                    align="right"
+                  />
+                </div>
               </div>
-            </div>
+            )}
 
             {hasVehicle && (
               <div>
@@ -691,6 +762,12 @@ export default function BookingStatusEditor({
             <div className="space-y-2.5">
               {items.map((item, idx) => {
                 const isSpecial = isSpecialProductType(item.productType)
+                const isRepairItem = isRepairProductType(item.productType)
+                const priceOptions = getProductPriceOptions({
+                  type: item.productType,
+                  professional: item.professional,
+                })
+                const maxQty = isRepairItem ? 10 : 20
                 const tierLabel = item.standard
                   ? 'Standard'
                   : item.professional
@@ -712,9 +789,24 @@ export default function BookingStatusEditor({
                       <div className="mt-0.5 text-xs text-slate-500">
                         {metaParts.length > 0 ? `${metaParts.join(' · ')} • ` : ''}
                         <span className="font-semibold text-[#08964c] tabular-nums">
-                          {item.price} ₾/{tStatus('perDay')}
+                          {item.price} ₾/{isRepairItem ? tFlow('repairPerUnit') : tStatus('perDay')}
                         </span>
                       </div>
+                      {priceOptions && (
+                        <div className="mt-2 max-w-[180px]">
+                          <select
+                            value={item.price}
+                            onChange={(e) => updateItemUnitPrice(idx, Number(e.target.value))}
+                            className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900 focus:border-[#08964c] focus:outline-none"
+                          >
+                            {priceOptions.map((opt) => (
+                              <option key={opt} value={opt}>
+                                {opt} ₾ / {tStatus('perDay')}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
                     </div>
 
                     <div className="flex items-center gap-2">
@@ -733,7 +825,7 @@ export default function BookingStatusEditor({
                         </span>
                         <button
                           type="button"
-                          disabled={isSpecial || item.quantity >= 20}
+                          disabled={isSpecial || item.quantity >= maxQty}
                           onClick={() => updateItemQuantity(idx, 1)}
                           className="h-8 w-8 cursor-pointer text-sm font-bold text-slate-700 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
                           aria-label="Increase quantity"
@@ -756,7 +848,7 @@ export default function BookingStatusEditor({
               })}
             </div>
 
-            {!hasSpecial && (
+            {!hasSpecial && !hasRepair && (
               <div className="flex flex-col gap-2 rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-3 sm:flex-row">
                 <select
                   value={selectedAddProductId}
@@ -770,7 +862,7 @@ export default function BookingStatusEditor({
                       : tStatus('selectEquipmentPlaceholder')}
                   </option>
                   {catalog
-                    .filter((p) => !isSpecialProductType(p.type))
+                    .filter((p) => !isSpecialProductType(p.type) && !isRepairProductType(p.type))
                     .map((product) => (
                       <option key={product.id} value={product.id}>
                         {formatProductOptionLabel(product)}

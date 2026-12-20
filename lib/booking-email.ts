@@ -3,7 +3,7 @@ import nodemailer from 'nodemailer'
 import ka from '@/messages/ka.json'
 import en from '@/messages/en.json'
 import ru from '@/messages/ru.json'
-import { formatItemSpecsSummary } from '@/lib/item-specs'
+import { formatItemSpecsSummary, isRepairProductType } from '@/lib/item-specs'
 
 export type AppLocale = 'ka' | 'en' | 'ru'
 export type EmailSendResult = { sent: boolean; error: string | null }
@@ -150,6 +150,7 @@ export type RentalProduct = {
   standard?: boolean | null
   professional?: boolean | null
   quantity?: number | null
+  unitPrice?: number | null
   details?: unknown
 }
 
@@ -374,6 +375,7 @@ function formatProduct(locale: AppLocale, product: RentalProduct) {
   const badges = [
     product.standard ? text.standard : '',
     product.professional ? text.professional : '',
+    product.unitPrice != null ? `${product.unitPrice} ₾` : '',
   ].filter(Boolean)
   if (badges.length > 0) name += ` (${badges.join(', ')})`
   if (specsSummary) name += ` [${specsSummary}]`
@@ -641,14 +643,17 @@ function rentalDetails(
     .map((p) => `${p.firstName} ${p.lastName}`.trim())
     .filter(Boolean)
 
+  const isRepair = input.products.some((p) => isRepairProductType(p.type))
   const details: Detail[] = [
     { label: text.reference, value: input.bookingId },
     { label: text.fullName, value: `${activeRecipient.firstName} ${activeRecipient.lastName}`.trim() },
     { label: site.phone, value: activeRecipient.phoneNumber || input.phoneNumber },
     { label: site.email, value: activeRecipient.email || input.to },
     { label: site.equipment, value: equipment },
-    { label: site.dates, value: dates },
-    { label: text.days, value: daysLabel(locale, rentalDays(input.startDate, input.endDate)) },
+    { label: isRepair ? site.date : site.dates, value: dates },
+    ...(isRepair
+      ? []
+      : [{ label: text.days, value: daysLabel(locale, rentalDays(input.startDate, input.endDate)) }]),
   ]
 
   if (input.startTime) details.push({ label: site.startTime, value: input.startTime })

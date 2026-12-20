@@ -94,6 +94,7 @@ type CategoryId =
   | 'snowboard'
   | 'clothing'
   | 'accessories'
+  | 'repair'
   | 'lessons';
 
 interface PriceListRecord {
@@ -117,7 +118,7 @@ interface CategoryGroupDef {
   titleKey: string;
   descKey: string;
   bookingHref: string;
-  unitKey: 'perDay' | 'perHour';
+  unitKey: 'perDay' | 'perHour' | 'perService';
   showIncludes: boolean;
   items: CatalogItemDef[];
 }
@@ -132,6 +133,7 @@ const KNOWN_INCLUDE_KEYS = new Set([
   'clothes',
   'forSnow',
   'forOnePerson',
+  'repairIncludes',
 ]);
 
 const CATEGORY_GROUPS: CategoryGroupDef[] = [
@@ -201,7 +203,7 @@ const CATEGORY_GROUPS: CategoryGroupDef[] = [
       },
       {
         itemKey: 'snowboardSetProfessional',
-        defaultPrice: '80-150 ₾',
+        defaultPrice: '90-150 ₾',
         defaultIncludes: 'includesBoardBoots',
         isSet: true,
         tier: 'professional',
@@ -280,6 +282,21 @@ const CATEGORY_GROUPS: CategoryGroupDef[] = [
         itemKey: 'sledge',
         defaultPrice: '30 ₾',
         defaultIncludes: 'forSnow',
+      },
+    ],
+  },
+  {
+    id: 'repair',
+    titleKey: 'categoryRepair',
+    descKey: 'categoryRepairDesc',
+    bookingHref: '/booking?type=REPAIR_SERVICE',
+    unitKey: 'perService',
+    showIncludes: true,
+    items: [
+      {
+        itemKey: 'repairService',
+        defaultPrice: '120 ₾',
+        defaultIncludes: 'repairIncludes',
       },
     ],
   },
@@ -388,6 +405,23 @@ function CategoryIcon({ id }: { id: Exclude<CategoryId, 'all'> }) {
     );
   }
 
+  if (id === 'repair') {
+    return (
+      <svg
+        className="h-5 w-5"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
+      </svg>
+    );
+  }
+
   return (
     <svg
       className="h-5 w-5"
@@ -484,6 +518,7 @@ export default function Prices() {
     useState<ExchangeRatesResponse | null>(null);
   const [currency, setCurrency] = useState<CurrencyCode>('GEL');
   const [selectedCategory, setSelectedCategory] = useState<CategoryId>('all');
+  const [lessonsEnabled, setLessonsEnabled] = useState(true);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -510,6 +545,9 @@ export default function Prices() {
             }
           }
           setDbPricesByKey(map);
+          if (typeof data?.lessonsEnabled === 'boolean') {
+            setLessonsEnabled(data.lessonsEnabled);
+          }
         } catch (error) {
           console.error('Failed to parse prices:', error);
         }
@@ -761,12 +799,18 @@ export default function Prices() {
                           )}
                         </div>
 
-                        <Link
-                          href={group.bookingHref}
-                          className="rounded-lg bg-emerald-50 px-3.5 py-1.5 text-xs font-semibold text-[#08964c] transition-colors hover:bg-[#08964c] hover:text-white"
-                        >
-                          {t('bookNow')}
-                        </Link>
+                        {group.id === 'lessons' && !lessonsEnabled ? (
+                          <span className="cursor-not-allowed rounded-lg bg-slate-100 px-3.5 py-1.5 text-xs font-semibold text-slate-400">
+                            {t('unavailable')}
+                          </span>
+                        ) : (
+                          <Link
+                            href={group.bookingHref}
+                            className="rounded-lg bg-emerald-50 px-3.5 py-1.5 text-xs font-semibold text-[#08964c] transition-colors hover:bg-[#08964c] hover:text-white"
+                          >
+                            {t('bookNow')}
+                          </Link>
+                        )}
                       </div>
                     </div>
                   );

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
+import { ensureSpecialProducts } from '@/lib/booking-initial-data'
 import { ProductType } from '@/app/generated/prisma/enums'
 import type { Prisma } from '@/app/generated/prisma/client'
 
@@ -7,6 +8,7 @@ export const dynamic = 'force-dynamic'
 
 export async function GET(request: Request) {
   try {
+    await ensureSpecialProducts()
     const { searchParams } = new URL(request.url)
     const type = searchParams.get('type')
     const rawPage = Number(searchParams.get('page') || '1')

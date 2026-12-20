@@ -275,6 +275,9 @@ function BookingStatusContent() {
                           <li key={item.id} className="font-medium text-slate-900">
                             <div>
                               {item.quantity}× {tEquipment(item.type) || item.type.replace(/_/g, ' ')}
+                              {item.type === 'PROFESSIONAL_SNOWBOARD_SET'
+                                ? ` (${item.price} ₾)`
+                                : ''}
                               {item.description ? ` (${item.description})` : ''}
                               {!specsText && item.size ? ` — ${item.size}` : ''}
                             </div>

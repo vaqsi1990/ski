@@ -420,6 +420,12 @@ const AdminPage = () => {
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
 
+  // Site settings state (e.g. lessons booking toggle)
+  const [lessonsEnabled, setLessonsEnabled] = useState(true)
+  const [lessonsSettingLoading, setLessonsSettingLoading] = useState(false)
+  const [lessonsSettingSaving, setLessonsSettingSaving] = useState(false)
+  const [lessonsSettingError, setLessonsSettingError] = useState<string | null>(null)
+
   // Dashboard state
   const [dashboardData, setDashboardData] = useState<AdminOverview | null>(null)
   const [dashboardLoading, setDashboardLoading] = useState(true)
@@ -1140,7 +1146,53 @@ const AdminPage = () => {
     }
   }, [activeTab, guestsCalendarYear, guestsCalendarMonth, guestsCalendarDateFrom, guestsCalendarDateTo, fetchGuestsCalendar])
 
-  // Fetch lesson pricing
+  const fetchAdminSettings = useCallback(async () => {
+    setLessonsSettingLoading(true)
+    setLessonsSettingError(null)
+    try {
+      const response = await fetch('/api/admin/settings', { cache: 'no-store' })
+      if (!response.ok) throw new Error('Failed to load settings')
+      const json = await response.json()
+      if (typeof json?.lessonsEnabled === 'boolean') {
+        setLessonsEnabled(json.lessonsEnabled)
+      }
+    } catch (err) {
+      console.error('Failed to load admin settings', err)
+      setLessonsSettingError(t('lessons.bookingToggle.updateError'))
+    } finally {
+      setLessonsSettingLoading(false)
+    }
+  }, [t])
+
+  const handleToggleLessonsEnabled = async (nextEnabled: boolean) => {
+    setLessonsSettingSaving(true)
+    setLessonsSettingError(null)
+    try {
+      const response = await fetch('/api/admin/settings', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ lessonsEnabled: nextEnabled }),
+      })
+      const json = await response.json().catch(() => ({}))
+      if (!response.ok) {
+        throw new Error(json?.message || t('lessons.bookingToggle.updateError'))
+      }
+      if (typeof json?.lessonsEnabled === 'boolean') {
+        setLessonsEnabled(json.lessonsEnabled)
+      } else {
+        setLessonsEnabled(nextEnabled)
+      }
+    } catch (err) {
+      console.error('Failed to update lessonsEnabled setting', err)
+      setLessonsSettingError(
+        err instanceof Error ? err.message : t('lessons.bookingToggle.updateError'),
+      )
+    } finally {
+      setLessonsSettingSaving(false)
+    }
+  }
+
+  // Fetch lesson pricing & settings
   useEffect(() => {
     if (activeTab === 'lessonPricing') {
       fetchLessonPricing()
@@ -1148,7 +1200,10 @@ const AdminPage = () => {
     if (activeTab === 'prices') {
       fetchPrices()
     }
-  }, [activeTab])
+    if (activeTab === 'lessons' || activeTab === 'settings') {
+      fetchAdminSettings()
+    }
+  }, [activeTab, fetchAdminSettings])
 
   const fetchLessonPricing = async () => {
     setLessonPricingLoading(true)
@@ -3960,7 +4015,13 @@ const AdminPage = () => {
                     </div>
 
                     <div className="flex items-center justify-between text-xs text-gray-600">
-                      <span>{formatDate(booking.startDate)} - {formatDate(booking.endDate)}</span>
+                      <span>
+                        {formatDate(booking.startDate)}
+                        {booking.endDate && formatDate(booking.endDate) !== formatDate(booking.startDate)
+                          ? ` - ${formatDate(booking.endDate)}`
+                          : ''}
+                        {booking.startTime ? ` • ${booking.startTime}` : ''}
+                      </span>
                       <span className="font-bold text-sm text-[#08964c]">{formatCurrency(booking.totalPrice)}</span>
                     </div>
 
@@ -4179,6 +4240,9 @@ const AdminPage = () => {
                           <div>{formatDate(booking.startDate)}</div>
                           {booking.endDate && formatDate(booking.endDate) !== formatDate(booking.startDate) && (
                             <div className="text-[11px] text-gray-500">→ {formatDate(booking.endDate)}</div>
+                          )}
+                          {booking.startTime && (
+                            <div className="text-[11px] font-medium text-[#08964c]">{booking.startTime}</div>
                           )}
                         </td>
                         <td className="px-2 py-2.5 text-xs font-medium text-black whitespace-nowrap">
@@ -4414,7 +4478,8 @@ const AdminPage = () => {
                          const isSpecial = newType === ProductType.STEP_ON ||
                                           newType === ProductType.SKI_TOUR ||
                                           newType === ProductType.SHORT_CARVING_SKIS ||
-                                          newType === ProductType.SPLITBOARD_SETUP
+                                          newType === ProductType.SPLITBOARD_SETUP ||
+                                          newType === ProductType.REPAIR_SERVICE
                          setEquipmentFormData({ 
                            ...equipmentFormData, 
                            type: newType,
@@ -4436,6 +4501,7 @@ const AdminPage = () => {
                       <option value="CHILD_SKI_SET">{t('equipment.types.CHILD_SKI_SET')}</option>
                       <option value="CHILD_SNOWBOARD_SET">{t('equipment.types.CHILD_SNOWBOARD_SET')}</option>
                       <option value="ADULT_SNOWBOARD_SET">{t('equipment.types.ADULT_SNOWBOARD_SET')}</option>
+                      <option value="PROFESSIONAL_SNOWBOARD_SET">{t('equipment.types.PROFESSIONAL_SNOWBOARD_SET')}</option>
                       <option value="ACCESSORY">{t('equipment.types.ACCESSORY')}</option>
                       <option value="VEHICLES">{t('equipment.types.VEHICLES')}</option>
                       <option value="QUAD_BIKE">{t('equipment.types.QUAD_BIKE')}</option>
@@ -4446,6 +4512,7 @@ const AdminPage = () => {
                       <option value="SKI_TOUR">{t('equipment.types.SKI_TOUR')}</option>
                       <option value="SHORT_CARVING_SKIS">{t('equipment.types.SHORT_CARVING_SKIS')}</option>
                       <option value="SPLITBOARD_SETUP">{t('equipment.types.SPLITBOARD_SETUP')}</option>
+                      <option value="REPAIR_SERVICE">{t('equipment.types.REPAIR_SERVICE')}</option>
                     </select>
                   </div>
 
@@ -4491,7 +4558,8 @@ const AdminPage = () => {
                    equipmentFormData.type !== ProductType.STEP_ON &&
                    equipmentFormData.type !== ProductType.SKI_TOUR &&
                    equipmentFormData.type !== ProductType.SHORT_CARVING_SKIS &&
-                   equipmentFormData.type !== ProductType.SPLITBOARD_SETUP && (
+                   equipmentFormData.type !== ProductType.SPLITBOARD_SETUP &&
+                   equipmentFormData.type !== ProductType.REPAIR_SERVICE && (
                     <div className="space-y-3">
                       <div className="flex items-center">
                         <input
@@ -4661,6 +4729,7 @@ const AdminPage = () => {
             <option value="CHILD_SKI_SET">{t('equipment.types.CHILD_SKI_SET')}</option>
             <option value="CHILD_SNOWBOARD_SET">{t('equipment.types.CHILD_SNOWBOARD_SET')}</option>
             <option value="ADULT_SNOWBOARD_SET">{t('equipment.types.ADULT_SNOWBOARD_SET')}</option>
+            <option value="PROFESSIONAL_SNOWBOARD_SET">{t('equipment.types.PROFESSIONAL_SNOWBOARD_SET')}</option>
             <option value="ACCESSORY">{t('equipment.types.ACCESSORY')}</option>
             <option value="VEHICLES">{t('equipment.types.VEHICLES')}</option>
             <option value="QUAD_BIKE">{t('equipment.types.QUAD_BIKE')}</option>
@@ -4671,6 +4740,7 @@ const AdminPage = () => {
             <option value="SKI_TOUR">{t('equipment.types.SKI_TOUR')}</option>
             <option value="SHORT_CARVING_SKIS">{t('equipment.types.SHORT_CARVING_SKIS')}</option>
             <option value="SPLITBOARD_SETUP">{t('equipment.types.SPLITBOARD_SETUP')}</option>
+            <option value="REPAIR_SERVICE">{t('equipment.types.REPAIR_SERVICE')}</option>
           </select>
         </div>
 
@@ -4942,7 +5012,53 @@ const AdminPage = () => {
               <h1 className="text-lg md:text-xl font-bold text-black mb-1 md:mb-2">{t('lessons.title')}</h1>
               <p className="text-sm md:text-base text-black">{t('lessons.subtitle')}</p>
             </div>
+            <div className="flex flex-wrap items-center gap-3 rounded-xl border border-gray-200 bg-white px-4 py-3 shadow-sm">
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-semibold text-black">
+                    {t('lessons.bookingToggle.label')}
+                  </span>
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                      lessonsEnabled
+                        ? 'bg-emerald-100 text-[#08964c]'
+                        : 'bg-red-100 text-red-700'
+                    }`}
+                  >
+                    {lessonsEnabled
+                      ? t('lessons.bookingToggle.enabled')
+                      : t('lessons.bookingToggle.disabled')}
+                  </span>
+                </div>
+                <p className="mt-0.5 text-xs text-gray-600">
+                  {lessonsEnabled
+                    ? t('lessons.bookingToggle.enabledDesc')
+                    : t('lessons.bookingToggle.disabledDesc')}
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={lessonsSettingLoading || lessonsSettingSaving}
+                onClick={() => handleToggleLessonsEnabled(!lessonsEnabled)}
+                className={`cursor-pointer rounded-lg px-4 py-2 text-xs sm:text-sm font-semibold text-white transition-colors disabled:opacity-50 ${
+                  lessonsEnabled
+                    ? 'bg-red-600 hover:bg-red-700'
+                    : 'bg-[#08964c] hover:bg-[#067a3e]'
+                }`}
+              >
+                {lessonsSettingSaving
+                  ? t('lessons.bookingToggle.saving')
+                  : lessonsEnabled
+                    ? t('lessons.bookingToggle.disableBtn')
+                    : t('lessons.bookingToggle.enableBtn')}
+              </button>
+            </div>
           </div>
+          {lessonsSettingError && (
+            <div className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2 text-sm text-red-700">
+              {lessonsSettingError}
+            </div>
+          )}
         </div>
 
         <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 mb-4 flex flex-col gap-3">
@@ -6162,6 +6278,51 @@ const AdminPage = () => {
             </div>
 
             <div>
+              <h2 className="text-[16px] font-semibold text-black mb-4">{t('lessons.bookingToggle.label')}</h2>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-gray-200 bg-gray-50 p-4">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                        lessonsEnabled
+                          ? 'bg-emerald-100 text-[#08964c]'
+                          : 'bg-red-100 text-red-700'
+                      }`}
+                    >
+                      {lessonsEnabled
+                        ? t('lessons.bookingToggle.enabled')
+                        : t('lessons.bookingToggle.disabled')}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-sm text-gray-600">
+                    {lessonsEnabled
+                      ? t('lessons.bookingToggle.enabledDesc')
+                      : t('lessons.bookingToggle.disabledDesc')}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={lessonsSettingLoading || lessonsSettingSaving}
+                  onClick={() => handleToggleLessonsEnabled(!lessonsEnabled)}
+                  className={`cursor-pointer rounded-lg px-4 py-2 text-sm font-semibold text-white transition-colors disabled:opacity-50 ${
+                    lessonsEnabled
+                      ? 'bg-red-600 hover:bg-red-700'
+                      : 'bg-[#08964c] hover:bg-[#067a3e]'
+                  }`}
+                >
+                  {lessonsSettingSaving
+                    ? t('lessons.bookingToggle.saving')
+                    : lessonsEnabled
+                      ? t('lessons.bookingToggle.disableBtn')
+                      : t('lessons.bookingToggle.enableBtn')}
+                </button>
+              </div>
+              {lessonsSettingError && (
+                <p className="mt-2 text-sm text-red-600">{lessonsSettingError}</p>
+              )}
+            </div>
+
+            <div>
               <h2 className="text-[16px] font-semibold text-black mb-4">{t('settings.notifications.title')}</h2>
               <div className="space-y-4">
                 <div className="flex items-center">
@@ -6575,7 +6736,7 @@ const AdminPage = () => {
       'snowboardSetStandard', 'snowboardSetKidsStandard', 'snowboardSetProfessional',
       'boardStandard', 'boardProfessional', 'snowboardBootsStandard',
       'gogglesStandard', 'helmetStandard', 'polesStandard', 'glovesStandard',
-      'jacket', 'pants', 'sledge', 'instructor'
+      'jacket', 'pants', 'sledge', 'instructor', 'repairService'
     ]
 
     const defaultPrices: Record<string, { type: string; includes: string; price: string }> = {
@@ -6587,7 +6748,7 @@ const AdminPage = () => {
       skiBootsStandard: { type: 'standard', includes: 'includesBootsOnly', price: '30 ₾' },
       snowboardSetStandard: { type: 'standard', includes: 'includesBoardBoots', price: '70 ₾' },
       snowboardSetKidsStandard: { type: 'standard', includes: 'includesBoardBoots', price: '60 ₾' },
-      snowboardSetProfessional: { type: 'professional', includes: 'includesBoardBoots', price: '80-150 ₾' },
+      snowboardSetProfessional: { type: 'professional', includes: 'includesBoardBoots', price: '90-150 ₾' },
       boardStandard: { type: 'standard', includes: 'includesBoardOnly', price: '50 ₾' },
       boardProfessional: { type: 'professional', includes: 'includesBoardOnly', price: '70 ₾' },
       snowboardBootsStandard: { type: 'standard', includes: 'includesBootsOnly', price: '40 ₾' },
@@ -6598,7 +6759,8 @@ const AdminPage = () => {
       jacket: { type: 'clothes', includes: 'clothes', price: '20 ₾' },
       pants: { type: 'clothes', includes: 'clothes', price: '20 ₾' },
       sledge: { type: 'forSnow', includes: 'forSnow', price: '30 ₾' },
-      instructor: { type: 'forOnePerson', includes: 'forOnePerson', price: '120 ₾' }
+      instructor: { type: 'forOnePerson', includes: 'forOnePerson', price: '120 ₾' },
+      repairService: { type: 'service', includes: 'repairIncludes', price: '120 ₾' }
     }
 
     const handlePriceChange = (itemKey: string, field: string, value: string) => {
