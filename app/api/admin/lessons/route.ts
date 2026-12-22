@@ -14,10 +14,7 @@ import {
   utcDayStart,
 } from '@/lib/date-range'
 import {
-  doTimeRangesOverlap,
-  findLessonClashesForTeacher,
-  formatEndTime,
-  type LessonClashInfo,
+  computeLessonClashesAndBusyTeachers,
   type LessonTimeCandidate,
 } from '@/lib/lesson-clashes'
 
@@ -99,19 +96,11 @@ export async function GET(request: Request) {
 
       buckets = [
         {
-          where: { AND: [where, { teacherId: null }, { date: { gte: todayCutoff } }] },
+          where: { AND: [where, { date: { gte: todayCutoff } }] },
           orderBy: upcomingOrder,
         },
         {
-          where: { AND: [where, { teacherId: null }, { date: { lt: todayCutoff } }] },
-          orderBy: pastOrder,
-        },
-        {
-          where: { AND: [where, { teacherId: { not: null } }, { date: { gte: todayCutoff } }] },
-          orderBy: upcomingOrder,
-        },
-        {
-          where: { AND: [where, { teacherId: { not: null } }, { date: { lt: todayCutoff } }] },
+          where: { AND: [where, { date: { lt: todayCutoff } }] },
           orderBy: pastOrder,
         },
       ]
@@ -121,16 +110,7 @@ export async function GET(request: Request) {
           ? [{ createdAt: 'desc' }, { id: 'desc' }]
           : [{ date: sort === 'date_asc' ? 'asc' : 'desc' }, { startTime: 'asc' }, { createdAt: 'desc' }, { id: 'desc' }]
 
-      buckets = [
-        {
-          where: { AND: [where, { teacherId: null }] },
-          orderBy,
-        },
-        {
-          where: { AND: [where, { teacherId: { not: null } }] },
-          orderBy,
-        },
-      ]
+      buckets = [{ where, orderBy }]
     }
 
     const counts = await Promise.all(buckets.map((b) => prisma.lesson.count({ where: b.where })))
@@ -216,41 +196,17 @@ export async function GET(request: Request) {
     return NextResponse.json({
       lessons: lessons.map((lesson) => {
         const dateString = formatUtcYmd(lesson.date)
-        const clashes =
-          lesson.teacherId && lesson.status !== LessonStatus.CANCELLED
-            ? findLessonClashesForTeacher(
-                {
-                  id: lesson.id,
-                  date: dateString,
-                  startTime: lesson.startTime,
-                  duration: lesson.duration,
-                },
-                lesson.teacherId,
-                candidates,
-              )
-            : []
-
-        const busyTeachers: Record<string, LessonClashInfo[]> = {}
-        if (lesson.status !== LessonStatus.CANCELLED) {
-          for (const candidate of candidates) {
-            if (!candidate.teacherId || candidate.id === lesson.id) continue
-            if (candidate.date !== dateString) continue
-            if (!doTimeRangesOverlap(lesson.startTime, lesson.duration, candidate.startTime, candidate.duration)) {
-              continue
-            }
-            if (!busyTeachers[candidate.teacherId]) {
-              busyTeachers[candidate.teacherId] = []
-            }
-            busyTeachers[candidate.teacherId].push({
-              id: candidate.id,
-              bookingNumber: candidate.bookingNumber ?? null,
-              customer: candidate.customer?.trim() || '—',
-              startTime: candidate.startTime,
-              endTime: formatEndTime(candidate.startTime, candidate.duration),
-              duration: candidate.duration,
-            })
-          }
-        }
+        const { clashes, busyTeachers } = computeLessonClashesAndBusyTeachers(
+          {
+            id: lesson.id,
+            teacherId: lesson.teacherId,
+            date: dateString,
+            startTime: lesson.startTime,
+            duration: lesson.duration,
+            status: lesson.status,
+          },
+          candidates,
+        )
 
         return {
           id: lesson.id,

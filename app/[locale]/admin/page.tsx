@@ -7,7 +7,11 @@ import { BookingStatus, PaymentStatus, ProductSize, LessonStatus, LessonLevel, L
 import { ProductType } from '@/app/generated/prisma/enums'
 import { z } from 'zod'
 import type { AdminSortOption } from '@/lib/date-range'
-import type { LessonClashInfo } from '@/lib/lesson-clashes'
+import {
+  computeLessonClashesAndBusyTeachers,
+  type LessonClashInfo,
+  type LessonTimeCandidate,
+} from '@/lib/lesson-clashes'
 import { CLOTHING_SIZES, type ItemUnitSpec } from '@/lib/item-specs'
 import DirectVisitorsTab from '@/components/admin/DirectVisitorsTab'
 import SpecialsTab from '@/components/admin/SpecialsTab'
@@ -623,6 +627,7 @@ const AdminPage = () => {
   // Lessons state
   const [lessons, setLessons] = useState<Lesson[]>([])
   const [lessonsLoading, setLessonsLoading] = useState(false)
+  const [updatingLessonTeacherIds, setUpdatingLessonTeacherIds] = useState<Set<string>>(new Set())
   const [lessonsFilter, setLessonsFilter] = useState<string>('all')
   const [lessonsDateFrom, setLessonsDateFrom] = useState<string>('')
   const [lessonsDateTo, setLessonsDateTo] = useState<string>('')
@@ -983,12 +988,12 @@ const AdminPage = () => {
   // Fetch lessons
   const lessonsRequestIdRef = useRef(0)
 
-  const fetchLessons = useCallback(async () => {
+  const fetchLessons = useCallback(async (silent = false) => {
     if ((lessonsDateFrom && !isValidFilterYmd(lessonsDateFrom)) || (lessonsDateTo && !isValidFilterYmd(lessonsDateTo))) {
       return
     }
     const requestId = ++lessonsRequestIdRef.current
-    setLessonsLoading(true)
+    if (!silent) setLessonsLoading(true)
     try {
       const params = new URLSearchParams()
       if (lessonsFilter !== 'all') params.set('status', lessonsFilter)
@@ -1024,6 +1029,30 @@ const AdminPage = () => {
       }
     }
   }, [lessonsFilter, lessonsDateFrom, lessonsDateTo, lessonsSearch, lessonsSort, lessonsPage, showError])
+
+  const applyLessonPatchInPlace = useCallback(
+    (
+      lessonId: string,
+      patch: Partial<Pick<Lesson, 'teacherId' | 'teacher' | 'status'>>,
+      updatedDate?: string,
+      sameDateCandidates?: LessonTimeCandidate[],
+    ) => {
+      setLessons((prev) =>
+        prev.map((lesson) => {
+          const updated = lesson.id === lessonId ? { ...lesson, ...patch } : lesson
+          if (updatedDate && Array.isArray(sameDateCandidates) && updated.date === updatedDate) {
+            const { clashes, busyTeachers } = computeLessonClashesAndBusyTeachers(
+              { ...updated, date: updatedDate },
+              sameDateCandidates,
+            )
+            return { ...updated, clashes, busyTeachers }
+          }
+          return updated
+        }),
+      )
+    },
+    [],
+  )
 
   useEffect(() => {
     if (activeTab === 'lessons') {
@@ -1307,7 +1336,7 @@ const AdminPage = () => {
             } else if (activeTab === 'bookings') {
               fetchBookings()
             } else if (activeTab === 'lessons') {
-              fetchLessons()
+              fetchLessons(true)
             }
           }
         }
@@ -1530,7 +1559,16 @@ const AdminPage = () => {
       } else {
         showSuccess(t('bookings.updateSuccess'))
       }
-      fetchLessons()
+      if (lessonsFilter !== 'all' && lessonsFilter !== newStatus) {
+        fetchLessons(true)
+      } else {
+        applyLessonPatchInPlace(
+          id,
+          { status: json.status ?? newStatus },
+          json.date,
+          json.sameDateCandidates,
+        )
+      }
       if (activeTab === 'dashboard') fetchOverview(true)
       fetchNotifications(false)
     } catch (err) {
@@ -2052,6 +2090,11 @@ const AdminPage = () => {
     teacherId: string | null,
     forceAssign = false,
   ) => {
+    setUpdatingLessonTeacherIds((prev) => {
+      const next = new Set(prev)
+      next.add(lessonId)
+      return next
+    })
     try {
       const response = await fetch(`/api/admin/lessons/${lessonId}`, {
         method: 'PATCH',
@@ -2073,12 +2116,23 @@ const AdminPage = () => {
         throw new Error(json.message || 'Failed to update instructor')
       }
       setTeacherClashModal(null)
+      applyLessonPatchInPlace(
+        lessonId,
+        { teacherId: json.teacherId ?? null, teacher: json.teacher ?? null },
+        json.date,
+        json.sameDateCandidates,
+      )
       showSuccess(t('lessons.instructorUpdated') || 'Instructor updated')
-      fetchLessons()
       if (activeTab === 'dashboard') fetchOverview(true)
       fetchNotifications(false)
     } catch (err) {
       showError(err instanceof Error ? err.message : 'Failed to update instructor')
+    } finally {
+      setUpdatingLessonTeacherIds((prev) => {
+        const next = new Set(prev)
+        next.delete(lessonId)
+        return next
+      })
     }
   }
 
@@ -5361,8 +5415,9 @@ const AdminPage = () => {
                     <div>
                       <select
                         value={lesson.teacherId ?? ''}
+                        disabled={updatingLessonTeacherIds.has(lesson.id)}
                         onChange={(e) => handleLessonTeacherChange(lesson.id, e.target.value || null)}
-                        className={`w-full border rounded-lg px-2.5 py-1.5 text-xs text-black ${
+                        className={`w-full border rounded-lg px-2.5 py-1.5 text-xs text-black disabled:opacity-60 ${
                           hasClashes
                             ? 'border-red-400 bg-white'
                             : isUnassigned
@@ -5543,8 +5598,9 @@ const AdminPage = () => {
                         <td className="px-2 py-2.5 text-xs text-black">
                           <select
                             value={lesson.teacherId ?? ''}
+                            disabled={updatingLessonTeacherIds.has(lesson.id)}
                             onChange={(e) => handleLessonTeacherChange(lesson.id, e.target.value || null)}
-                            className={`w-full max-w-[160px] border rounded px-2 py-1 text-xs text-black ${
+                            className={`w-full max-w-[160px] border rounded px-2 py-1 text-xs text-black disabled:opacity-60 ${
                               hasClashes
                                 ? 'border-red-400 bg-white'
                                 : isUnassigned

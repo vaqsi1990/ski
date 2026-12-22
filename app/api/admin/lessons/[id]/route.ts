@@ -4,7 +4,7 @@ import prisma from '@/lib/prisma'
 import { LessonStatus } from '@/app/generated/prisma/enums'
 import { lessonRecipientsFromJson, sendLessonBookingEmail, sendReviewRequestEmail } from '@/lib/booking-email'
 import { formatUtcYmd, utcDayEnd, utcDayStart } from '@/lib/date-range'
-import { findLessonClashesForTeacher } from '@/lib/lesson-clashes'
+import { findLessonClashesForTeacher, type LessonTimeCandidate } from '@/lib/lesson-clashes'
 
 export const dynamic = 'force-dynamic'
 
@@ -203,12 +203,47 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       }
     }
 
+    const dateYmd = formatUtcYmd(lesson.date)
+    let sameDateCandidates: LessonTimeCandidate[] | undefined
+    if (body.teacherId !== undefined || updateData.status !== undefined) {
+      const sameDateLessons = await prisma.lesson.findMany({
+        where: {
+          teacherId: { not: null },
+          status: { not: LessonStatus.CANCELLED },
+          date: { gte: utcDayStart(dateYmd)!, lte: utcDayEnd(dateYmd)! },
+        },
+        select: {
+          id: true,
+          bookingNumber: true,
+          teacherId: true,
+          date: true,
+          startTime: true,
+          duration: true,
+          status: true,
+          firstName: true,
+          lastName: true,
+        },
+      })
+      sameDateCandidates = sameDateLessons.map((item) => ({
+        id: item.id,
+        bookingNumber: item.bookingNumber,
+        teacherId: item.teacherId,
+        date: formatUtcYmd(item.date),
+        startTime: item.startTime,
+        duration: item.duration,
+        status: item.status,
+        customer: `${item.firstName} ${item.lastName}`.trim(),
+      }))
+    }
+
     return NextResponse.json({
       id: lesson.id,
       bookingNumber: lesson.bookingNumber,
+      date: dateYmd,
       status: lesson.status,
       teacherId: lesson.teacherId,
       teacher: lesson.teacher ? { id: lesson.teacher.id, firstname: lesson.teacher.firstname, lastname: lesson.teacher.lastname } : null,
+      ...(sameDateCandidates !== undefined ? { sameDateCandidates } : {}),
       emailSent,
       emailError,
       message: 'Lesson updated successfully',

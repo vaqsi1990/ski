@@ -124,6 +124,60 @@ export function findLessonClashesForTeacher(
   return clashes
 }
 
+export function computeLessonClashesAndBusyTeachers(
+  lesson: {
+    id: string
+    teacherId?: string | null
+    date: string
+    startTime: string
+    duration: number
+    status: string
+  },
+  candidates: LessonTimeCandidate[],
+): {
+  clashes: LessonClashInfo[]
+  busyTeachers: Record<string, LessonClashInfo[]>
+} {
+  const clashes =
+    lesson.teacherId && lesson.status !== 'CANCELLED'
+      ? findLessonClashesForTeacher(
+          {
+            id: lesson.id,
+            date: lesson.date,
+            startTime: lesson.startTime,
+            duration: lesson.duration,
+          },
+          lesson.teacherId,
+          candidates,
+        )
+      : []
+
+  const busyTeachers: Record<string, LessonClashInfo[]> = {}
+  if (lesson.status !== 'CANCELLED') {
+    for (const candidate of candidates) {
+      if (!candidate.teacherId || candidate.id === lesson.id) continue
+      if (candidate.status === 'CANCELLED') continue
+      if (candidate.date !== lesson.date) continue
+      if (!doTimeRangesOverlap(lesson.startTime, lesson.duration, candidate.startTime, candidate.duration)) {
+        continue
+      }
+      if (!busyTeachers[candidate.teacherId]) {
+        busyTeachers[candidate.teacherId] = []
+      }
+      busyTeachers[candidate.teacherId].push({
+        id: candidate.id,
+        bookingNumber: candidate.bookingNumber ?? null,
+        customer: candidate.customer?.trim() || '—',
+        startTime: candidate.startTime,
+        endTime: formatEndTime(candidate.startTime, candidate.duration),
+        duration: candidate.duration,
+      })
+    }
+  }
+
+  return { clashes, busyTeachers }
+}
+
 export function partitionNonClashingLessonIds(
   targets: LessonTimeCandidate[],
   existingActiveLessons: LessonTimeCandidate[],
