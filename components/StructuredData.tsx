@@ -5,6 +5,7 @@ const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || 'https://skirentfanatic.ge';
 const FACEBOOK_URL = 'https://www.facebook.com/skirentgudauriinstructor';
 const INSTAGRAM_URL = 'https://www.instagram.com/gudauri_ski_rental_fanatic';
 const GOOGLE_MAPS_URL = 'https://maps.google.com/?cid=17433352051075563090';
+const GOOGLE_MAPS_URL_2 = 'https://maps.google.com/?cid=1962422409187090486';
 
 export interface FaqSchemaItem {
   question: string;
@@ -78,7 +79,7 @@ export default function StructuredData({
           url: baseUrl,
           logo: `${baseUrl}/logo2.png`,
           description: globalDescription,
-          sameAs: [FACEBOOK_URL, INSTAGRAM_URL, GOOGLE_MAPS_URL],
+          sameAs: [FACEBOOK_URL, INSTAGRAM_URL, GOOGLE_MAPS_URL, GOOGLE_MAPS_URL_2],
           contactPoint: {
             '@type': 'ContactPoint',
             telephone: '+995577614151',
@@ -220,6 +221,54 @@ export default function StructuredData({
                 },
               },
             ],
+          },
+        },
+        {
+          '@type': 'SportingGoodsStore',
+          '@id': `${baseUrl}/#business-loft-2`,
+          name: 'Ski Rent Fanatic Gudauri — Redco Loft 2',
+          url: baseUrl,
+          image: [`${baseUrl}/images/hero.jpg`, `${baseUrl}/logo2.png`],
+          telephone: '+995577614151',
+          email: 'Fanatic.ski@yahoo.com',
+          priceRange: '₾₾',
+          address: {
+            '@type': 'PostalAddress',
+            streetAddress: 'Redco Loft 2, New Gudauri',
+            addressLocality: 'Gudauri',
+            addressRegion: 'Mtskheta-Mtianeti',
+            postalCode: '4702',
+            addressCountry: 'GE',
+          },
+          geo: {
+            '@type': 'GeoCoordinates',
+            latitude: 42.470281,
+            longitude: 44.493465,
+          },
+          hasMap: GOOGLE_MAPS_URL_2,
+          openingHoursSpecification: [
+            {
+              '@type': 'OpeningHoursSpecification',
+              dayOfWeek: [
+                'Monday',
+                'Tuesday',
+                'Wednesday',
+                'Thursday',
+                'Friday',
+                'Saturday',
+                'Sunday',
+              ],
+              opens: '09:00',
+              closes: '18:00',
+            },
+          ],
+          sameAs: [FACEBOOK_URL, INSTAGRAM_URL, GOOGLE_MAPS_URL_2],
+          areaServed: {
+            '@type': 'City',
+            name: 'Gudauri',
+          },
+          parentOrganization: {
+            '@id': `${baseUrl}/#organization`,
           },
         },
         {

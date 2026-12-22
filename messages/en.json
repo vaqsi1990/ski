@@ -9,7 +9,7 @@
     "questions": "F.A.Q."
   },
   "hero": {
-    "badge": "Gudauri • Redco IV Block",
+    "badge": "Gudauri • Redco IV Block & Redco Loft 2",
     "title": "Ski Rent Fanatic",
     "subtitle": "Best Equipment • Best Prices",
     "cta": "Book Now",
@@ -93,7 +93,7 @@
     "step2": "2. Choose Gear",
     "step2Desc": "Select your skis, board, boots, or clothing.",
     "step3": "3. Confirm Reservation",
-    "step3Desc": "Pick up your fitted gear at our shop in Redco IV Block."
+    "step3Desc": "Pick up your fitted gear at our shops in Redco IV Block or Redco Loft 2."
   },
   "services": {
     "title": "Our Services",
@@ -152,6 +152,7 @@
     "services": "Services",
     "contact": "Contact",
     "location": "Gudauri, Redco IV Block",
+    "location2": "Gudauri, Redco Loft 2",
     "phone": "+995 57761 41 51",
     "email": "Fanatic.ski@yahoo.com",
     "followUs": "Follow us:",
@@ -161,7 +162,7 @@
     "service3": "Accessories",
     "service4": "Professional Lessons",
     "visitTitle": "Find Us in Gudauri",
-    "visitSubtitle": "We are on the ground floor of Redco IV Block, right by the snow.",
+    "visitSubtitle": "Visit us at two convenient locations in New Gudauri — Redco IV Block and Redco Loft 2.",
     "directionsCta": "Open in Google Maps",
     "whatsappCta": "WhatsApp Us",
     "checkBooking": "Check Booking"
@@ -1054,7 +1055,7 @@
     "title": "Frequently Asked Questions",
     "subtitle": "Everything you need to know about renting skis, snowboards, and booking lessons in Gudauri.",
     "q1": "Where is Ski Rent Fanatic located in Gudauri?",
-    "a1": "Our rental shop is on the ground floor of Redco IV Block in New Gudauri, just a few steps from the main gondola lift so you can gear up and head straight to the slopes.",
+    "a1": "We have two rental locations in New Gudauri: Redco IV Block (ground floor, steps from the main gondola) and Redco Loft 2, so you can gear up quickly and head straight to the slopes.",
     "q2": "How much does ski and snowboard rental cost?",
     "a2": "Standard adult ski sets start at 50 ₾ per day, kids' ski sets at 40 ₾ per day, snowboard sets at 70 ₾ per day, ski jackets or pants at 20 ₾ per day, and helmets, goggles, gloves, or poles at 10 ₾ per day. Our price list lets you view live equivalents in GEL, EUR, USD, and RUB at official NBG exchange rates.",
     "q3": "Can I reserve gear or a ski instructor online in advance?",

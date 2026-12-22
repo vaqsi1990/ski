@@ -167,7 +167,26 @@ export default function Footer() {
               {t('contact')}
             </h3>
             <ul className="mt-4 space-y-3 text-sm text-neutral-400">
-              <li>{t('location')}</li>
+              <li>
+                <a
+                  href="https://www.google.com/maps?cid=17433352051075563090"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="transition-colors hover:text-white"
+                >
+                  {t('location')}
+                </a>
+              </li>
+              <li>
+                <a
+                  href="https://www.google.com/maps?cid=1962422409187090486"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="transition-colors hover:text-white"
+                >
+                  {t('location2')}
+                </a>
+              </li>
               <li>
                 <a href="tel:+995577614151" className="transition-colors hover:text-white">
                   {t('phone')}

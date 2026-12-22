@@ -1,10 +1,32 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import { useTranslations } from 'next-intl';
+
+const LOCATIONS = [
+  {
+    id: 'redco-iv',
+    labelKey: 'location' as const,
+    iframeTitle: 'Ski Rent Fanatic Gudauri — Redco IV Block',
+    embedUrl:
+      'https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d23544.500425830145!2d44.47095743661278!3d42.468958269186786!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x4045290033ec08f1%3A0xf1efb55318afbe52!2sSki%20Rent%20Fanatic!5e0!3m2!1sen!2sge!4v1766525742701!5m2!1sen!2sge',
+    mapsUrl:
+      'https://www.google.com/maps?cid=17433352051075563090&g_mp=CiVnb29nbGUubWFwcy5wbGFjZXMudjEuUGxhY2VzLkdldFBsYWNlEAMYASAF',
+  },
+  {
+    id: 'redco-loft-2',
+    labelKey: 'location2' as const,
+    iframeTitle: 'Ski Rent Fanatic Gudauri — Redco Loft 2',
+    embedUrl:
+      'https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d252.05896397669315!2d44.493465113549!3d42.47028059805101!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x404529c44e55801b%3A0x1b3becc8a6dce036!2sSki%20Rent%20Fanatic!5e0!3m2!1sen!2sge!4v1797965443881!5m2!1sen!2sge',
+    mapsUrl: 'https://www.google.com/maps?cid=1962422409187090486',
+  },
+] as const;
 
 export default function Map() {
   const t = useTranslations('footer');
+  const [activeIndex, setActiveIndex] = useState(0);
+  const activeLocation = LOCATIONS[activeIndex];
 
   return (
     <section className="border-t border-neutral-200 bg-white py-14 sm:py-16">
@@ -21,23 +43,40 @@ export default function Map() {
             </p>
 
             <dl className="mt-6 space-y-3 text-sm text-neutral-700">
-              <div className="flex items-center gap-3">
-                <dt className="sr-only">{t('contact')}</dt>
-                <svg
-                  className="h-4 w-4 shrink-0 text-[#08964c]"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z" />
-                  <circle cx="12" cy="10" r="3" />
-                </svg>
-                <dd>{t('location')}</dd>
-              </div>
+              {LOCATIONS.map((loc, idx) => {
+                const isActive = idx === activeIndex;
+                return (
+                  <div key={loc.id} className="flex items-center gap-3">
+                    <dt className="sr-only">{t('contact')}</dt>
+                    <svg
+                      className="h-4 w-4 shrink-0 text-[#08964c]"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z" />
+                      <circle cx="12" cy="10" r="3" />
+                    </svg>
+                    <dd>
+                      <button
+                        type="button"
+                        onClick={() => setActiveIndex(idx)}
+                        className={`cursor-pointer text-left transition-colors ${
+                          isActive
+                            ? 'font-semibold text-[#08964c]'
+                            : 'text-neutral-700 hover:text-[#08964c]'
+                        }`}
+                      >
+                        {t(loc.labelKey)}
+                      </button>
+                    </dd>
+                  </div>
+                );
+              })}
 
               <div className="flex items-center gap-3">
                 <dt className="sr-only">Phone</dt>
@@ -99,7 +138,7 @@ export default function Map() {
                 {t('whatsappCta')}
               </a>
               <a
-                href="https://www.google.com/maps?cid=17433352051075563090&g_mp=CiVnb29nbGUubWFwcy5wbGFjZXMudjEuUGxhY2VzLkdldFBsYWNlEAMYASAF"
+                href={activeLocation.mapsUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-2 rounded-lg border border-neutral-300 bg-white px-5 py-2.5 text-sm font-semibold text-neutral-800 transition-colors hover:bg-neutral-50"
@@ -130,15 +169,39 @@ export default function Map() {
           </div>
 
           {/* Right Column: Google Map */}
-          <div className="h-[360px] overflow-hidden rounded-xl border border-neutral-200 sm:h-[420px] lg:col-span-7">
-            <iframe
-              title="Ski Rent Fanatic Gudauri Location"
-              src="https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d23544.500425830145!2d44.47095743661278!3d42.468958269186786!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x4045290033ec08f1%3A0xf1efb55318afbe52!2sSki%20Rent%20Fanatic!5e0!3m2!1sen!2sge!4v1766525742701!5m2!1sen!2sge"
-              className="h-full w-full border-0"
-              loading="lazy"
-              referrerPolicy="no-referrer-when-downgrade"
-              allowFullScreen
-            />
+          <div className="flex flex-col gap-3 lg:col-span-7">
+            <div role="tablist" className="flex flex-wrap gap-2">
+              {LOCATIONS.map((loc, idx) => {
+                const isActive = idx === activeIndex;
+                return (
+                  <button
+                    key={loc.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    onClick={() => setActiveIndex(idx)}
+                    className={`cursor-pointer rounded-lg border px-4 py-2 text-sm font-medium transition-colors ${
+                      isActive
+                        ? 'border-[#08964c] bg-[#08964c] text-white'
+                        : 'border-neutral-200 bg-neutral-50 text-neutral-700 hover:bg-neutral-100'
+                    }`}
+                  >
+                    {t(loc.labelKey)}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="h-[360px] overflow-hidden rounded-xl border border-neutral-200 sm:h-[420px]">
+              <iframe
+                key={activeLocation.id}
+                title={activeLocation.iframeTitle}
+                src={activeLocation.embedUrl}
+                className="h-full w-full border-0"
+                loading="lazy"
+                referrerPolicy="strict-origin-when-cross-origin"
+                allowFullScreen
+              />
+            </div>
           </div>
         </div>
       </div>

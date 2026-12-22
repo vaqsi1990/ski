@@ -212,7 +212,7 @@ function downloadIcsFile(summary: ConfirmedSummary) {
     `DTSTART;VALUE=DATE:${startCompact}`,
     `DTEND;VALUE=DATE:${endCompact}`,
     `SUMMARY:Ski Rent Fanatic Pickup (${summary.bookingNumber})`,
-    'LOCATION:Redco IV Block, New Gudauri, Georgia',
+    'LOCATION:Redco IV Block / Redco Loft 2, New Gudauri, Georgia',
     `DESCRIPTION:Booking ${summary.bookingNumber}${summary.startTime ? ` at ${summary.startTime}` : ''} — Total ${summary.grandTotal} GEL (Pay on site). Phone: +995577614151`,
     'END:VEVENT',
     'END:VCALENDAR',
