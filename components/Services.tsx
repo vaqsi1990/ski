@@ -124,9 +124,10 @@ export default function Services() {
               <Image
                 src="/images/hero.jpg"
                 alt="Ski Rent Fanatic Gudauri Shop"
-                fill
+                width={1600}
+                height={914}
                 sizes="(max-width: 1024px) 100vw, 33vw"
-                className="object-cover object-center"
+                className="h-full w-full object-cover object-center"
               />
             </div>
           </div>

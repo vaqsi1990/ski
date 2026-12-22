@@ -68,7 +68,7 @@ export default function BrandsShowcase() {
                   alt={`${brand.name} ski and snowboard rental in Gudauri`}
                   width={260}
                   height={120}
-                  priority
+                  unoptimized
                   className="h-auto max-h-24 w-auto max-w-full object-contain transition-transform duration-300 group-hover:scale-105"
                 />
               </div>

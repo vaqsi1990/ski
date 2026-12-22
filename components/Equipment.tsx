@@ -75,6 +75,7 @@ export default function Equipment() {
             <Link
               key={card.key}
               href={card.href}
+              style={{ position: 'relative', overflow: 'hidden' }}
               className="group relative block aspect-[5/7] overflow-hidden rounded-2xl bg-neutral-200 shadow-sm transition-shadow duration-300 hover:shadow-md"
             >
               <Image

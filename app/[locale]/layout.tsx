@@ -21,6 +21,49 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 })
 
+const CSS_RECOVERY_SCRIPT = `
+(function () {
+  function recoverCss() {
+    try {
+      var loaded = getComputedStyle(document.documentElement)
+        .getPropertyValue('--app-css-loaded')
+        .trim();
+      if (loaded === '1') return;
+
+      var key = '__srf_css_retry';
+      var now = Date.now();
+      var last = Number(sessionStorage.getItem(key) || '0');
+      if (now - last < 60000) return;
+
+      var link = document.querySelector('link[rel="stylesheet"][href*="/_next/static/"]');
+      if (!link || !link.href) return;
+
+      sessionStorage.setItem(key, String(now));
+      var href = link.href;
+      fetch(href, { cache: 'reload', credentials: 'same-origin' })
+        .then(function (r) {
+          var ct = r.headers.get('content-type') || '';
+          if (r.ok && ct.indexOf('text/css') !== -1) {
+            var retry = document.createElement('link');
+            retry.rel = 'stylesheet';
+            retry.href = href + (href.indexOf('?') === -1 ? '?' : '&') + '_r=' + now;
+            document.head.appendChild(retry);
+          } else if (r.status === 404 || ct.indexOf('text/css') === -1) {
+            window.location.reload();
+          }
+        })
+        .catch(function () {});
+    } catch (e) {}
+  }
+
+  if (document.readyState === 'complete') {
+    recoverCss();
+  } else {
+    window.addEventListener('load', recoverCss, { once: true });
+  }
+})();
+`;
+
 export function generateStaticParams() {
   return routing.locales.map((locale) => ({ locale }));
 }
@@ -98,6 +141,7 @@ export default async function LocaleLayout({
     <html lang={htmlLang}>
       <body className={`${geistSans.variable} ${geistMono.variable} antialiased`}>
         <StructuredData locale={locale} type="home" scope="global" />
+        <script dangerouslySetInnerHTML={{ __html: CSS_RECOVERY_SCRIPT }} />
         <NextIntlClientProvider messages={messages}>
           <Header />
           {children}

@@ -61,7 +61,10 @@ export default function Hero() {
   }, []);
 
   return (
-    <section className="relative h-[78svh] min-h-[520px] max-h-[850px] w-full overflow-hidden bg-neutral-900 sm:h-[80vh] sm:min-h-[600px]">
+    <section
+      style={{ position: "relative", overflow: "hidden" }}
+      className="relative h-[78svh] min-h-[520px] max-h-[850px] w-full overflow-hidden bg-neutral-900 sm:h-[80vh] sm:min-h-[600px]"
+    >
       <video
         ref={videoRef}
         src="/ski.mp4"
@@ -69,11 +72,12 @@ export default function Hero() {
         loop
         muted
         playsInline
-        preload="auto"
+        preload="metadata"
         poster="/images/ski-poster.jpg"
         disablePictureInPicture
         controls={false}
         aria-label={t("alt")}
+        style={{ maxWidth: "100%" }}
         className="hero-video pointer-events-none absolute inset-0 h-full w-full object-cover object-center select-none"
       />
 

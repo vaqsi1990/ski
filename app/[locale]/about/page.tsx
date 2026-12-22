@@ -277,6 +277,7 @@ const AboutPage = () => {
               type="button"
               onClick={() => setActiveImageIndex(0)}
               aria-label="Open gallery image 1"
+              style={{ position: 'relative', overflow: 'hidden' }}
               className="md:col-span-7 relative group overflow-hidden rounded-2xl border border-slate-200/80 shadow-sm hover:shadow-md transition-shadow duration-300 aspect-[16/10] md:aspect-auto md:h-[420px] bg-slate-100 text-left cursor-pointer"
             >
               <Image
@@ -298,6 +299,7 @@ const AboutPage = () => {
                 type="button"
                 onClick={() => setActiveImageIndex(1)}
                 aria-label="Open gallery image 2"
+                style={{ position: 'relative', overflow: 'hidden' }}
                 className="col-span-2 relative group overflow-hidden rounded-2xl border border-slate-200/80 shadow-sm hover:shadow-md transition-shadow duration-300 aspect-[16/10] md:aspect-auto md:h-full bg-slate-100 text-left cursor-pointer"
               >
                 <Image
@@ -317,6 +319,7 @@ const AboutPage = () => {
                 type="button"
                 onClick={() => setActiveImageIndex(2)}
                 aria-label="Open gallery image 3"
+                style={{ position: 'relative', overflow: 'hidden' }}
                 className="relative group overflow-hidden rounded-2xl border border-slate-200/80 shadow-sm hover:shadow-md transition-shadow duration-300 aspect-[4/3] md:aspect-auto md:h-full bg-slate-100 text-left cursor-pointer"
               >
                 <Image
@@ -336,6 +339,7 @@ const AboutPage = () => {
                 type="button"
                 onClick={() => setActiveImageIndex(3)}
                 aria-label="Open gallery image 4"
+                style={{ position: 'relative', overflow: 'hidden' }}
                 className="relative group overflow-hidden rounded-2xl border border-slate-200/80 shadow-sm hover:shadow-md transition-shadow duration-300 aspect-[4/3] md:aspect-auto md:h-full bg-slate-100 text-left cursor-pointer"
               >
                 <Image
@@ -482,6 +486,7 @@ const AboutPage = () => {
                 type="button"
                 onClick={() => setActiveImageIndex(idx)}
                 aria-label={`View image ${idx + 1}`}
+                style={{ position: 'relative', overflow: 'hidden' }}
                 className={`relative w-16 h-12 rounded-lg overflow-hidden flex-shrink-0 transition-all cursor-pointer ${
                   idx === activeImageIndex
                     ? 'ring-2 ring-[#08964c] opacity-100'

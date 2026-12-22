@@ -7,6 +7,7 @@ html {
 :root {
   --background: #fcfcfb;
   --foreground: #171717;
+  --app-css-loaded: 1;
 }
 
 @theme inline {

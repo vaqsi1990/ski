@@ -13,7 +13,8 @@ const nextConfig: NextConfig = {
     ],
   },
   images: {
-    formats: ['image/avif', 'image/webp'],
+    formats: ['image/webp'],
+    minimumCacheTTL: 2678400,
     remotePatterns: [
       {
         protocol: "https",
@@ -31,6 +32,21 @@ const nextConfig: NextConfig = {
       },
     ],
   },
+  async redirects() {
+    return [
+      {
+        source: '/:path*',
+        has: [
+          {
+            type: 'host',
+            value: 'www.skirentfanatic.ge',
+          },
+        ],
+        destination: 'https://skirentfanatic.ge/:path*',
+        permanent: true,
+      },
+    ];
+  },
   async headers() {
     return [
       {
@@ -44,6 +60,10 @@ const nextConfig: NextConfig = {
             key: 'Referrer-Policy',
             value: 'strict-origin-when-cross-origin',
           },
+          {
+            key: 'Content-Security-Policy',
+            value: 'upgrade-insecure-requests',
+          },
         ],
       },
       {
@@ -56,7 +76,16 @@ const nextConfig: NextConfig = {
         ],
       },
       {
-        source: '/images/ski-poster.jpg',
+        source: '/images/:path*',
+        headers: [
+          {
+            key: 'Cache-Control',
+            value: 'public, max-age=604800, stale-while-revalidate=86400',
+          },
+        ],
+      },
+      {
+        source: '/logos/:path*',
         headers: [
           {
             key: 'Cache-Control',
