@@ -8,6 +8,8 @@ import {
   getAgreementUiCopy,
   normalizeAgreementLocale,
   type RentalAgreementDto,
+  stripBidiChars,
+  stripTermsHeader,
 } from '@/lib/rental-agreement'
 
 const PAGE_WIDTH = 595.28
@@ -20,7 +22,7 @@ const BRAND_GREEN = rgb(8 / 255, 150 / 255, 76 / 255)
 const DARK_TEXT = rgb(17 / 255, 24 / 255, 39 / 255)
 const MUTED_TEXT = rgb(107 / 255, 114 / 255, 128 / 255)
 const BORDER_GRAY = rgb(209 / 255, 213 / 255, 219 / 255)
-const LIGHT_BG = rgb(249 / 255, 250 / 251, 251 / 255)
+const LIGHT_BG = rgb(249 / 255, 250 / 255, 251 / 255)
 const EMERALD_BG = rgb(236 / 255, 253 / 255, 245 / 255)
 const AMBER_BG = rgb(254 / 255, 243 / 255, 199 / 255)
 const AMBER_TEXT = rgb(146 / 255, 64 / 255, 14 / 255)
@@ -55,7 +57,7 @@ async function loadLogoPng(): Promise<Uint8Array | null> {
 }
 
 function sanitizeForFont(text: string, supportedCodePoints: Set<number>): string {
-  const normalized = text
+  const normalized = stripBidiChars(text)
     .replace(/\r\n/g, '\n')
     .replace(/\r/g, '\n')
     .replace(/\t/g, '  ')
@@ -195,12 +197,11 @@ export async function generateAgreementPdf(
   const { regular: regularBytes, bold: boldBytes } = await loadFonts()
   const regularFont = await pdfDoc.embedFont(regularBytes, { subset: true })
   const boldFont = await pdfDoc.embedFont(boldBytes, { subset: true })
-  const supported = new Set<number>([
-    ...regularFont.getCharacterSet(),
-    ...boldFont.getCharacterSet(),
-  ])
+  const regularSupported = new Set<number>(regularFont.getCharacterSet())
+  const boldSupported = new Set<number>(boldFont.getCharacterSet())
 
-  const s = (text: string) => sanitizeForFont(text, supported)
+  const sReg = (text: string) => sanitizeForFont(text, regularSupported)
+  const sBold = (text: string) => sanitizeForFont(text, boldSupported)
 
   const pages: PDFPage[] = []
   let page = pdfDoc.addPage([PAGE_WIDTH, PAGE_HEIGHT])
@@ -230,11 +231,12 @@ export async function generateAgreementPdf(
 
   // Header Row: Logo + Brand + Status/Ref Pills
   const logoBytes = await loadLogoPng()
+  const logoSize = 36
+  let hasLogo = false
   let headerTextX = MARGIN
   if (logoBytes) {
     try {
       const logoImg = await pdfDoc.embedPng(logoBytes)
-      const logoSize = 36
       page.drawImage(logoImg, {
         x: MARGIN,
         y: y - logoSize,
@@ -242,30 +244,16 @@ export async function generateAgreementPdf(
         height: logoSize,
       })
       headerTextX = MARGIN + logoSize + 10
+      hasLogo = true
     } catch {
       headerTextX = MARGIN
     }
   }
 
-  page.drawText('SKI RENT FANATIC', {
-    x: headerTextX,
-    y: y - 14,
-    size: 13,
-    font: boldFont,
-    color: DARK_TEXT,
-  })
-  page.drawText(s(terms.shopLine), {
-    x: headerTextX,
-    y: y - 29,
-    size: 8.5,
-    font: regularFont,
-    color: MUTED_TEXT,
-  })
-
-  const refLabel = s(
+  const refLabel = sBold(
     snapshot.source === 'DIRECT_VISITOR' ? copy.walkInBadge : snapshot.reference || 'BOOKING',
   )
-  const statusLabel = agreement.status === 'SIGNED' ? 'SIGNED' : 'PENDING'
+  const statusLabel = sBold(agreement.status === 'SIGNED' ? 'SIGNED' : 'PENDING')
   const refWidth = boldFont.widthOfTextAtSize(refLabel, 8.5) + 14
   const statusWidth = boldFont.widthOfTextAtSize(statusLabel, 8.5) + 14
 
@@ -305,7 +293,30 @@ export async function generateAgreementPdf(
     color: DARK_TEXT,
   })
 
-  y -= 50
+  page.drawText('SKI RENT FANATIC', {
+    x: headerTextX,
+    y: y - 14,
+    size: 13,
+    font: boldFont,
+    color: DARK_TEXT,
+  })
+
+  const maxShopWidth = Math.max(120, refX - headerTextX - 10)
+  const shopLines = wrapText(sReg(terms.shopLine), regularFont, 8.5, maxShopWidth)
+  let shopLineY = y - 28
+  for (const sLine of shopLines) {
+    page.drawText(sLine, {
+      x: headerTextX,
+      y: shopLineY,
+      size: 8.5,
+      font: regularFont,
+      color: MUTED_TEXT,
+    })
+    shopLineY -= 10.5
+  }
+
+  const textHeight = 28 + Math.max(0, shopLines.length - 1) * 10.5 + 8
+  y -= Math.max(hasLogo ? logoSize : 0, textHeight) + 12
 
   // Divider + Contract Title
   page.drawLine({
@@ -316,7 +327,7 @@ export async function generateAgreementPdf(
   })
   y -= 20
 
-  const titleLines = wrapText(s(terms.title), boldFont, 15, CONTENT_WIDTH)
+  const titleLines = wrapText(sBold(terms.title), boldFont, 15, CONTENT_WIDTH)
   for (const line of titleLines) {
     ensureSpace(22)
     page.drawText(line, {
@@ -333,7 +344,7 @@ export async function generateAgreementPdf(
   // Section Helper
   const drawSectionHeading = (label: string) => {
     ensureSpace(24)
-    page.drawText(s(label.toUpperCase()), {
+    page.drawText(sBold(label.toUpperCase()), {
       x: MARGIN,
       y,
       size: 9.5,
@@ -366,20 +377,20 @@ export async function generateAgreementPdf(
     rightLabel: string,
     rightValue: string,
   ) => {
-    const lLines = wrapText(s(leftValue || '—'), boldFont, 9.5, colWidth)
-    const rLines = wrapText(s(rightValue || '—'), boldFont, 9.5, colWidth)
+    const lLines = wrapText(sBold(leftValue || '—'), boldFont, 9.5, colWidth)
+    const rLines = wrapText(sBold(rightValue || '—'), boldFont, 9.5, colWidth)
     const rowLines = Math.max(lLines.length, rLines.length, 1)
     const needed = 12 + rowLines * 12 + 8
     ensureSpace(needed)
 
-    page.drawText(s(leftLabel), {
+    page.drawText(sReg(leftLabel), {
       x: MARGIN,
       y,
       size: 8,
       font: regularFont,
       color: MUTED_TEXT,
     })
-    page.drawText(s(rightLabel), {
+    page.drawText(sReg(rightLabel), {
       x: MARGIN + colWidth + colGap,
       y,
       size: 8,
@@ -435,9 +446,9 @@ export async function generateAgreementPdf(
     const guestText = snapshot.participants
       .map((p, idx) => `${idx + 1}. ${p.name}${p.personalId ? ` (${p.personalId})` : ''}`)
       .join(', ')
-    const guestLines = wrapText(s(guestText), regularFont, 8.8, CONTENT_WIDTH)
+    const guestLines = wrapText(sReg(guestText), regularFont, 8.8, CONTENT_WIDTH)
     ensureSpace(14 + guestLines.length * 11.5)
-    page.drawText(s(`${copy.fields.participants}:`), {
+    page.drawText(sReg(`${copy.fields.participants}:`), {
       x: MARGIN,
       y,
       size: 8,
@@ -460,7 +471,7 @@ export async function generateAgreementPdf(
 
   // Equipment Items
   ensureSpace(24)
-  page.drawText(s(copy.fields.equipment), {
+  page.drawText(sReg(copy.fields.equipment), {
     x: MARGIN,
     y,
     size: 8,
@@ -476,7 +487,7 @@ export async function generateAgreementPdf(
     for (const item of snapshot.items) {
       const prefix = item.quantity > 1 ? `${item.quantity}x ` : ''
       const lineText = `${prefix}${item.label}${item.details ? ` — ${item.details}` : ''}`
-      const itemLines = wrapText(s(`• ${lineText}`), regularFont, 9, CONTENT_WIDTH - 8)
+      const itemLines = wrapText(sReg(`• ${lineText}`), regularFont, 9, CONTENT_WIDTH - 8)
       ensureSpace(itemLines.length * 12 + 2)
       for (const line of itemLines) {
         page.drawText(line, {
@@ -496,17 +507,19 @@ export async function generateAgreementPdf(
   drawSectionHeading(copy.termsTitle)
 
   if (agreement.status === 'SIGNED' && agreement.termsText) {
-    const rawLines = s(agreement.termsText).split('\n')
+    const bodyOnlyTerms = stripTermsHeader(agreement.termsText, terms.title, terms.shopLine)
+    const rawLines = bodyOnlyTerms.split('\n')
     for (const rawLine of rawLines) {
       const trimmed = rawLine.trim()
       if (!trimmed) {
         y -= 5
         continue
       }
-      const isHeading = /^\d+\.\s/.test(trimmed) || trimmed === s(terms.title)
+      const isHeading = /^\d+\.\s/.test(trimmed) || trimmed === terms.title.trim()
       const lineFont = isHeading ? boldFont : regularFont
       const lineSize = isHeading ? 9.2 : 8.6
-      const wrapped = wrapText(trimmed, lineFont, lineSize, CONTENT_WIDTH)
+      const cleanLine = isHeading ? sBold(trimmed) : sReg(trimmed)
+      const wrapped = wrapText(cleanLine, lineFont, lineSize, CONTENT_WIDTH)
       ensureSpace(wrapped.length * 11.5 + 2)
       for (const w of wrapped) {
         page.drawText(w, {
@@ -522,8 +535,8 @@ export async function generateAgreementPdf(
     }
   } else {
     for (const clause of terms.clauses) {
-      const headingLines = wrapText(s(clause.heading), boldFont, 9.2, CONTENT_WIDTH)
-      const bodyLines = wrapText(s(clause.body), regularFont, 8.6, CONTENT_WIDTH)
+      const headingLines = wrapText(sBold(clause.heading), boldFont, 9.2, CONTENT_WIDTH)
+      const bodyLines = wrapText(sReg(clause.body), regularFont, 8.6, CONTENT_WIDTH)
       ensureSpace(headingLines.length * 12 + bodyLines.length * 11.5 + 6)
 
       for (const hLine of headingLines) {
@@ -553,7 +566,7 @@ export async function generateAgreementPdf(
   y -= 6
 
   // Signature Block (kept together)
-  ensureSpace(175)
+  ensureSpace(220)
   drawSectionHeading(copy.signatureTitle)
 
   drawKeyValPair(
@@ -597,7 +610,7 @@ export async function generateAgreementPdf(
       // Ignore malformed image if any
     }
   } else {
-    const unsignedNote = s(copy.signaturePlaceholder)
+    const unsignedNote = sReg(copy.signaturePlaceholder)
     const noteWidth = regularFont.widthOfTextAtSize(unsignedNote, 9)
     page.drawText(unsignedNote, {
       x: MARGIN + Math.max(12, (CONTENT_WIDTH - noteWidth) / 2),
@@ -610,7 +623,7 @@ export async function generateAgreementPdf(
 
   // Page Footers
   const totalPages = pages.length
-  const footerRef = s(
+  const footerRef = sReg(
     snapshot.source === 'DIRECT_VISITOR' ? copy.walkInBadge : snapshot.reference || agreement.id.slice(0, 8),
   )
   pages.forEach((p, idx) => {
@@ -621,7 +634,7 @@ export async function generateAgreementPdf(
       thickness: 0.5,
       color: BORDER_GRAY,
     })
-    p.drawText(s(`Ski Rent Fanatic · ${footerRef}`), {
+    p.drawText(sReg(`Ski Rent Fanatic · ${footerRef}`), {
       x: MARGIN,
       y: footerY,
       size: 8,

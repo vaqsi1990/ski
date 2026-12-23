@@ -220,7 +220,7 @@ export default function BookingAgreementManager({
       document.body.appendChild(link)
       link.click()
       link.remove()
-      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000)
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000)
     } catch (err) {
       console.error(err)
       setError(err instanceof Error ? err.message : t('agreement.downloadPdfError'))
@@ -378,7 +378,7 @@ export default function BookingAgreementManager({
             <button
               type="button"
               disabled={generating}
-              onClick={() => setSigningInPlace(true)}
+              onClick={() => handleGenerate(false, true)}
               className="px-4 py-2.5 rounded-lg text-xs sm:text-sm font-bold bg-[#08964c] text-white hover:bg-[#067a3e] disabled:opacity-50 transition-colors shadow-xs"
             >
               ✍️ {t('agreement.handToClientButton')}

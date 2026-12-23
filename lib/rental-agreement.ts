@@ -147,6 +147,12 @@ export function areAgreementSummariesEqual(
   )
 }
 
+const BIDI_CONTROL_RE = /[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g
+
+export function stripBidiChars(value: string): string {
+  return value.replace(BIDI_CONTROL_RE, '').replace(/\u00A0/g, ' ')
+}
+
 function normalizeSnapshot(raw: unknown): AgreementSnapshot {
   const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
   const participantsRaw = Array.isArray(obj.participants) ? obj.participants : []
@@ -154,10 +160,10 @@ function normalizeSnapshot(raw: unknown): AgreementSnapshot {
 
   return {
     source: obj.source === 'DIRECT_VISITOR' ? 'DIRECT_VISITOR' : 'BOOKING',
-    reference: typeof obj.reference === 'string' ? obj.reference : '',
-    customerName: typeof obj.customerName === 'string' ? obj.customerName : '',
-    phoneNumber: typeof obj.phoneNumber === 'string' ? obj.phoneNumber : '',
-    personalId: typeof obj.personalId === 'string' ? obj.personalId : '',
+    reference: typeof obj.reference === 'string' ? stripBidiChars(obj.reference) : '',
+    customerName: typeof obj.customerName === 'string' ? stripBidiChars(obj.customerName) : '',
+    phoneNumber: typeof obj.phoneNumber === 'string' ? stripBidiChars(obj.phoneNumber) : '',
+    personalId: typeof obj.personalId === 'string' ? stripBidiChars(obj.personalId) : '',
     startDate: typeof obj.startDate === 'string' ? obj.startDate : '',
     endDate: typeof obj.endDate === 'string' ? obj.endDate : '',
     days: typeof obj.days === 'number' && Number.isFinite(obj.days) ? obj.days : 1,
@@ -167,28 +173,36 @@ function normalizeSnapshot(raw: unknown): AgreementSnapshot {
         : 1,
     participants: participantsRaw
       .filter((entry): entry is Record<string, unknown> => Boolean(entry) && typeof entry === 'object')
-      .map((entry) => ({
-        name: typeof entry.name === 'string' ? entry.name : '',
-        ...(typeof entry.phoneNumber === 'string' && entry.phoneNumber
-          ? { phoneNumber: entry.phoneNumber }
-          : {}),
-        ...(typeof entry.personalId === 'string' && entry.personalId
-          ? { personalId: entry.personalId }
-          : {}),
-      })),
+      .map((entry) => {
+        const cleanPhone =
+          typeof entry.phoneNumber === 'string' ? stripBidiChars(entry.phoneNumber) : ''
+        const cleanPid =
+          typeof entry.personalId === 'string' ? stripBidiChars(entry.personalId) : ''
+        return {
+          name: typeof entry.name === 'string' ? stripBidiChars(entry.name) : '',
+          ...(cleanPhone ? { phoneNumber: cleanPhone } : {}),
+          ...(cleanPid ? { personalId: cleanPid } : {}),
+        }
+      }),
     items: itemsRaw
       .filter((entry): entry is Record<string, unknown> => Boolean(entry) && typeof entry === 'object')
-      .map((entry) => ({
-        label: typeof entry.label === 'string' ? entry.label : '',
-        quantity:
-          typeof entry.quantity === 'number' && Number.isFinite(entry.quantity)
-            ? entry.quantity
-            : 1,
-        ...(typeof entry.details === 'string' && entry.details ? { details: entry.details } : {}),
-      })),
+      .map((entry) => {
+        const cleanDetails =
+          typeof entry.details === 'string' ? stripBidiChars(entry.details) : ''
+        return {
+          label: typeof entry.label === 'string' ? stripBidiChars(entry.label) : '',
+          quantity:
+            typeof entry.quantity === 'number' && Number.isFinite(entry.quantity)
+              ? entry.quantity
+              : 1,
+          ...(cleanDetails ? { details: cleanDetails } : {}),
+        }
+      }),
     totalPrice:
       typeof obj.totalPrice === 'number' && Number.isFinite(obj.totalPrice) ? obj.totalPrice : 0,
-    ...(typeof obj.notes === 'string' && obj.notes ? { notes: obj.notes } : {}),
+    ...(typeof obj.notes === 'string' && stripBidiChars(obj.notes)
+      ? { notes: stripBidiChars(obj.notes) }
+      : {}),
   }
 }
 
@@ -309,7 +323,12 @@ export function buildBookingAgreementSnapshot(booking: {
   }
 
   const items: AgreementSnapshotItem[] = booking.products.map((bp) => {
-    const typeLabel = bp.product.type.replace(/_/g, ' ')
+    const typeLabel = bp.product.type
+      .toLowerCase()
+      .split('_')
+      .filter(Boolean)
+      .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+      .join(' ')
     const tier = bp.product.professional
       ? 'Pro'
       : bp.product.standard
@@ -404,7 +423,7 @@ const TERMS_BY_LOCALE: Record<AgreementLocale, Omit<AgreementTermsContent, 'plai
   en: {
     title: 'Equipment Rental & Liability Agreement',
     subtitle: 'Please review the rental summary and terms below, then sign with your finger.',
-    shopLine: 'Ski Rent Fanatic · New Gudauri, Redco IV Block, Ground Floor',
+    shopLine: 'Ski Rent Fanatic · New Gudauri, Redco IV Block & Redco Loft 2',
     clauses: [
       {
         heading: '1. Equipment Condition & Inspection',
@@ -431,7 +450,7 @@ const TERMS_BY_LOCALE: Record<AgreementLocale, Omit<AgreementTermsContent, 'plai
   ka: {
     title: 'აღჭურვილობის ქირავნობისა და პასუხისმგებლობის ხელშეკრულება',
     subtitle: 'გთხოვთ გაეცნოთ ქირავნობის დეტალებსა და პირობებს და მოაწეროთ ხელი თითით.',
-    shopLine: 'Ski Rent Fanatic · ახალი გუდაური, რედკო IV ბლოკი, პირველი სართული',
+    shopLine: 'Ski Rent Fanatic · ახალი გუდაური, რედკო IV ბლოკი და რედკო ლოფტ 2',
     clauses: [
       {
         heading: '1. აღჭურვილობის მდგომარეობა და შემოწმება',
@@ -458,7 +477,7 @@ const TERMS_BY_LOCALE: Record<AgreementLocale, Omit<AgreementTermsContent, 'plai
   ru: {
     title: 'Договор аренды снаряжения и ответственности',
     subtitle: 'Пожалуйста, ознакомьтесь с деталями аренды и условиями ниже, затем распишитесь пальцем.',
-    shopLine: 'Ski Rent Fanatic · Новый Гудаури, блок Redco IV, первый этаж',
+    shopLine: 'Ski Rent Fanatic · Новый Гудаури, Redco IV Блок и Redco Loft 2',
     clauses: [
       {
         heading: '1. Состояние и осмотр снаряжения',
@@ -497,6 +516,34 @@ export function getAgreementTerms(locale: AgreementLocale): AgreementTermsConten
     ...base,
     plainText: plainText.trim(),
   }
+}
+
+export function stripTermsHeader(termsText: string, title: string, shopLine: string): string {
+  const lines = termsText.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n')
+  const normTitle = title.trim()
+  const normShop = shopLine.trim()
+  let idx = 0
+
+  while (idx < lines.length && !lines[idx].trim()) {
+    idx += 1
+  }
+  if (idx < lines.length && normTitle && lines[idx].trim() === normTitle) {
+    idx += 1
+  }
+  while (idx < lines.length && !lines[idx].trim()) {
+    idx += 1
+  }
+  if (
+    idx < lines.length &&
+    (lines[idx].trim() === normShop || lines[idx].trim().startsWith('Ski Rent Fanatic ·'))
+  ) {
+    idx += 1
+  }
+  while (idx < lines.length && !lines[idx].trim()) {
+    idx += 1
+  }
+
+  return lines.slice(idx).join('\n').trim()
 }
 
 const PNG_DATA_URL_PREFIX = 'data:image/png;base64,'

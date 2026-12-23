@@ -42,7 +42,23 @@ export default function InPlaceAgreementSigner({
   const [signedResult, setSignedResult] = useState<PublicRentalAgreementDto | null>(null)
 
   const containerRef = useRef<HTMLDivElement>(null)
+  const errorRef = useRef<HTMLDivElement>(null)
   const signaturePadRef = useRef<SignaturePadHandle>(null)
+
+  useEffect(() => {
+    setSignerName(agreement.snapshot.customerName || '')
+    setSignerPersonalId(agreement.snapshot.personalId || '')
+    setAcceptedTerms(false)
+    setHasSignature(false)
+    setSubmitError(null)
+    setSignedResult(null)
+  }, [agreement.id])
+
+  useEffect(() => {
+    if (submitError && errorRef.current) {
+      errorRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    }
+  }, [submitError])
 
   useEffect(() => {
     setMounted(true)
@@ -148,7 +164,7 @@ export default function InPlaceAgreementSigner({
   return createPortal(
     <div
       ref={containerRef}
-      className="fixed inset-0 z-[100] bg-gray-50 overflow-y-auto py-4 sm:py-8 px-3 sm:px-6"
+      className="fixed inset-0 z-[100] bg-gray-50 overflow-y-auto overscroll-contain py-4 sm:py-8 px-3 sm:px-6 pb-16"
     >
       <div className="max-w-2xl mx-auto space-y-4">
         {/* Top Bar */}
@@ -372,6 +388,7 @@ export default function InPlaceAgreementSigner({
 
             {/* Signature Form */}
             <form
+              noValidate
               onSubmit={handleSubmit}
               className="bg-white rounded-2xl border border-gray-200 shadow-xs p-4 sm:p-6 space-y-4"
             >
@@ -380,7 +397,10 @@ export default function InPlaceAgreementSigner({
               </h2>
 
               {submitError && (
-                <div className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs sm:text-sm text-red-700">
+                <div
+                  ref={errorRef}
+                  className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs sm:text-sm text-red-700"
+                >
                   {submitError}
                 </div>
               )}

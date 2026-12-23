@@ -3,13 +3,14 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import Image from 'next/image'
 import { useLocale, useTranslations } from 'next-intl'
-import { usePathname, useRouter } from '@/i18n/navigation'
 import SignaturePad, { type SignaturePadHandle } from '@/components/SignaturePad'
 import {
   type AgreementLocale,
   getAgreementTerms,
+  getAgreementUiCopy,
   normalizeAgreementLocale,
   type PublicRentalAgreementDto,
+  stripTermsHeader,
 } from '@/lib/rental-agreement'
 
 type Props = {
@@ -25,8 +26,7 @@ const LOCALE_OPTIONS: Array<{ code: AgreementLocale; label: string }> = [
 export default function AgreementSigningClient({ token }: Props) {
   const t = useTranslations('agreementPage')
   const routeLocale = normalizeAgreementLocale(useLocale())
-  const router = useRouter()
-  const pathname = usePathname()
+  const [displayLocale, setDisplayLocale] = useState<AgreementLocale>(routeLocale)
 
   const [agreement, setAgreement] = useState<PublicRentalAgreementDto | null>(null)
   const [loading, setLoading] = useState(true)
@@ -40,25 +40,37 @@ export default function AgreementSigningClient({ token }: Props) {
   const [submitError, setSubmitError] = useState<string | null>(null)
 
   const signaturePadRef = useRef<SignaturePadHandle>(null)
+  const errorRef = useRef<HTMLDivElement>(null)
   const initializedFieldsRef = useRef(false)
+
+  useEffect(() => {
+    if (submitError && errorRef.current) {
+      errorRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    }
+  }, [submitError])
 
   const loadErrorTextRef = useRef(t('notFound'))
   useEffect(() => {
     loadErrorTextRef.current = t('notFound')
   }, [t])
 
+  const activeLocale: AgreementLocale =
+    agreement?.status === 'SIGNED' ? agreement.locale : displayLocale
+  const copy = getAgreementUiCopy(activeLocale)
+  const terms = getAgreementTerms(activeLocale)
+
   const formatDate = useCallback(
     (ymd: string) => {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return ymd || '—'
       const [y, m, d] = ymd.split('-').map(Number)
-      return new Intl.DateTimeFormat(routeLocale || undefined, {
+      return new Intl.DateTimeFormat(activeLocale || undefined, {
         year: 'numeric',
         month: 'short',
         day: 'numeric',
         timeZone: 'UTC',
       }).format(new Date(Date.UTC(y, m - 1, d)))
     },
-    [routeLocale],
+    [activeLocale],
   )
 
   const formatSignedAt = useCallback(
@@ -66,7 +78,7 @@ export default function AgreementSigningClient({ token }: Props) {
       if (!iso) return '—'
       const d = new Date(iso)
       if (Number.isNaN(d.getTime())) return iso
-      return new Intl.DateTimeFormat(routeLocale || undefined, {
+      return new Intl.DateTimeFormat(activeLocale || undefined, {
         year: 'numeric',
         month: 'short',
         day: 'numeric',
@@ -75,7 +87,7 @@ export default function AgreementSigningClient({ token }: Props) {
         timeZone: 'Asia/Tbilisi',
       }).format(d)
     },
-    [routeLocale],
+    [activeLocale],
   )
 
   useEffect(() => {
@@ -122,17 +134,17 @@ export default function AgreementSigningClient({ token }: Props) {
 
     const cleanName = signerName.trim()
     if (!cleanName) {
-      setSubmitError(t('errors.nameRequired'))
+      setSubmitError(copy.errors.nameRequired)
       return
     }
     if (!acceptedTerms) {
-      setSubmitError(t('errors.acceptRequired'))
+      setSubmitError(copy.errors.acceptRequired)
       return
     }
 
     const signatureDataUrl = signaturePadRef.current?.toPngDataUrl()
     if (!signatureDataUrl) {
-      setSubmitError(t('errors.signatureRequired'))
+      setSubmitError(copy.errors.signatureRequired)
       return
     }
 
@@ -146,7 +158,7 @@ export default function AgreementSigningClient({ token }: Props) {
           signerPersonalId: signerPersonalId.trim(),
           acceptedTerms: true,
           signatureDataUrl,
-          locale: routeLocale,
+          locale: displayLocale,
         }),
       })
       const data = await res.json().catch(() => ({}))
@@ -155,21 +167,17 @@ export default function AgreementSigningClient({ token }: Props) {
           setAgreement(data.agreement)
           return
         }
-        throw new Error(data.message || t('errors.submitFailed'))
+        throw new Error(data.message || copy.errors.submitFailed)
       }
       setAgreement(data.agreement)
       window.scrollTo({ top: 0, behavior: 'smooth' })
     } catch (err) {
       console.error(err)
-      setSubmitError(err instanceof Error ? err.message : t('errors.submitFailed'))
+      setSubmitError(err instanceof Error ? err.message : copy.errors.submitFailed)
     } finally {
       setSubmitting(false)
     }
   }
-
-  const activeLocale: AgreementLocale =
-    agreement?.status === 'SIGNED' ? agreement.locale : routeLocale
-  const terms = getAgreementTerms(activeLocale)
 
   if (loading) {
     return (
@@ -225,9 +233,10 @@ export default function AgreementSigningClient({ token }: Props) {
                   <button
                     key={opt.code}
                     type="button"
-                    onClick={() => router.replace(pathname, { locale: opt.code })}
+                    disabled={submitting}
+                    onClick={() => setDisplayLocale(opt.code)}
                     className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors ${
-                      routeLocale === opt.code
+                      displayLocale === opt.code
                         ? 'bg-[#08964c] text-white border-[#08964c]'
                         : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-50'
                     }`}
@@ -246,7 +255,7 @@ export default function AgreementSigningClient({ token }: Props) {
               )}
             </div>
             <span className="font-mono text-xs font-semibold px-2.5 py-1 rounded-lg bg-emerald-50 text-[#08964c] border border-emerald-200">
-              {snapshot.source === 'DIRECT_VISITOR' ? t('walkInBadge') : snapshot.reference}
+              {snapshot.source === 'DIRECT_VISITOR' ? copy.walkInBadge : snapshot.reference}
             </span>
           </div>
         </div>
@@ -281,31 +290,31 @@ export default function AgreementSigningClient({ token }: Props) {
         {/* Rental Summary Card */}
         <div className="bg-white rounded-2xl border border-gray-200 shadow-xs p-4 sm:p-6 space-y-4 print:border-gray-300 print:shadow-none">
           <h2 className="text-sm font-bold uppercase tracking-wide text-gray-700">
-            {t('rentalDetailsTitle')}
+            {copy.rentalDetailsTitle}
           </h2>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
             <div>
-              <div className="text-xs text-gray-500">{t('fields.renter')}</div>
+              <div className="text-xs text-gray-500">{copy.fields.renter}</div>
               <div className="font-semibold text-gray-900">{snapshot.customerName || '—'}</div>
             </div>
             <div>
-              <div className="text-xs text-gray-500">{t('fields.phone')}</div>
+              <div className="text-xs text-gray-500">{copy.fields.phone}</div>
               <div className="font-medium text-gray-900">{snapshot.phoneNumber || '—'}</div>
             </div>
             <div>
-              <div className="text-xs text-gray-500">{t('fields.personalId')}</div>
+              <div className="text-xs text-gray-500">{copy.fields.personalId}</div>
               <div className="font-medium text-gray-900">{snapshot.personalId || '—'}</div>
             </div>
             <div>
-              <div className="text-xs text-gray-500">{t('fields.dates')}</div>
+              <div className="text-xs text-gray-500">{copy.fields.dates}</div>
               <div className="font-medium text-gray-900">
                 {formatDate(snapshot.startDate)}
                 {snapshot.endDate && snapshot.endDate !== snapshot.startDate
                   ? ` – ${formatDate(snapshot.endDate)}`
                   : ''}{' '}
                 <span className="text-xs text-gray-500">
-                  ({snapshot.days} {t('fields.daysUnit')})
+                  ({snapshot.days} {copy.fields.daysUnit})
                 </span>
               </div>
             </div>
@@ -314,7 +323,7 @@ export default function AgreementSigningClient({ token }: Props) {
           {snapshot.participants.length > 1 && (
             <div className="pt-3 border-t border-gray-100">
               <div className="text-xs font-semibold text-gray-600 mb-1.5">
-                {t('fields.participants')} ({snapshot.numberOfPeople})
+                {copy.fields.participants} ({snapshot.numberOfPeople})
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {snapshot.participants.map((p, idx) => (
@@ -331,7 +340,7 @@ export default function AgreementSigningClient({ token }: Props) {
           )}
 
           <div className="pt-3 border-t border-gray-100 space-y-2">
-            <div className="text-xs font-semibold text-gray-600">{t('fields.equipment')}</div>
+            <div className="text-xs font-semibold text-gray-600">{copy.fields.equipment}</div>
             {snapshot.items.length === 0 ? (
               <div className="text-sm text-gray-500">—</div>
             ) : (
@@ -357,7 +366,7 @@ export default function AgreementSigningClient({ token }: Props) {
           </div>
 
           <div className="pt-3 border-t border-gray-100 flex items-center justify-between">
-            <span className="text-sm font-semibold text-gray-700">{t('fields.totalPrice')}</span>
+            <span className="text-sm font-semibold text-gray-700">{copy.fields.totalPrice}</span>
             <span className="text-lg font-bold text-[#08964c]">
               {snapshot.totalPrice.toFixed(2)} GEL
             </span>
@@ -367,12 +376,12 @@ export default function AgreementSigningClient({ token }: Props) {
         {/* Terms & Clauses Card */}
         <div className="bg-white rounded-2xl border border-gray-200 shadow-xs p-4 sm:p-6 space-y-3 print:border-gray-300 print:shadow-none">
           <h2 className="text-sm font-bold uppercase tracking-wide text-gray-700">
-            {t('termsTitle')}
+            {copy.termsTitle}
           </h2>
 
           {isSigned && agreement.termsText ? (
             <div className="whitespace-pre-line text-xs sm:text-sm leading-relaxed text-gray-700">
-              {agreement.termsText}
+              {stripTermsHeader(agreement.termsText, terms.title, terms.shopLine)}
             </div>
           ) : (
             <div className="space-y-3">
@@ -390,22 +399,22 @@ export default function AgreementSigningClient({ token }: Props) {
         {isSigned ? (
           <div className="bg-white rounded-2xl border border-gray-200 shadow-xs p-4 sm:p-6 space-y-4 print:border-gray-300 print:shadow-none">
             <h2 className="text-sm font-bold uppercase tracking-wide text-gray-700">
-              {t('signatureTitle')}
+              {copy.signatureTitle}
             </h2>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
               <div>
-                <div className="text-xs text-gray-500">{t('fields.signerName')}</div>
+                <div className="text-xs text-gray-500">{copy.fields.signerName}</div>
                 <div className="font-semibold text-gray-900">{agreement.signerName || '—'}</div>
               </div>
               <div>
-                <div className="text-xs text-gray-500">{t('fields.signerPersonalId')}</div>
+                <div className="text-xs text-gray-500">{copy.fields.signerPersonalId}</div>
                 <div className="font-medium text-gray-900">
                   {agreement.signerPersonalId || '—'}
                 </div>
               </div>
               <div>
-                <div className="text-xs text-gray-500">{t('fields.signedAt')}</div>
+                <div className="text-xs text-gray-500">{copy.fields.signedAt}</div>
                 <div className="font-medium text-gray-900">
                   {formatSignedAt(agreement.signedAt)}
                 </div>
@@ -425,15 +434,19 @@ export default function AgreementSigningClient({ token }: Props) {
           </div>
         ) : (
           <form
+            noValidate
             onSubmit={handleSubmit}
             className="bg-white rounded-2xl border border-gray-200 shadow-xs p-4 sm:p-6 space-y-4"
           >
             <h2 className="text-sm font-bold uppercase tracking-wide text-gray-700">
-              {t('signatureTitle')}
+              {copy.signatureTitle}
             </h2>
 
             {submitError && (
-              <div className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs sm:text-sm text-red-700">
+              <div
+                ref={errorRef}
+                className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs sm:text-sm text-red-700"
+              >
                 {submitError}
               </div>
             )}
@@ -441,7 +454,7 @@ export default function AgreementSigningClient({ token }: Props) {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-gray-700 mb-1">
-                  {t('fields.signerName')} *
+                  {copy.fields.signerName} *
                 </label>
                 <input
                   type="text"
@@ -450,14 +463,14 @@ export default function AgreementSigningClient({ token }: Props) {
                   value={signerName}
                   disabled={submitting}
                   onChange={(e) => setSignerName(e.target.value)}
-                  placeholder={t('fields.signerNamePlaceholder')}
+                  placeholder={copy.fields.signerNamePlaceholder}
                   className="w-full px-3 py-2.5 text-base sm:text-sm border border-gray-300 rounded-xl bg-white text-black focus:outline-none focus:ring-2 focus:ring-[#08964c]"
                 />
               </div>
 
               <div>
                 <label className="block text-xs font-semibold text-gray-700 mb-1">
-                  {t('fields.signerPersonalId')}
+                  {copy.fields.signerPersonalId}
                 </label>
                 <input
                   type="text"
@@ -465,7 +478,7 @@ export default function AgreementSigningClient({ token }: Props) {
                   value={signerPersonalId}
                   disabled={submitting}
                   onChange={(e) => setSignerPersonalId(e.target.value)}
-                  placeholder={t('fields.signerPersonalIdPlaceholder')}
+                  placeholder={copy.fields.signerPersonalIdPlaceholder}
                   className="w-full px-3 py-2.5 text-base sm:text-sm border border-gray-300 rounded-xl bg-white text-black focus:outline-none focus:ring-2 focus:ring-[#08964c]"
                 />
               </div>
@@ -480,19 +493,19 @@ export default function AgreementSigningClient({ token }: Props) {
                 className="mt-0.5 h-5 w-5 rounded border-gray-300 text-[#08964c] focus:ring-[#08964c] shrink-0"
               />
               <span className="text-xs sm:text-sm text-gray-800 leading-snug">
-                {t('acceptCheckbox')}
+                {copy.acceptCheckbox}
               </span>
             </label>
 
             <div>
               <div className="text-xs font-semibold text-gray-700 mb-1.5">
-                {t('drawSignatureLabel')} *
+                {copy.drawSignatureLabel} *
               </div>
               <SignaturePad
                 ref={signaturePadRef}
-                placeholder={t('signaturePlaceholder')}
-                clearLabel={t('clearSignature')}
-                signedHint={hasSignature ? t('signatureCaptured') : undefined}
+                placeholder={copy.signaturePlaceholder}
+                clearLabel={copy.clearSignature}
+                signedHint={hasSignature ? copy.signatureCaptured : undefined}
                 disabled={submitting}
                 onChange={setHasSignature}
               />
@@ -503,7 +516,7 @@ export default function AgreementSigningClient({ token }: Props) {
               disabled={submitting}
               className="w-full py-3.5 px-5 rounded-xl bg-[#08964c] text-white text-base font-bold shadow-sm hover:bg-[#067a3e] active:scale-[0.99] disabled:opacity-50 transition-all"
             >
-              {submitting ? t('submitting') : t('submitButton')}
+              {submitting ? copy.submitting : copy.submitButton}
             </button>
           </form>
         )}

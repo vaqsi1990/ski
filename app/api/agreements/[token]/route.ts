@@ -116,8 +116,8 @@ export async function POST(
     const rawUa = request.headers.get('user-agent') || ''
     const signerUserAgent = rawUa ? rawUa.slice(0, 300) : null
 
-    const updated = await prisma.rentalAgreement.update({
-      where: { id: existing.id },
+    const updateResult = await prisma.rentalAgreement.updateMany({
+      where: { id: existing.id, status: AgreementStatus.PENDING },
       data: {
         status: AgreementStatus.SIGNED,
         locale,
@@ -130,6 +130,26 @@ export async function POST(
         signerUserAgent,
       },
     })
+
+    if (updateResult.count === 0) {
+      const latest = await prisma.rentalAgreement.findUnique({
+        where: { id: existing.id },
+      })
+      return NextResponse.json(
+        {
+          message: 'Agreement is already signed',
+          ...(latest ? { agreement: toPublicRentalAgreementDto(latest) } : {}),
+        },
+        { status: 409 },
+      )
+    }
+
+    const updated = await prisma.rentalAgreement.findUnique({
+      where: { id: existing.id },
+    })
+    if (!updated) {
+      return NextResponse.json({ message: 'Agreement not found' }, { status: 404 })
+    }
 
     return NextResponse.json({
       agreement: toPublicRentalAgreementDto(updated),

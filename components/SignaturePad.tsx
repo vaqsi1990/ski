@@ -18,7 +18,8 @@ type Props = {
 
 type Point = { x: number; y: number }
 
-const MIN_STROKE_MOVES = 3
+const MIN_VALID_DISTANCE = 8
+const MIN_VALID_MOVES = 2
 
 const SignaturePad = forwardRef<SignaturePadHandle, Props>(function SignaturePad(
   { placeholder, clearLabel, signedHint, disabled = false, onChange },
@@ -30,7 +31,17 @@ const SignaturePad = forwardRef<SignaturePadHandle, Props>(function SignaturePad
   const lastPointRef = useRef<Point | null>(null)
   const midPointRef = useRef<Point | null>(null)
   const moveCountRef = useRef(0)
+  const strokeDistanceRef = useRef(0)
+  const hasInkRef = useRef(false)
+  const hasSignatureRef = useRef(false)
+  const logicalSizeRef = useRef<{ width: number; height: number }>({ width: 0, height: 0 })
+  const disabledRef = useRef(disabled)
+  const [hasInk, setHasInk] = useState(false)
   const [hasSignature, setHasSignature] = useState(false)
+
+  useEffect(() => {
+    disabledRef.current = disabled
+  }, [disabled])
 
   const onChangeRef = useRef(onChange)
   useEffect(() => {
@@ -51,24 +62,26 @@ const SignaturePad = forwardRef<SignaturePadHandle, Props>(function SignaturePad
 
   const syncCanvasSize = useCallback(() => {
     const canvas = canvasRef.current
-    const container = containerRef.current
-    if (!canvas || !container) return
+    if (!canvas) return
 
-    const rect = container.getBoundingClientRect()
-    const cssWidth = Math.max(240, Math.floor(rect.width))
-    const cssHeight = Math.max(180, Math.floor(rect.height))
+    const rect = canvas.getBoundingClientRect()
+    if (rect.width < 10 || rect.height < 10) return
+
+    const cssWidth = Math.round(rect.width)
+    const cssHeight = Math.round(rect.height)
     const dpr = Math.min(window.devicePixelRatio || 1, 3)
 
     const targetWidth = Math.round(cssWidth * dpr)
     const targetHeight = Math.round(cssHeight * dpr)
 
     if (canvas.width === targetWidth && canvas.height === targetHeight) {
+      logicalSizeRef.current = { width: cssWidth, height: cssHeight }
       return
     }
 
-    // Preserve existing signature if container resizes (e.g., mobile keyboard or address bar)
+    // Preserve existing ink if canvas resizes (e.g., mobile keyboard or address bar)
     let snapshot: HTMLCanvasElement | null = null
-    if (moveCountRef.current >= MIN_STROKE_MOVES && canvas.width > 0 && canvas.height > 0) {
+    if (hasInkRef.current && canvas.width > 0 && canvas.height > 0) {
       snapshot = document.createElement('canvas')
       snapshot.width = canvas.width
       snapshot.height = canvas.height
@@ -78,6 +91,7 @@ const SignaturePad = forwardRef<SignaturePadHandle, Props>(function SignaturePad
 
     canvas.width = targetWidth
     canvas.height = targetHeight
+    logicalSizeRef.current = { width: cssWidth, height: cssHeight }
 
     const ctx = configureContext(canvas, dpr)
     if (ctx && snapshot) {
@@ -90,18 +104,38 @@ const SignaturePad = forwardRef<SignaturePadHandle, Props>(function SignaturePad
 
   useEffect(() => {
     syncCanvasSize()
+    const canvas = canvasRef.current
     const container = containerRef.current
-    if (!container) return
+    const observeTarget = canvas || container
+    if (!observeTarget) return
 
     if (typeof ResizeObserver !== 'undefined') {
       const observer = new ResizeObserver(() => syncCanvasSize())
-      observer.observe(container)
+      observer.observe(observeTarget)
       return () => observer.disconnect()
     }
 
     window.addEventListener('resize', syncCanvasSize)
     return () => window.removeEventListener('resize', syncCanvasSize)
   }, [syncCanvasSize])
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+
+    const preventTouchScroll = (e: TouchEvent) => {
+      if (!disabledRef.current) {
+        e.preventDefault()
+      }
+    }
+
+    canvas.addEventListener('touchstart', preventTouchScroll, { passive: false })
+    canvas.addEventListener('touchmove', preventTouchScroll, { passive: false })
+    return () => {
+      canvas.removeEventListener('touchstart', preventTouchScroll)
+      canvas.removeEventListener('touchmove', preventTouchScroll)
+    }
+  }, [])
 
   const clear = useCallback(() => {
     const canvas = canvasRef.current
@@ -118,15 +152,19 @@ const SignaturePad = forwardRef<SignaturePadHandle, Props>(function SignaturePad
     lastPointRef.current = null
     midPointRef.current = null
     moveCountRef.current = 0
+    strokeDistanceRef.current = 0
+    hasInkRef.current = false
+    hasSignatureRef.current = false
+    setHasInk(false)
     setHasSignature(false)
     onChangeRef.current?.(false)
   }, [])
 
-  const isEmpty = useCallback(() => moveCountRef.current < MIN_STROKE_MOVES, [])
+  const isEmpty = useCallback(() => !hasSignatureRef.current, [])
 
   const toPngDataUrl = useCallback((): string | null => {
     const canvas = canvasRef.current
-    if (!canvas || moveCountRef.current < MIN_STROKE_MOVES) return null
+    if (!canvas || isEmpty()) return null
 
     const maxExportWidth = 700
     const scale = canvas.width > maxExportWidth ? maxExportWidth / canvas.width : 1
@@ -144,20 +182,33 @@ const SignaturePad = forwardRef<SignaturePadHandle, Props>(function SignaturePad
     ctx.drawImage(canvas, 0, 0, exportWidth, exportHeight)
 
     return out.toDataURL('image/png')
-  }, [])
+  }, [isEmpty])
 
   useImperativeHandle(ref, () => ({ clear, toPngDataUrl, isEmpty }), [clear, toPngDataUrl, isEmpty])
 
   const getLocalPoint = (e: React.PointerEvent<HTMLCanvasElement>): Point => {
     const rect = e.currentTarget.getBoundingClientRect()
+    const logicalW = logicalSizeRef.current.width || rect.width
+    const logicalH = logicalSizeRef.current.height || rect.height
     return {
-      x: e.clientX - rect.left,
-      y: e.clientY - rect.top,
+      x: rect.width > 0 ? ((e.clientX - rect.left) * logicalW) / rect.width : e.clientX - rect.left,
+      y: rect.height > 0 ? ((e.clientY - rect.top) * logicalH) / rect.height : e.clientY - rect.top,
+    }
+  }
+
+  const markInk = () => {
+    if (!hasInkRef.current) {
+      hasInkRef.current = true
+      setHasInk(true)
     }
   }
 
   const markDrawn = () => {
-    if (moveCountRef.current >= MIN_STROKE_MOVES && !hasSignature) {
+    if (
+      !hasSignatureRef.current &&
+      (strokeDistanceRef.current >= MIN_VALID_DISTANCE || moveCountRef.current >= MIN_VALID_MOVES)
+    ) {
+      hasSignatureRef.current = true
       setHasSignature(true)
       onChangeRef.current?.(true)
     }
@@ -170,6 +221,9 @@ const SignaturePad = forwardRef<SignaturePadHandle, Props>(function SignaturePad
 
     const canvas = canvasRef.current
     if (!canvas) return
+    if (canvas.width === 0 || canvas.height === 0) {
+      syncCanvasSize()
+    }
     const dpr = Math.min(window.devicePixelRatio || 1, 3)
     const ctx = configureContext(canvas, dpr)
     if (!ctx) return
@@ -188,6 +242,7 @@ const SignaturePad = forwardRef<SignaturePadHandle, Props>(function SignaturePad
     ctx.beginPath()
     ctx.arc(pt.x, pt.y, 1.3, 0, Math.PI * 2)
     ctx.fill()
+    markInk()
   }
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -218,9 +273,11 @@ const SignaturePad = forwardRef<SignaturePadHandle, Props>(function SignaturePad
     ctx.quadraticCurveTo(last.x, last.y, nextMid.x, nextMid.y)
     ctx.stroke()
 
+    strokeDistanceRef.current += Math.hypot(pt.x - last.x, pt.y - last.y)
     lastPointRef.current = pt
     midPointRef.current = nextMid
     moveCountRef.current += 1
+    markInk()
     markDrawn()
   }
 
@@ -263,7 +320,7 @@ const SignaturePad = forwardRef<SignaturePadHandle, Props>(function SignaturePad
               : 'border-gray-300 bg-white'
         }`}
       >
-        {!hasSignature && (
+        {!hasInk && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center px-6 text-center text-sm text-gray-400">
             {placeholder}
           </div>
@@ -286,7 +343,7 @@ const SignaturePad = forwardRef<SignaturePadHandle, Props>(function SignaturePad
         </span>
         <button
           type="button"
-          disabled={disabled || !hasSignature}
+          disabled={disabled || !hasInk}
           onClick={clear}
           className="px-3.5 py-1.5 rounded-lg text-xs font-semibold border border-gray-300 bg-white text-gray-800 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
         >

@@ -66,7 +66,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       resultingStatus !== LessonStatus.CANCELLED &&
       Boolean(resultingTeacherId) &&
       !body.forceAssign &&
-      (body.teacherId !== undefined || updateData.status !== undefined)
+      (body.teacherId !== undefined || existing.status === LessonStatus.CANCELLED)
 
     if (needsClashCheck && resultingTeacherId) {
       const dateYmd = formatUtcYmd(existing.date)
