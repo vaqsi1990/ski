@@ -39,6 +39,7 @@ const copy = {
     staffNewIntro: 'საიტიდან ახალი ჯავშანი შემოვიდა.',
     staffIntro: 'ჯავშანი დადასტურდა.',
     staffCancelledIntro: 'ჯავშანი გაუქმდა.',
+    staffCancelledByClientIntro: 'კლიენტმა გააუქმა ჯავშანი ვებგვერდიდან.',
     reference: 'ჯავშნის ნომერი',
     bookingRefLabel: 'ჯავშნის კოდი',
     fullName: 'სახელი და გვარი',
@@ -81,6 +82,7 @@ const copy = {
     staffNewIntro: 'A new booking was submitted on the website.',
     staffIntro: 'A booking has been confirmed.',
     staffCancelledIntro: 'A booking was cancelled.',
+    staffCancelledByClientIntro: 'A client cancelled their booking on the website.',
     reference: 'Booking reference',
     bookingRefLabel: 'Booking Reference',
     fullName: 'Name',
@@ -123,6 +125,7 @@ const copy = {
     staffNewIntro: 'На сайте оформлено новое бронирование.',
     staffIntro: 'Бронирование подтверждено.',
     staffCancelledIntro: 'Бронирование отменено.',
+    staffCancelledByClientIntro: 'Клиент отменил бронирование на сайте.',
     reference: 'Номер бронирования',
     bookingRefLabel: 'Код бронирования',
     fullName: 'Имя и фамилия',
@@ -207,6 +210,7 @@ export type RentalEmailInput = {
   numberOfPeople?: string | null
   totalPrice: number
   products: RentalProduct[]
+  cancelledByClient?: boolean
 }
 
 export type LessonRecipient = {
@@ -250,6 +254,7 @@ export type LessonEmailInput = {
   numberOfPeople: number
   totalPrice: number
   teacherName?: string | null
+  cancelledByClient?: boolean
 }
 
 type Detail = { label: string; value: string }
@@ -762,7 +767,9 @@ export async function sendRentalBookingEmail(input: RentalEmailInput): Promise<E
     }
 
     const staffIntroText = isCancelled
-      ? copy.ka.staffCancelledIntro
+      ? input.cancelledByClient
+        ? copy.ka.staffCancelledByClientIntro
+        : copy.ka.staffCancelledIntro
       : isPending
         ? copy.ka.staffNewIntro
         : copy.ka.staffIntro
@@ -893,7 +900,9 @@ export async function sendLessonBookingEmail(input: LessonEmailInput): Promise<E
     }
     const primary = input.recipients[0]
     const staffIntroText = isCancelled
-      ? copy.ka.staffCancelledIntro
+      ? input.cancelledByClient
+        ? copy.ka.staffCancelledByClientIntro
+        : copy.ka.staffCancelledIntro
       : isPending
         ? copy.ka.staffNewIntro
         : copy.ka.staffIntro

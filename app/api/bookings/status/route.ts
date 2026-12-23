@@ -8,7 +8,11 @@ import {
   LessonType,
 } from '@/app/generated/prisma/enums'
 import type { Prisma } from '@/app/generated/prisma/client'
-import { lessonRecipientsFromJson } from '@/lib/booking-email'
+import {
+  lessonRecipientsFromJson,
+  sendLessonBookingEmail,
+  sendRentalBookingEmail,
+} from '@/lib/booking-email'
 import {
   businessDayEnd,
   businessDayStart,
@@ -246,6 +250,9 @@ type LessonWithTeacher = Prisma.LessonGetPayload<{
 function serializeBookingStatusResponse(booking: BookingWithProducts) {
   const customerName = `${booking.firstName} ${booking.lastName}`.trim()
   const canEdit = booking.status === BookingStatus.PENDING
+  const canCancel =
+    booking.status === BookingStatus.PENDING ||
+    booking.status === BookingStatus.CONFIRMED
   const primaryFallback: ParticipantPayload = {
     firstName: booking.firstName,
     lastName: booking.lastName,
@@ -259,6 +266,7 @@ function serializeBookingStatusResponse(booking: BookingWithProducts) {
     bookingNumber: booking.bookingNumber,
     status: booking.status,
     canEdit,
+    canCancel,
     customerName,
     guests: extractGuestNames(booking.participants, customerName),
     startDate: formatTbilisiYmd(booking.startDate),
@@ -295,6 +303,9 @@ function serializeBookingStatusResponse(booking: BookingWithProducts) {
 function serializeLessonStatusResponse(lesson: LessonWithTeacher) {
   const customerName = `${lesson.firstName} ${lesson.lastName}`.trim()
   const canEdit = lesson.status === LessonStatus.PENDING
+  const canCancel =
+    lesson.status === LessonStatus.PENDING ||
+    lesson.status === LessonStatus.CONFIRMED
   const primaryFallback: ParticipantPayload = {
     firstName: lesson.firstName,
     lastName: lesson.lastName,
@@ -308,6 +319,7 @@ function serializeLessonStatusResponse(lesson: LessonWithTeacher) {
     bookingNumber: lesson.bookingNumber,
     status: lesson.status,
     canEdit,
+    canCancel,
     customerName,
     guests: extractGuestNames(lesson.participants, customerName),
     startDate: formatUtcYmd(lesson.date),
@@ -1100,6 +1112,233 @@ export async function PATCH(request: Request) {
     console.error('Failed to update pending booking', error)
     return NextResponse.json(
       { message: 'Failed to update booking' },
+      { status: 500 },
+    )
+  }
+}
+
+export async function POST(request: Request) {
+  try {
+    const rate = checkRateLimit(request, 'booking-status-cancel', 10, 10 * 60 * 1000)
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { message: 'Too many cancellation requests. Please wait a few minutes.' },
+        { status: 429, headers: { 'Retry-After': String(rate.retryAfterSec) } },
+      )
+    }
+
+    const body = (await request.json().catch(() => null)) as Record<string, unknown> | null
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return NextResponse.json({ message: 'Invalid request body' }, { status: 400 })
+    }
+
+    const action = typeof body.action === 'string' ? body.action.trim() : ''
+    const ref = typeof body.ref === 'string' ? body.ref.trim().toUpperCase() : ''
+    const contact = typeof body.contact === 'string' ? body.contact.trim() : ''
+
+    if (action !== 'cancel' || !ref || !contact) {
+      return NextResponse.json(
+        { message: 'Valid action, booking reference, and email or phone are required' },
+        { status: 400 },
+      )
+    }
+
+    const booking = await prisma.booking.findFirst({
+      where: {
+        bookingNumber: { equals: ref, mode: 'insensitive' },
+      },
+      select: {
+        id: true,
+        status: true,
+        email: true,
+        phoneNumber: true,
+        participants: true,
+      },
+    })
+
+    if (booking) {
+      if (!matchesAnyParticipant(booking.email, booking.phoneNumber, booking.participants, contact)) {
+        return NextResponse.json({ message: 'Booking not found' }, { status: 404 })
+      }
+
+      const cancelledBooking = await prisma.$transaction(async (tx) => {
+        const updated = await tx.booking.updateMany({
+          where: {
+            id: booking.id,
+            status: { in: [BookingStatus.PENDING, BookingStatus.CONFIRMED] },
+          },
+          data: { status: BookingStatus.CANCELLED },
+        })
+
+        if (updated.count === 0) {
+          const current = await tx.booking.findUnique({
+            where: { id: booking.id },
+            select: { status: true },
+          })
+          if (!current) {
+            throw new StatusEditHttpError(404, 'Booking not found')
+          }
+          if (current.status === BookingStatus.CANCELLED) {
+            throw new StatusEditHttpError(
+              409,
+              'This booking has already been cancelled.',
+              'ALREADY_CANCELLED',
+              { status: current.status },
+            )
+          }
+          throw new StatusEditHttpError(
+            409,
+            'This booking can no longer be cancelled online.',
+            'BOOKING_NOT_CANCELLABLE',
+            { status: current.status },
+          )
+        }
+
+        const full = await tx.booking.findUnique({
+          where: { id: booking.id },
+          include: {
+            products: {
+              include: { product: true },
+            },
+          },
+        })
+        if (!full) {
+          throw new StatusEditHttpError(404, 'Booking not found')
+        }
+        return full
+      })
+
+      await sendRentalBookingEmail({
+        locale: cancelledBooking.locale,
+        to: cancelledBooking.email,
+        firstName: cancelledBooking.firstName,
+        lastName: cancelledBooking.lastName,
+        phoneNumber: cancelledBooking.phoneNumber,
+        personalId: cancelledBooking.personalId,
+        participants: cancelledBooking.participants,
+        bookingId: cancelledBooking.bookingNumber || cancelledBooking.id,
+        status: BookingStatus.CANCELLED,
+        cancelledByClient: true,
+        startDate: cancelledBooking.startDate,
+        endDate: cancelledBooking.endDate,
+        startTime: cancelledBooking.startTime,
+        duration: cancelledBooking.duration,
+        numberOfPeople: cancelledBooking.numberOfPeople,
+        totalPrice: cancelledBooking.totalPrice,
+        products: cancelledBooking.products.map((bp) => ({
+          ...bp.product,
+          quantity: bp.quantity,
+          unitPrice: bp.unitPrice,
+          details: bp.details,
+        })),
+      })
+
+      return NextResponse.json(serializeBookingStatusResponse(cancelledBooking))
+    }
+
+    const lesson = await prisma.lesson.findFirst({
+      where: {
+        bookingNumber: { equals: ref, mode: 'insensitive' },
+      },
+      select: {
+        id: true,
+        status: true,
+        email: true,
+        phoneNumber: true,
+        participants: true,
+      },
+    })
+
+    if (lesson) {
+      if (!matchesAnyParticipant(lesson.email, lesson.phoneNumber, lesson.participants, contact)) {
+        return NextResponse.json({ message: 'Booking not found' }, { status: 404 })
+      }
+
+      const cancelledLesson = await prisma.$transaction(async (tx) => {
+        const updated = await tx.lesson.updateMany({
+          where: {
+            id: lesson.id,
+            status: { in: [LessonStatus.PENDING, LessonStatus.CONFIRMED] },
+          },
+          data: { status: LessonStatus.CANCELLED },
+        })
+
+        if (updated.count === 0) {
+          const current = await tx.lesson.findUnique({
+            where: { id: lesson.id },
+            select: { status: true },
+          })
+          if (!current) {
+            throw new StatusEditHttpError(404, 'Booking not found')
+          }
+          if (current.status === LessonStatus.CANCELLED) {
+            throw new StatusEditHttpError(
+              409,
+              'This booking has already been cancelled.',
+              'ALREADY_CANCELLED',
+              { status: current.status },
+            )
+          }
+          throw new StatusEditHttpError(
+            409,
+            'This booking can no longer be cancelled online.',
+            'BOOKING_NOT_CANCELLABLE',
+            { status: current.status },
+          )
+        }
+
+        const full = await tx.lesson.findUnique({
+          where: { id: lesson.id },
+          include: { teacher: true },
+        })
+        if (!full) {
+          throw new StatusEditHttpError(404, 'Booking not found')
+        }
+        return full
+      })
+
+      await sendLessonBookingEmail({
+        locale: cancelledLesson.locale,
+        bookingId: cancelledLesson.bookingNumber || cancelledLesson.id,
+        status: LessonStatus.CANCELLED,
+        cancelledByClient: true,
+        recipients: lessonRecipientsFromJson(cancelledLesson.participants, {
+          firstName: cancelledLesson.firstName,
+          lastName: cancelledLesson.lastName,
+          email: cancelledLesson.email,
+          phoneNumber: cancelledLesson.phoneNumber,
+        }),
+        lessonType: cancelledLesson.lessonType,
+        level: cancelledLesson.level,
+        language: cancelledLesson.language,
+        date: cancelledLesson.date,
+        startTime: cancelledLesson.startTime,
+        duration: cancelledLesson.duration,
+        numberOfPeople: cancelledLesson.numberOfPeople,
+        totalPrice: cancelledLesson.totalPrice,
+        teacherName: cancelledLesson.teacher
+          ? `${cancelledLesson.teacher.firstname} ${cancelledLesson.teacher.lastname}`
+          : null,
+      })
+
+      return NextResponse.json(serializeLessonStatusResponse(cancelledLesson))
+    }
+
+    return NextResponse.json({ message: 'Booking not found' }, { status: 404 })
+  } catch (error) {
+    if (error instanceof StatusEditHttpError) {
+      return NextResponse.json(
+        {
+          code: error.code,
+          message: error.message,
+          ...(error.extra || {}),
+        },
+        { status: error.status },
+      )
+    }
+    console.error('Failed to cancel booking', error)
+    return NextResponse.json(
+      { message: 'Failed to cancel booking' },
       { status: 500 },
     )
   }

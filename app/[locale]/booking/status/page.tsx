@@ -38,6 +38,9 @@ function BookingStatusContent() {
   const [error, setError] = useState<string | null>(null)
   const [saveSuccess, setSaveSuccess] = useState<string | null>(null)
   const [isEditing, setIsEditing] = useState(false)
+  const [confirmingCancel, setConfirmingCancel] = useState(false)
+  const [cancelling, setCancelling] = useState(false)
+  const [cancelError, setCancelError] = useState<string | null>(null)
   const [result, setResult] = useState<StatusLookupResult | null>(null)
 
   useEffect(() => {
@@ -69,6 +72,9 @@ function BookingStatusContent() {
     setError(null)
     setSaveSuccess(null)
     setIsEditing(false)
+    setConfirmingCancel(false)
+    setCancelling(false)
+    setCancelError(null)
     setResult(null)
 
     if (!refCode.trim() || !contact.trim()) {
@@ -100,6 +106,58 @@ function BookingStatusContent() {
       } catch {
         // Keep existing result displayed alongside error notice
       }
+    }
+  }
+
+  const handleConfirmCancel = async () => {
+    if (!result || !verifiedContact || cancelling) return
+    setCancelling(true)
+    setCancelError(null)
+    setSaveSuccess(null)
+
+    try {
+      const res = await fetch('/api/bookings/status', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'cancel',
+          ref: result.bookingNumber,
+          contact: verifiedContact,
+        }),
+      })
+      const data = await res.json().catch(() => ({}))
+
+      if (res.status === 409) {
+        setConfirmingCancel(false)
+        setCancelError(
+          data?.code === 'ALREADY_CANCELLED'
+            ? tStatus('alreadyCancelledError')
+            : tStatus('cancelNotAllowedError'),
+        )
+        try {
+          const refreshed = await fetchBookingStatus(result.bookingNumber, verifiedContact)
+          setResult(refreshed)
+        } catch {
+          // Keep existing result displayed alongside error notice
+        }
+        return
+      }
+
+      if (!res.ok) {
+        setCancelError(data?.message || tStatus('cancelFailedError'))
+        return
+      }
+
+      setResult(data as StatusLookupResult)
+      setConfirmingCancel(false)
+      setIsEditing(false)
+      setCancelError(null)
+      setError(null)
+      setSaveSuccess(tStatus('cancelSuccess'))
+    } catch {
+      setCancelError(tStatus('cancelFailedError'))
+    } finally {
+      setCancelling(false)
     }
   }
 
@@ -191,32 +249,119 @@ function BookingStatusContent() {
               </div>
             )}
 
-            {result.status === 'PENDING' && result.canEdit ? (
-              !isEditing && (
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3">
-                  <p className="text-xs font-medium text-amber-900 sm:text-sm">
-                    {tStatus('canEditNote')}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSaveSuccess(null)
-                      setError(null)
-                      setIsEditing(true)
-                    }}
-                    className="cursor-pointer rounded-xl bg-[#08964c] px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-[#067a3e] sm:text-sm"
-                  >
-                    {tStatus('editBooking')}
-                  </button>
-                </div>
-              )
-            ) : (
-              <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600 sm:text-sm">
-                {result.status === 'CONFIRMED'
-                  ? tStatus('lockedConfirmedNote')
-                  : tStatus('lockedOtherNote')}
+            {cancelError && (
+              <div className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+                {cancelError}
               </div>
             )}
+
+            {(() => {
+              const canCancel = Boolean(
+                result.canCancel &&
+                  (result.status === 'PENDING' || result.status === 'CONFIRMED'),
+              )
+
+              return (
+                <>
+                  {result.status === 'PENDING' && result.canEdit ? (
+                    !isEditing && (
+                      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3">
+                        <p className="text-xs font-medium text-amber-900 sm:text-sm">
+                          {tStatus('canEditNote')}
+                        </p>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSaveSuccess(null)
+                              setError(null)
+                              setCancelError(null)
+                              setConfirmingCancel(false)
+                              setIsEditing(true)
+                            }}
+                            className="cursor-pointer rounded-xl bg-[#08964c] px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-[#067a3e] sm:text-sm"
+                          >
+                            {tStatus('editBooking')}
+                          </button>
+                          {canCancel && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSaveSuccess(null)
+                                setCancelError(null)
+                                setConfirmingCancel(true)
+                              }}
+                              className="cursor-pointer rounded-xl border border-red-300 bg-white px-4 py-2 text-xs font-bold text-red-700 transition-colors hover:bg-red-50 sm:text-sm"
+                            >
+                              {tStatus('cancelBooking')}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )
+                  ) : result.status === 'CONFIRMED' ? (
+                    <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
+                      <p className="text-xs text-slate-600 sm:text-sm">
+                        {tStatus('lockedConfirmedNote')}
+                      </p>
+                      {canCancel && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSaveSuccess(null)
+                            setCancelError(null)
+                            setConfirmingCancel(true)
+                          }}
+                          className="cursor-pointer rounded-xl border border-red-300 bg-white px-4 py-2 text-xs font-bold text-red-700 transition-colors hover:bg-red-50 sm:text-sm"
+                        >
+                          {tStatus('cancelBooking')}
+                        </button>
+                      )}
+                    </div>
+                  ) : result.status === 'CANCELLED' ? (
+                    <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600 sm:text-sm">
+                      {tStatus('cancelledNote')}
+                    </div>
+                  ) : (
+                    <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600 sm:text-sm">
+                      {tStatus('lockedOtherNote')}
+                    </div>
+                  )}
+
+                  {confirmingCancel && canCancel && !isEditing && (
+                    <div className="mt-4 rounded-xl border border-red-200 bg-red-50/70 p-4">
+                      <h3 className="text-sm font-bold text-red-900">
+                        {tStatus('cancelConfirmTitle')}
+                      </h3>
+                      <p className="mt-1 text-xs text-red-800/90 sm:text-sm">
+                        {tStatus('cancelConfirmBody')}
+                      </p>
+                      <div className="mt-3 flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={cancelling}
+                          onClick={() => {
+                            setConfirmingCancel(false)
+                            setCancelError(null)
+                          }}
+                          className="cursor-pointer rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50 sm:text-sm"
+                        >
+                          {tStatus('keepBooking')}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={cancelling}
+                          onClick={handleConfirmCancel}
+                          className="cursor-pointer rounded-xl bg-red-600 px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-red-700 disabled:opacity-50 sm:text-sm"
+                        >
+                          {cancelling ? tStatus('cancelling') : tStatus('confirmCancel')}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </>
+              )
+            })()}
 
             {isEditing && result.status === 'PENDING' && result.canEdit ? (
               <BookingStatusEditor

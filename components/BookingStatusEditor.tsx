@@ -49,6 +49,7 @@ export interface StatusLookupResult {
   bookingNumber: string
   status: string
   canEdit?: boolean
+  canCancel?: boolean
   customerName: string
   guests?: string[]
   firstName?: string
