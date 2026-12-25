@@ -398,6 +398,7 @@ export async function GET(request: Request) {
       paymentStatus: b.paymentStatus,
       totalPrice: b.totalPrice,
       locale: b.locale,
+      whatsappReminderSentAt: b.whatsappReminderSentAt,
       photoCounts: summarizePhotoCounts(b.photos),
       agreement: summarizeAgreement(b.agreement),
     })
@@ -501,6 +502,7 @@ export async function GET(request: Request) {
           teacherName: l.teacher ? `${l.teacher.firstname} ${l.teacher.lastname}` : null,
           status: l.status,
           totalPrice: l.totalPrice,
+          whatsappReminderSentAt: l.whatsappReminderSentAt,
           clashes,
           busyTeachers,
         }

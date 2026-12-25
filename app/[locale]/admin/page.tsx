@@ -29,9 +29,8 @@ import { arePhotoCountsEqual } from '@/lib/booking-photos'
 import { formatGelCurrency } from '@/lib/direct-visitors'
 import { type AgreementSummary, areAgreementSummariesEqual } from '@/lib/rental-agreement'
 import {
-  buildAgreementMessage,
   buildLessonReminderMessage,
-  buildReturnReminderMessage,
+  buildPickupReminderMessage,
   buildWhatsAppUrl,
   normalizeWhatsAppDigits,
   normalizeWhatsAppLocale,
@@ -75,6 +74,7 @@ type TodayPickupItem = {
   paymentStatus?: 'PAID' | 'UNPAID' | null
   totalPrice: number
   locale?: string | null
+  whatsappReminderSentAt?: string | null
   photoCounts?: BookingPhotoCounts
   agreement?: AgreementSummary
 }
@@ -112,6 +112,7 @@ type TodayLessonItem = {
   teacherName?: string | null
   status: string
   totalPrice: number
+  whatsappReminderSentAt?: string | null
   clashes?: LessonClashInfo[]
   busyTeachers?: Record<string, LessonClashInfo[]>
 }
@@ -276,6 +277,7 @@ type Lesson = {
   language: string
   status: string
   totalPrice: number
+  whatsappReminderSentAt?: string | null
   clashes?: LessonClashInfo[]
   busyTeachers?: Record<string, LessonClashInfo[]>
   createdAt: string
@@ -454,11 +456,31 @@ const AdminPage = () => {
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
 
-  // Site settings state (e.g. lessons booking toggle)
+  // Site settings state (e.g. lessons booking toggle, auto WhatsApp reminders)
   const [lessonsEnabled, setLessonsEnabled] = useState(true)
   const [lessonsSettingLoading, setLessonsSettingLoading] = useState(false)
   const [lessonsSettingSaving, setLessonsSettingSaving] = useState(false)
   const [lessonsSettingError, setLessonsSettingError] = useState<string | null>(null)
+  const [whatsappAutoRemindersEnabled, setWhatsappAutoRemindersEnabled] = useState(true)
+  const [whatsappConfigured, setWhatsappConfigured] = useState(false)
+  const [whatsappSettingSaving, setWhatsappSettingSaving] = useState(false)
+  const [whatsappSettingError, setWhatsappSettingError] = useState<string | null>(null)
+  const [whatsappRunLoading, setWhatsappRunLoading] = useState<'dryRun' | 'live' | null>(null)
+  const [whatsappRunResult, setWhatsappRunResult] = useState<{
+    ok: boolean
+    dryRun: boolean
+    skippedReason?: string
+    counts?: { matched: number; sent: number; dryRun: number; skipped: number; failed: number }
+    items?: Array<{
+      kind: 'pickup' | 'lesson'
+      bookingNumber: string
+      customer: string
+      phone: string
+      locale: string
+      status: string
+      error?: string
+    }>
+  } | null>(null)
 
   // Dashboard state
   const [dashboardData, setDashboardData] = useState<AdminOverview | null>(null)
@@ -1311,6 +1333,12 @@ const AdminPage = () => {
       if (typeof json?.lessonsEnabled === 'boolean') {
         setLessonsEnabled(json.lessonsEnabled)
       }
+      if (typeof json?.whatsappAutoRemindersEnabled === 'boolean') {
+        setWhatsappAutoRemindersEnabled(json.whatsappAutoRemindersEnabled)
+      }
+      if (typeof json?.whatsappConfigured === 'boolean') {
+        setWhatsappConfigured(json.whatsappConfigured)
+      }
     } catch (err) {
       console.error('Failed to load admin settings', err)
       setLessonsSettingError(t('lessons.bookingToggle.updateError'))
@@ -1344,6 +1372,65 @@ const AdminPage = () => {
       )
     } finally {
       setLessonsSettingSaving(false)
+    }
+  }
+
+  const handleToggleWhatsappReminders = async (nextEnabled: boolean) => {
+    setWhatsappSettingSaving(true)
+    setWhatsappSettingError(null)
+    try {
+      const response = await fetch('/api/admin/settings', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ whatsappAutoRemindersEnabled: nextEnabled }),
+      })
+      const json = await response.json().catch(() => ({}))
+      if (!response.ok) {
+        throw new Error(json?.message || t('settings.whatsappReminders.updateError'))
+      }
+      if (typeof json?.whatsappAutoRemindersEnabled === 'boolean') {
+        setWhatsappAutoRemindersEnabled(json.whatsappAutoRemindersEnabled)
+      } else {
+        setWhatsappAutoRemindersEnabled(nextEnabled)
+      }
+      if (typeof json?.whatsappConfigured === 'boolean') {
+        setWhatsappConfigured(json.whatsappConfigured)
+      }
+    } catch (err) {
+      console.error('Failed to update whatsappAutoRemindersEnabled setting', err)
+      setWhatsappSettingError(
+        err instanceof Error ? err.message : t('settings.whatsappReminders.updateError'),
+      )
+    } finally {
+      setWhatsappSettingSaving(false)
+    }
+  }
+
+  const handleRunWhatsappReminders = async (dryRun: boolean) => {
+    setWhatsappRunLoading(dryRun ? 'dryRun' : 'live')
+    setWhatsappSettingError(null)
+    setWhatsappRunResult(null)
+    try {
+      const response = await fetch('/api/admin/whatsapp-reminders/run', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ dryRun }),
+      })
+      const json = await response.json().catch(() => ({}))
+      if (!response.ok && !json?.skippedReason) {
+        throw new Error(json?.message || t('settings.whatsappReminders.runError'))
+      }
+      setWhatsappRunResult(json)
+      if (!dryRun && (json?.counts?.sent ?? 0) > 0) {
+        fetchOverview(true)
+      }
+    } catch (err) {
+      console.error('Failed to run WhatsApp reminders', err)
+      setWhatsappSettingError(
+        err instanceof Error ? err.message : t('settings.whatsappReminders.runError'),
+      )
+    } finally {
+      setWhatsappRunLoading(null)
     }
   }
 
@@ -2594,6 +2681,14 @@ const AdminPage = () => {
                           {t('dashboard.whatsapp')}
                         </a>
                       )}
+                      {item.whatsappReminderSentAt && (
+                        <span
+                          title={new Date(item.whatsappReminderSentAt).toLocaleString()}
+                          className="inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-semibold bg-emerald-100 text-[#08964c]"
+                        >
+                          ✓ {t('dashboard.reminded')}
+                        </span>
+                      )}
                     </div>
                   )}
                   <div className="text-xs text-gray-600 mt-1">
@@ -3021,15 +3116,12 @@ const AdminPage = () => {
                             type="button"
                             onClick={() => {
                               const waLocale = normalizeWhatsAppLocale(item.locale || locale)
-                              const text =
-                                item.agreement?.status === 'PENDING' && item.agreement.token
-                                  ? buildAgreementMessage({
-                                      locale: waLocale,
-                                      customerName: item.customer,
-                                      referenceLabel: item.bookingNumber,
-                                      agreementUrl: `${window.location.origin}/${waLocale}/agreement/${item.agreement.token}`,
-                                    })
-                                  : undefined
+                              const text = buildPickupReminderMessage({
+                                locale: waLocale,
+                                customerName: item.customer,
+                                bookingNumber: item.bookingNumber,
+                                isTomorrow: pickupsDayTab === 'tomorrow',
+                              })
                               const url = buildWhatsAppUrl(item.phoneNumber, text)
                               if (url) window.open(url, '_blank', 'noopener,noreferrer')
                             }}
@@ -3037,6 +3129,14 @@ const AdminPage = () => {
                           >
                             {t('dashboard.whatsapp')}
                           </button>
+                        )}
+                        {item.whatsappReminderSentAt && (
+                          <span
+                            title={new Date(item.whatsappReminderSentAt).toLocaleString()}
+                            className="inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-semibold bg-emerald-100 text-[#08964c]"
+                          >
+                            ✓ {t('dashboard.reminded')}
+                          </span>
                         )}
                       </div>
                     )}
@@ -3197,27 +3297,9 @@ const AdminPage = () => {
                         <a href={`tel:${item.phoneNumber}`} className="text-xs text-[#08964c] hover:underline">
                           {item.phoneNumber}
                         </a>
-                        {buildWhatsAppUrl(
-                          item.phoneNumber,
-                          buildReturnReminderMessage({
-                            locale: normalizeWhatsAppLocale(item.locale || locale),
-                            customerName: item.customer,
-                            bookingNumber: item.bookingNumber,
-                            isOverdue: item.isOverdue,
-                          }),
-                        ) && (
+                        {buildWhatsAppUrl(item.phoneNumber) && (
                           <a
-                            href={
-                              buildWhatsAppUrl(
-                                item.phoneNumber,
-                                buildReturnReminderMessage({
-                                  locale: normalizeWhatsAppLocale(item.locale || locale),
-                                  customerName: item.customer,
-                                  bookingNumber: item.bookingNumber,
-                                  isOverdue: item.isOverdue,
-                                }),
-                              )!
-                            }
+                            href={buildWhatsAppUrl(item.phoneNumber)!}
                             target="_blank"
                             rel="noopener noreferrer"
                             className={`inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-semibold border transition-colors ${
@@ -3226,7 +3308,7 @@ const AdminPage = () => {
                                 : 'bg-emerald-50 text-[#08964c] border-emerald-200 hover:bg-emerald-100'
                             }`}
                           >
-                            {item.isOverdue ? `💬 ${t('dashboard.remindReturn')}` : t('dashboard.whatsapp')}
+                            {t('dashboard.whatsapp')}
                           </a>
                         )}
                       </div>
@@ -6976,6 +7058,139 @@ const AdminPage = () => {
               {lessonsSettingError && (
                 <p className="mt-2 text-sm text-red-600">{lessonsSettingError}</p>
               )}
+            </div>
+
+            <div>
+              <h2 className="text-[16px] font-semibold text-black mb-4">
+                {t('settings.whatsappReminders.title')}
+              </h2>
+              <div className="rounded-xl border border-gray-200 bg-gray-50 p-4 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <div className="flex items-center flex-wrap gap-2">
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                          whatsappAutoRemindersEnabled
+                            ? 'bg-emerald-100 text-[#08964c]'
+                            : 'bg-red-100 text-red-700'
+                        }`}
+                      >
+                        {whatsappAutoRemindersEnabled
+                          ? t('settings.whatsappReminders.enabled')
+                          : t('settings.whatsappReminders.disabled')}
+                      </span>
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                          whatsappConfigured
+                            ? 'bg-blue-100 text-blue-700'
+                            : 'bg-amber-100 text-amber-800'
+                        }`}
+                      >
+                        {whatsappConfigured
+                          ? t('settings.whatsappReminders.configured')
+                          : t('settings.whatsappReminders.notConfigured')}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-sm text-gray-600">
+                      {whatsappAutoRemindersEnabled
+                        ? t('settings.whatsappReminders.enabledDesc')
+                        : t('settings.whatsappReminders.disabledDesc')}
+                    </p>
+                    {!whatsappConfigured && (
+                      <p className="mt-1 text-xs text-amber-700">
+                        {t('settings.whatsappReminders.notConfiguredHint')}
+                      </p>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    disabled={lessonsSettingLoading || whatsappSettingSaving}
+                    onClick={() => handleToggleWhatsappReminders(!whatsappAutoRemindersEnabled)}
+                    className={`cursor-pointer rounded-lg px-4 py-2 text-sm font-semibold text-white transition-colors disabled:opacity-50 whitespace-nowrap ${
+                      whatsappAutoRemindersEnabled
+                        ? 'bg-red-600 hover:bg-red-700'
+                        : 'bg-[#08964c] hover:bg-[#067a3e]'
+                    }`}
+                  >
+                    {whatsappSettingSaving
+                      ? t('settings.whatsappReminders.saving')
+                      : whatsappAutoRemindersEnabled
+                        ? t('settings.whatsappReminders.disableBtn')
+                        : t('settings.whatsappReminders.enableBtn')}
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-gray-200">
+                  <button
+                    type="button"
+                    disabled={whatsappRunLoading !== null}
+                    onClick={() => handleRunWhatsappReminders(true)}
+                    className="cursor-pointer rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-semibold text-gray-800 hover:bg-gray-100 transition-colors disabled:opacity-50"
+                  >
+                    {whatsappRunLoading === 'dryRun'
+                      ? t('settings.whatsappReminders.running')
+                      : t('settings.whatsappReminders.previewBtn')}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={whatsappRunLoading !== null || !whatsappConfigured}
+                    onClick={() => handleRunWhatsappReminders(false)}
+                    className="cursor-pointer rounded-lg bg-[#08964c] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#067a3e] transition-colors disabled:opacity-50"
+                  >
+                    {whatsappRunLoading === 'live'
+                      ? t('settings.whatsappReminders.running')
+                      : t('settings.whatsappReminders.sendNowBtn')}
+                  </button>
+                </div>
+
+                {whatsappRunResult?.counts && (
+                  <div className="rounded-lg border border-gray-200 bg-white p-3 text-xs text-gray-700 space-y-2">
+                    <div className="font-semibold">
+                      {t('settings.whatsappReminders.summary', {
+                        mode: whatsappRunResult.dryRun ? 'Dry Run' : 'Live Send',
+                        matched: whatsappRunResult.counts.matched,
+                        sent: whatsappRunResult.counts.sent,
+                        dryRun: whatsappRunResult.counts.dryRun,
+                        skipped: whatsappRunResult.counts.skipped,
+                        failed: whatsappRunResult.counts.failed,
+                      })}
+                    </div>
+                    {whatsappRunResult.items && whatsappRunResult.items.length > 0 && (
+                      <div className="max-h-48 overflow-y-auto space-y-1 border-t border-gray-100 pt-2">
+                        {whatsappRunResult.items.map((it, idx) => (
+                          <div
+                            key={`${it.kind}-${it.bookingNumber}-${idx}`}
+                            className="flex items-center justify-between gap-2 text-[11px]"
+                          >
+                            <span className="truncate">
+                              <span className="font-mono font-semibold">{it.bookingNumber}</span>{' '}
+                              ({it.kind}, {it.locale}) — {it.customer} ({it.phone})
+                            </span>
+                            <span
+                              className={`font-semibold whitespace-nowrap ${
+                                it.status === 'sent'
+                                  ? 'text-[#08964c]'
+                                  : it.status === 'failed'
+                                    ? 'text-red-600'
+                                    : it.status === 'skipped'
+                                      ? 'text-amber-700'
+                                      : 'text-blue-700'
+                              }`}
+                            >
+                              {it.status}
+                              {it.error ? `: ${it.error}` : ''}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {whatsappSettingError && (
+                  <p className="text-sm text-red-600">{whatsappSettingError}</p>
+                )}
+              </div>
             </div>
 
             <div>

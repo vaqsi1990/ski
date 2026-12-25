@@ -218,6 +218,7 @@
       "markCompleted": "დასრულება",
       "completedDone": "დასრულებულია",
       "whatsapp": "WhatsApp",
+      "reminded": "შეხსენებულია",
       "quickAddDirectVisitor": "+ პირდაპირი ვიზიტორი",
       "quickAddBooking": "+ დაჯავშნა",
       "quickAddLesson": "+ გაკვეთილი",
@@ -535,6 +536,25 @@
         "title": "შეტყობინებები",
         "email": "ელფოსტის შეტყობინებები",
         "sms": "SMS შეტყობინებები"
+      },
+      "whatsappReminders": {
+        "title": "ავტომატური WhatsApp შეხსენებები (24სთ)",
+        "enabled": "ჩართულია",
+        "disabled": "გამორთულია",
+        "configured": "API დაკავშირებულია",
+        "notConfigured": "API არ არის კონფიგურირებული",
+        "enabledDesc": "ხვალ დადასტურებული გაცემები და გაკვეთილები ყოველდღე ავტომატურად იღებენ WhatsApp შეხსენებას (10:00 თბილისის დროით).",
+        "disabledDesc": "ავტომატური WhatsApp შეხსენებები დროებით შეჩერებულია. შეტყობინებების გაგზავნა კვლავ შესაძლებელია ხელით.",
+        "notConfiguredHint": "რეალური გაგზავნისთვის დაამატეთ WHATSAPP_ACCESS_TOKEN და WHATSAPP_PHONE_NUMBER_ID სერვერის გარემოს ცვლადებში.",
+        "enableBtn": "შეხსენებების ჩართვა",
+        "disableBtn": "შეხსენებების გამორთვა",
+        "saving": "ინახება...",
+        "previewBtn": "წინასწარი ნახვა (Dry Run)",
+        "sendNowBtn": "ახლავე გაგზავნა",
+        "running": "ეშვება...",
+        "updateError": "WhatsApp შეხსენების პარამეტრის განახლება ვერ მოხერხდა.",
+        "runError": "WhatsApp შეხსენებების გაშვება ვერ მოხერხდა.",
+        "summary": "{mode}: ნაპოვნია {matched}, გაგზავნილია {sent}, წინასწარი {dryRun}, გამოტოვებულია {skipped}, შეცდომა {failed}"
       },
       "save": "ცვლილებების შენახვა"
     },

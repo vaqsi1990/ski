@@ -218,6 +218,7 @@
       "markCompleted": "Завершить",
       "completedDone": "Завершено",
       "whatsapp": "WhatsApp",
+      "reminded": "Напомнили",
       "quickAddDirectVisitor": "+ Прямой посетитель",
       "quickAddBooking": "+ Бронирование",
       "quickAddLesson": "+ Урок",
@@ -535,6 +536,25 @@
         "title": "Уведомления",
         "email": "Уведомления по электронной почте",
         "sms": "SMS уведомления"
+      },
+      "whatsappReminders": {
+        "title": "Автоматические напоминания в WhatsApp (24ч)",
+        "enabled": "Включено",
+        "disabled": "Отключено",
+        "configured": "API подключён",
+        "notConfigured": "API не настроен",
+        "enabledDesc": "Подтверждённые выдачи и уроки на завтра автоматически получают напоминание в WhatsApp каждый день (в 10:00 по Тбилиси).",
+        "disabledDesc": "Автоматические напоминания в WhatsApp приостановлены. Сотрудники по-прежнему могут отправлять сообщения вручную.",
+        "notConfiguredHint": "Укажите WHATSAPP_ACCESS_TOKEN и WHATSAPP_PHONE_NUMBER_ID в переменных окружения на сервере для реальной отправки.",
+        "enableBtn": "Включить напоминания",
+        "disableBtn": "Отключить напоминания",
+        "saving": "Сохранение...",
+        "previewBtn": "Предпросмотр (Dry Run)",
+        "sendNowBtn": "Отправить сейчас",
+        "running": "Выполняется...",
+        "updateError": "Не удалось обновить настройку напоминаний WhatsApp.",
+        "runError": "Не удалось запустить отправку напоминаний WhatsApp.",
+        "summary": "{mode}: найдено {matched}, отправлено {sent}, предпросмотр {dryRun}, пропущено {skipped}, ошибок {failed}"
       },
       "save": "Сохранить изменения"
     },

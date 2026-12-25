@@ -27,7 +27,7 @@ export function buildWhatsAppUrl(phone?: string | null, text?: string): string |
   return `https://wa.me/${digits}`
 }
 
-function getLessonTypeWord(lessonType: string, locale: WhatsAppLocale): string {
+export function getLessonTypeWord(lessonType: string, locale: WhatsAppLocale): string {
   const isSki = lessonType.toUpperCase() === 'SKI'
   if (locale === 'ru') return isSki ? 'лыжам' : 'сноуборду'
   if (locale === 'ka') return isSki ? 'თხილამურების' : 'სნოუბორდის'
@@ -51,45 +51,39 @@ export function buildLessonReminderMessage(params: {
 
   if (locale === 'ru') {
     const instructorLine = teacherName ? `\nИнструктор: ${teacherName}` : ''
-    return `Здравствуйте${name ? `, ${name}` : ''}! Напоминаем о вашем уроке по ${typeWord} в Ski Rent Fanatic (Гудаури).\nДата и время: ${startTime}–${endTime}${datePart}${instructorLine}\nБронь: ${bookingNumber}\nПожалуйста, подойдите за 15 минут до начала. До встречи!`
+    return `Здравствуйте${name ? `, ${name}` : ''}! Напоминаем о вашем уроке по ${typeWord} в Ski Rent Fanatic (Гудаури).\nДата и время: ${startTime}–${endTime}${datePart}${instructorLine}\nБронь: ${bookingNumber}\nОбратите внимание, что оплата производится напрямую инструктору. До встречи!`
   }
 
   if (locale === 'ka') {
     const instructorLine = teacherName ? `\nინსტრუქტორი: ${teacherName}` : ''
-    return `გამარჯობა${name ? `, ${name}` : ''}! შეგახსენებთ თქვენს ${typeWord} გაკვეთილს Ski Rent Fanatic-ში (გუდაური).\nდრო: ${startTime}–${endTime}${datePart}${instructorLine}\nჯავშანი: ${bookingNumber}\nგთხოვთ მობრძანდეთ 15 წუთით ადრე. შეხვედრამდე!`
+    return `გამარჯობა${name ? `, ${name}` : ''}! შეგახსენებთ თქვენს ${typeWord} გაკვეთილს Ski Rent Fanatic-ში (გუდაური).\nდრო: ${startTime}–${endTime}${datePart}${instructorLine}\nჯავშანი: ${bookingNumber}\nგაითვალისწინეთ, რომ გადახდა ხდება უშუალოდ ინსტრუქტორთან. შეხვედრამდე!`
   }
 
   const instructorLine = teacherName ? `\nInstructor: ${teacherName}` : ''
-  return `Hello${name ? ` ${name}` : ''}! Reminder about your ${typeWord} lesson with Ski Rent Fanatic (Gudauri).\nTime: ${startTime}–${endTime}${datePart}${instructorLine}\nBooking: ${bookingNumber}\nPlease arrive 15 minutes early. See you on the slopes!`
+  return `Hello${name ? ` ${name}` : ''}! Reminder about your ${typeWord} lesson with Ski Rent Fanatic (Gudauri).\nTime: ${startTime}–${endTime}${datePart}${instructorLine}\nBooking: ${bookingNumber}\nKindly note that payment is made directly to the instructor. See you!`
 }
 
-export function buildReturnReminderMessage(params: {
+export function buildPickupReminderMessage(params: {
   locale: WhatsAppLocale
   customerName: string
   bookingNumber: string
-  isOverdue?: boolean
+  isTomorrow?: boolean
 }): string {
-  const { locale, customerName, bookingNumber, isOverdue } = params
+  const { locale, customerName, bookingNumber, isTomorrow } = params
   const name = customerName.trim() || ''
 
   if (locale === 'ru') {
-    if (isOverdue) {
-      return `Здравствуйте${name ? `, ${name}` : ''}! Напоминаем о возврате арендованного снаряжения в Ski Rent Fanatic (бронь ${bookingNumber}). Срок аренды уже истёк — пожалуйста, сообщите, когда сможете принести снаряжение или если хотите продлить аренду. Спасибо!`
-    }
-    return `Здравствуйте${name ? `, ${name}` : ''}! Напоминаем, что сегодня до 17:00 ожидается возврат снаряжения в Ski Rent Fanatic (бронь ${bookingNumber}). Если планируете продлить аренду, просто напишите нам. Спасибо!`
+    const dayWord = isTomorrow ? 'завтра' : 'сегодня'
+    return `Здравствуйте${name ? `, ${name}` : ''}! Напоминаем о получении снаряжения ${dayWord} в Ski Rent Fanatic (Гудаури).\nБронь: ${bookingNumber}\nВы можете подойти накануне вечером или утром в день аренды, чтобы у вас было больше времени на катание. До встречи!`
   }
 
   if (locale === 'ka') {
-    if (isOverdue) {
-      return `გამარჯობა${name ? `, ${name}` : ''}! შეგახსენებთ აღჭურვილობის დაბრუნებას Ski Rent Fanatic-ში (ჯავშანი ${bookingNumber}). გაქირავების ვადა ამოწურულია — გთხოვთ მოგვწეროთ როდის შეძლებთ დაბრუნებას ან თუ გსურთ გაგრძელება. მადლობა!`
-    }
-    return `გამარჯობა${name ? `, ${name}` : ''}! შეგახსენებთ, რომ დღეს 17:00-მდე ველოდებით აღჭურვილობის დაბრუნებას Ski Rent Fanatic-ში (ჯავშანი ${bookingNumber}). თუ გსურთ გაგრძელება, მოგვწერეთ. მადლობა!`
+    const dayWord = isTomorrow ? 'ხვალ' : 'დღეს'
+    return `გამარჯობა${name ? `, ${name}` : ''}! შეგახსენებთ აღჭურვილობის აღებას ${dayWord} Ski Rent Fanatic-ში (გუდაური).\nჯავშანი: ${bookingNumber}\nშეგიძლიათ მობრძანდეთ წინა საღამოს ან იმავე დღეს დილით, რომ სასრიალოდ მეტი დრო დაგრჩეთ. შეხვედრამდე!`
   }
 
-  if (isOverdue) {
-    return `Hello${name ? ` ${name}` : ''}! Friendly reminder regarding your equipment return at Ski Rent Fanatic (booking ${bookingNumber}). Your rental period has ended — please let us know when you can bring it back or if you'd like to extend. Thank you!`
-  }
-  return `Hello${name ? ` ${name}` : ''}! Friendly reminder that your equipment return at Ski Rent Fanatic (booking ${bookingNumber}) is due today by 17:00. Please message us if you'd like to extend your rental. Thank you!`
+  const dayWord = isTomorrow ? 'tomorrow' : 'today'
+  return `Hello${name ? ` ${name}` : ''}! Friendly reminder about your equipment pickup ${dayWord} at Ski Rent Fanatic (Gudauri).\nBooking: ${bookingNumber}\nYou are welcome to arrive the evening before or on the morning of the same day so you have more time for skiing. See you!`
 }
 
 export function buildAgreementMessage(params: {

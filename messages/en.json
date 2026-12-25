@@ -218,6 +218,7 @@
       "markCompleted": "Complete",
       "completedDone": "Completed",
       "whatsapp": "WhatsApp",
+      "reminded": "Reminded",
       "quickAddDirectVisitor": "+ Direct Visitor",
       "quickAddBooking": "+ Booking",
       "quickAddLesson": "+ Lesson",
@@ -535,6 +536,25 @@
         "title": "Notifications",
         "email": "Email Notifications",
         "sms": "SMS Notifications"
+      },
+      "whatsappReminders": {
+        "title": "Automatic WhatsApp Reminders (24h)",
+        "enabled": "Enabled",
+        "disabled": "Disabled",
+        "configured": "API Connected",
+        "notConfigured": "API Not Configured",
+        "enabledDesc": "Confirmed pickups and lessons for tomorrow receive an automatic WhatsApp reminder daily (10:00 Tbilisi time).",
+        "disabledDesc": "Automatic WhatsApp reminders are currently paused. Staff can still send messages manually via WhatsApp links.",
+        "notConfiguredHint": "Set WHATSAPP_ACCESS_TOKEN and WHATSAPP_PHONE_NUMBER_ID in your deployment environment variables to enable live sending.",
+        "enableBtn": "Enable Reminders",
+        "disableBtn": "Disable Reminders",
+        "saving": "Saving...",
+        "previewBtn": "Preview Due (Dry Run)",
+        "sendNowBtn": "Send Due Reminders Now",
+        "running": "Running...",
+        "updateError": "Failed to update WhatsApp reminder setting.",
+        "runError": "Failed to run WhatsApp reminders.",
+        "summary": "{mode}: matched {matched}, sent {sent}, preview {dryRun}, skipped {skipped}, failed {failed}"
       },
       "save": "Save Changes"
     },
