@@ -205,7 +205,22 @@
       "noLessons": "დღეს გაკვეთილები დაგეგმილი არ არის.",
       "noTomorrowLessons": "ხვალ გაკვეთილები დაგეგმილი არ არის.",
       "unassigned": "ინსტრუქტორის გარეშე",
-      "tomorrowLabel": "ხვალ"
+      "tomorrowLabel": "ხვალ",
+      "tomorrowPickups": "ხვალინდელი გაცემები",
+      "noTomorrowPickups": "ხვალ გაცემები დაგეგმილი არ არის.",
+      "todayTab": "დღეს",
+      "tomorrowTab": "ხვალ",
+      "copySchedule": "განრიგის კოპირება",
+      "copied": "დაკოპირდა!",
+      "gearPrep": "აღჭურვილობის მომზადება",
+      "gearPrepTitle": "მოსამზადებელი აღჭურვილობა",
+      "copyPrepList": "სიის კოპირება",
+      "markCompleted": "დასრულება",
+      "completedDone": "დასრულებულია",
+      "whatsapp": "WhatsApp",
+      "quickAddDirectVisitor": "+ პირდაპირი ვიზიტორი",
+      "quickAddBooking": "+ დაჯავშნა",
+      "quickAddLesson": "+ გაკვეთილი"
     },
     "stats": {
       "totalBookings": "სულ დაჯავშნები",
@@ -569,6 +584,7 @@
       "deleteSuccess": "გაკვეთილი წარმატებით წაიშალა",
       "assignInstructor": "ინსტრუქტორის მიბმა",
       "noInstructor": "ინსტრუქტორი არ არის",
+      "unassignedOnly": "მხოლოდ ინსტრუქტორის გარეშე",
       "instructorUpdated": "ინსტრუქტორი განახლდა",
       "table": {
         "customer": "მომხმარებელი",

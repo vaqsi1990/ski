@@ -36,6 +36,7 @@ type AdminStats = {
   todayGuests?: number
   tomorrowGuests?: number
   todayPickupsCount?: number
+  tomorrowPickupsCount?: number
   todayReturnsCount?: number
   todayLessonsCount?: number
   tomorrowLessonsCount?: number
@@ -99,6 +100,13 @@ type TodayLessonItem = {
   status: string
   totalPrice: number
   clashes?: LessonClashInfo[]
+  busyTeachers?: Record<string, LessonClashInfo[]>
+}
+
+type GearPrepSummaryItem = {
+  productType: string
+  totalQuantity: number
+  specs: string[]
 }
 
 type AdminBooking = {
@@ -121,11 +129,14 @@ type AdminOverview = {
   todayWork?: {
     date: string
     pickups: TodayPickupItem[]
+    prepSummary?: GearPrepSummaryItem[]
     returns: TodayReturnItem[]
     lessons: TodayLessonItem[]
   }
   tomorrowWork?: {
     date: string
+    pickups?: TodayPickupItem[]
+    prepSummary?: GearPrepSummaryItem[]
     lessons: TodayLessonItem[]
   }
   bookings: AdminBooking[]
@@ -438,6 +449,11 @@ const AdminPage = () => {
   // Dashboard state
   const [dashboardData, setDashboardData] = useState<AdminOverview | null>(null)
   const [dashboardLoading, setDashboardLoading] = useState(true)
+  const [pickupsDayTab, setPickupsDayTab] = useState<'today' | 'tomorrow'>('today')
+  const [showPrepSummary, setShowPrepSummary] = useState(false)
+  const [copiedSchedule, setCopiedSchedule] = useState<'today' | 'tomorrow' | null>(null)
+  const [copiedPrepList, setCopiedPrepList] = useState(false)
+  const [directVisitorAutoOpenAdd, setDirectVisitorAutoOpenAdd] = useState(false)
 
   // Bookings state
   const [bookings, setBookings] = useState<Booking[]>([])
@@ -634,6 +650,7 @@ const AdminPage = () => {
   const [lessonsLoading, setLessonsLoading] = useState(false)
   const [updatingLessonTeacherIds, setUpdatingLessonTeacherIds] = useState<Set<string>>(new Set())
   const [lessonsFilter, setLessonsFilter] = useState<string>('all')
+  const [lessonsUnassignedOnly, setLessonsUnassignedOnly] = useState<boolean>(false)
   const [lessonsDateFrom, setLessonsDateFrom] = useState<string>('')
   const [lessonsDateTo, setLessonsDateTo] = useState<string>('')
   const [lessonsSort, setLessonsSort] = useState<AdminSortOption>('upcoming')
@@ -689,29 +706,44 @@ const AdminPage = () => {
           : prev,
       )
       setDashboardData((prev) => {
-        if (!prev?.todayWork) return prev
-        const pickupMatch = prev.todayWork.pickups.find((p) => p.id === bookingId)
-        const returnMatch = prev.todayWork.returns.find((r) => r.id === bookingId)
+        if (!prev?.todayWork && !prev?.tomorrowWork?.pickups) return prev
+        const pickupMatch = prev.todayWork?.pickups.find((p) => p.id === bookingId)
+        const returnMatch = prev.todayWork?.returns.find((r) => r.id === bookingId)
+        const tomorrowPickupMatch = prev.tomorrowWork?.pickups?.find((p) => p.id === bookingId)
         const pickupChanged = Boolean(pickupMatch && !arePhotoCountsEqual(pickupMatch.photoCounts, counts))
         const returnChanged = Boolean(returnMatch && !arePhotoCountsEqual(returnMatch.photoCounts, counts))
-        if (!pickupChanged && !returnChanged) {
+        const tomorrowPickupChanged = Boolean(
+          tomorrowPickupMatch && !arePhotoCountsEqual(tomorrowPickupMatch.photoCounts, counts),
+        )
+        if (!pickupChanged && !returnChanged && !tomorrowPickupChanged) {
           return prev
         }
         return {
           ...prev,
-          todayWork: {
-            ...prev.todayWork,
-            pickups: pickupChanged
-              ? prev.todayWork.pickups.map((p) =>
-                  p.id === bookingId ? { ...p, photoCounts: counts } : p,
-                )
-              : prev.todayWork.pickups,
-            returns: returnChanged
-              ? prev.todayWork.returns.map((r) =>
-                  r.id === bookingId ? { ...r, photoCounts: counts } : r,
-                )
-              : prev.todayWork.returns,
-          },
+          todayWork: prev.todayWork
+            ? {
+                ...prev.todayWork,
+                pickups: pickupChanged
+                  ? prev.todayWork.pickups.map((p) =>
+                      p.id === bookingId ? { ...p, photoCounts: counts } : p,
+                    )
+                  : prev.todayWork.pickups,
+                returns: returnChanged
+                  ? prev.todayWork.returns.map((r) =>
+                      r.id === bookingId ? { ...r, photoCounts: counts } : r,
+                    )
+                  : prev.todayWork.returns,
+              }
+            : prev.todayWork,
+          tomorrowWork:
+            prev.tomorrowWork && tomorrowPickupChanged && prev.tomorrowWork.pickups
+              ? {
+                  ...prev.tomorrowWork,
+                  pickups: prev.tomorrowWork.pickups.map((p) =>
+                    p.id === bookingId ? { ...p, photoCounts: counts } : p,
+                  ),
+                }
+              : prev.tomorrowWork,
         }
       })
     },
@@ -733,33 +765,48 @@ const AdminPage = () => {
           : prev,
       )
       setDashboardData((prev) => {
-        if (!prev?.todayWork) return prev
-        const pickupMatch = prev.todayWork.pickups.find((p) => p.id === bookingId)
-        const returnMatch = prev.todayWork.returns.find((r) => r.id === bookingId)
+        if (!prev?.todayWork && !prev?.tomorrowWork?.pickups) return prev
+        const pickupMatch = prev.todayWork?.pickups.find((p) => p.id === bookingId)
+        const returnMatch = prev.todayWork?.returns.find((r) => r.id === bookingId)
+        const tomorrowPickupMatch = prev.tomorrowWork?.pickups?.find((p) => p.id === bookingId)
         const pickupChanged = Boolean(
           pickupMatch && !areAgreementSummariesEqual(pickupMatch.agreement, summary),
         )
         const returnChanged = Boolean(
           returnMatch && !areAgreementSummariesEqual(returnMatch.agreement, summary),
         )
-        if (!pickupChanged && !returnChanged) {
+        const tomorrowPickupChanged = Boolean(
+          tomorrowPickupMatch && !areAgreementSummariesEqual(tomorrowPickupMatch.agreement, summary),
+        )
+        if (!pickupChanged && !returnChanged && !tomorrowPickupChanged) {
           return prev
         }
         return {
           ...prev,
-          todayWork: {
-            ...prev.todayWork,
-            pickups: pickupChanged
-              ? prev.todayWork.pickups.map((p) =>
-                  p.id === bookingId ? { ...p, agreement: summary } : p,
-                )
-              : prev.todayWork.pickups,
-            returns: returnChanged
-              ? prev.todayWork.returns.map((r) =>
-                  r.id === bookingId ? { ...r, agreement: summary } : r,
-                )
-              : prev.todayWork.returns,
-          },
+          todayWork: prev.todayWork
+            ? {
+                ...prev.todayWork,
+                pickups: pickupChanged
+                  ? prev.todayWork.pickups.map((p) =>
+                      p.id === bookingId ? { ...p, agreement: summary } : p,
+                    )
+                  : prev.todayWork.pickups,
+                returns: returnChanged
+                  ? prev.todayWork.returns.map((r) =>
+                      r.id === bookingId ? { ...r, agreement: summary } : r,
+                    )
+                  : prev.todayWork.returns,
+              }
+            : prev.todayWork,
+          tomorrowWork:
+            prev.tomorrowWork && tomorrowPickupChanged && prev.tomorrowWork.pickups
+              ? {
+                  ...prev.tomorrowWork,
+                  pickups: prev.tomorrowWork.pickups.map((p) =>
+                    p.id === bookingId ? { ...p, agreement: summary } : p,
+                  ),
+                }
+              : prev.tomorrowWork,
         }
       })
     },
@@ -1002,6 +1049,7 @@ const AdminPage = () => {
     try {
       const params = new URLSearchParams()
       if (lessonsFilter !== 'all') params.set('status', lessonsFilter)
+      if (lessonsUnassignedOnly) params.set('unassigned', 'true')
       if (lessonsDateFrom && isValidFilterYmd(lessonsDateFrom)) params.set('dateFrom', lessonsDateFrom)
       if (lessonsDateTo && isValidFilterYmd(lessonsDateTo)) params.set('dateTo', lessonsDateTo)
       if (lessonsSearch.trim()) params.set('search', lessonsSearch.trim())
@@ -1033,7 +1081,7 @@ const AdminPage = () => {
         setLessonsLoading(false)
       }
     }
-  }, [lessonsFilter, lessonsDateFrom, lessonsDateTo, lessonsSearch, lessonsSort, lessonsPage, showError])
+  }, [lessonsFilter, lessonsUnassignedOnly, lessonsDateFrom, lessonsDateTo, lessonsSearch, lessonsSort, lessonsPage, showError])
 
   const applyLessonPatchInPlace = useCallback(
     (
@@ -1085,7 +1133,7 @@ const AdminPage = () => {
   }, [showError])
 
   useEffect(() => {
-    if (activeTab === 'teachers' || activeTab === 'lessons') {
+    if (activeTab === 'dashboard' || activeTab === 'teachers' || activeTab === 'lessons') {
       fetchTeachers()
     }
   }, [activeTab, fetchTeachers])
@@ -1373,7 +1421,7 @@ const AdminPage = () => {
 
   useEffect(() => {
     setSelectedLessonIds(new Set())
-  }, [lessonsFilter, lessonsDateFrom, lessonsDateTo, lessonsSearch, lessonsSort, lessonsPage])
+  }, [lessonsFilter, lessonsUnassignedOnly, lessonsDateFrom, lessonsDateTo, lessonsSearch, lessonsSort, lessonsPage])
 
   // Booking handlers
   const handleBookingStatusChange = async (id: string, newStatus: string, type?: string) => {
@@ -1418,18 +1466,29 @@ const AdminPage = () => {
         prev && prev.id === id ? { ...prev, paymentStatus } : prev,
       )
       setDashboardData((prev) => {
-        if (!prev?.todayWork) return prev
+        if (!prev?.todayWork && !prev?.tomorrowWork?.pickups) return prev
         return {
           ...prev,
-          todayWork: {
-            ...prev.todayWork,
-            pickups: prev.todayWork.pickups.map((p) =>
-              p.id === id ? { ...p, paymentStatus } : p,
-            ),
-            returns: prev.todayWork.returns.map((r) =>
-              r.id === id ? { ...r, paymentStatus } : r,
-            ),
-          },
+          todayWork: prev.todayWork
+            ? {
+                ...prev.todayWork,
+                pickups: prev.todayWork.pickups.map((p) =>
+                  p.id === id ? { ...p, paymentStatus } : p,
+                ),
+                returns: prev.todayWork.returns.map((r) =>
+                  r.id === id ? { ...r, paymentStatus } : r,
+                ),
+              }
+            : prev.todayWork,
+          tomorrowWork:
+            prev.tomorrowWork && prev.tomorrowWork.pickups
+              ? {
+                  ...prev.tomorrowWork,
+                  pickups: prev.tomorrowWork.pickups.map((p) =>
+                    p.id === id ? { ...p, paymentStatus } : p,
+                  ),
+                }
+              : prev.tomorrowWork,
         }
       })
       showSuccess(t('bookings.paymentStatus.updateSuccess'))
@@ -2128,6 +2187,9 @@ const AdminPage = () => {
         json.sameDateCandidates,
       )
       showSuccess(t('lessons.instructorUpdated') || 'Instructor updated')
+      if (lessonsUnassignedOnly && teacherId && activeTab === 'lessons') {
+        fetchLessons(true)
+      }
       if (activeTab === 'dashboard') fetchOverview(true)
       fetchNotifications(false)
     } catch (err) {
@@ -2253,18 +2315,164 @@ const AdminPage = () => {
       alerts.unassignedLessons > 0
 
     const pickups = dashboardData?.todayWork?.pickups ?? []
+    const tomorrowPickups = dashboardData?.tomorrowWork?.pickups ?? []
+    const activePickups = pickupsDayTab === 'today' ? pickups : tomorrowPickups
+    const activePrepSummary =
+      pickupsDayTab === 'today'
+        ? (dashboardData?.todayWork?.prepSummary ?? [])
+        : (dashboardData?.tomorrowWork?.prepSummary ?? [])
+    const activePickupsDate =
+      pickupsDayTab === 'today' ? dashboardData?.todayWork?.date : dashboardData?.tomorrowWork?.date
+    const totalPrepCount = activePrepSummary.reduce((sum, item) => sum + item.totalQuantity, 0)
     const returns = dashboardData?.todayWork?.returns ?? []
     const todayLessons = dashboardData?.todayWork?.lessons ?? []
     const tomorrowLessons = dashboardData?.tomorrowWork?.lessons ?? []
     const recentBookings = dashboardData?.bookings ?? []
 
-    const renderLessonsCard = (title: string, items: TodayLessonItem[], emptyText: string) => (
+    const formatWhatsAppHref = (phone?: string | null): string | null => {
+      if (!phone) return null
+      let digits = phone.replace(/\D/g, '')
+      if (digits.startsWith('00')) digits = digits.slice(2)
+      if (digits.length === 9 && digits.startsWith('5')) {
+        digits = `995${digits}`
+      }
+      if (digits.length < 7) return null
+      return `https://wa.me/${digits}`
+    }
+
+    const copyTextToClipboard = async (text: string): Promise<boolean> => {
+      try {
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+          await navigator.clipboard.writeText(text)
+          return true
+        }
+      } catch {
+        // Fallback below
+      }
+      try {
+        const textarea = document.createElement('textarea')
+        textarea.value = text
+        textarea.style.position = 'fixed'
+        textarea.style.opacity = '0'
+        document.body.appendChild(textarea)
+        textarea.focus()
+        textarea.select()
+        const ok = document.execCommand('copy')
+        document.body.removeChild(textarea)
+        return ok
+      } catch {
+        return false
+      }
+    }
+
+    const formatProductTypeLabel = (productType: string): string => {
+      const key = `equipment.types.${productType}`
+      if (t.has(key)) return t(key)
+      return productType.replace(/_/g, ' ')
+    }
+
+    const openLessonInLessonsTab = (bookingNumber: string) => {
+      setLessonsFilter('all')
+      setLessonsUnassignedOnly(false)
+      setLessonsDateFrom('')
+      setLessonsDateTo('')
+      setLessonsSearchInput(bookingNumber)
+      setLessonsSearch(bookingNumber)
+      setLessonsPage(1)
+      setActiveTab('lessons')
+    }
+
+    const handleCopyLessonsSchedule = async (
+      dayKey: 'today' | 'tomorrow',
+      title: string,
+      dateYmd: string | undefined,
+      items: TodayLessonItem[],
+    ) => {
+      const unassignedLabel = t('dashboard.unassigned')
+      const groups = new Map<string, TodayLessonItem[]>()
+      for (const item of items) {
+        const groupName = item.teacherName || unassignedLabel
+        const list = groups.get(groupName) ?? []
+        list.push(item)
+        groups.set(groupName, list)
+      }
+      const sortedGroupNames = Array.from(groups.keys()).sort((a, b) => {
+        if (a === unassignedLabel) return 1
+        if (b === unassignedLabel) return -1
+        return a.localeCompare(b)
+      })
+      const lines: string[] = [`📅 ${title}${dateYmd ? ` (${dateYmd})` : ''} — ${items.length}`]
+      for (const groupName of sortedGroupNames) {
+        const groupItems = groups.get(groupName) ?? []
+        lines.push('')
+        lines.push(`*${groupName}*`)
+        for (const item of groupItems) {
+          const typeLabel = item.lessonType === 'SKI' ? t('lessons.type.ski') : t('lessons.type.snowboard')
+          const levelLabel = t(`lessons.level.${item.level.toLowerCase()}`)
+          const langLabel = t(`lessons.language.${item.language.toLowerCase()}`)
+          const peopleLabel = item.numberOfPeople === 1 ? t('lessons.person') : t('lessons.people')
+          const phonePart = item.phoneNumber ? ` (${item.phoneNumber})` : ''
+          lines.push(
+            `• ${item.startTime}–${item.endTime} | ${typeLabel} · ${levelLabel} · ${langLabel} · ${item.numberOfPeople} ${peopleLabel} | ${item.customer}${phonePart} [${item.bookingNumber}]`,
+          )
+        }
+      }
+      const ok = await copyTextToClipboard(lines.join('\n'))
+      if (ok) {
+        setCopiedSchedule(dayKey)
+        showSuccess(t('dashboard.copied'))
+        setTimeout(() => {
+          setCopiedSchedule((prev) => (prev === dayKey ? null : prev))
+        }, 2000)
+      } else {
+        showError('Failed to copy schedule')
+      }
+    }
+
+    const handleCopyPrepList = async (
+      title: string,
+      dateYmd: string | undefined,
+      prepItems: GearPrepSummaryItem[],
+    ) => {
+      const lines: string[] = [`🎿 ${title}${dateYmd ? ` (${dateYmd})` : ''}`]
+      for (const item of prepItems) {
+        const specsPart = item.specs.length > 0 ? `: ${item.specs.join(', ')}` : ''
+        lines.push(`• ${formatProductTypeLabel(item.productType)} ×${item.totalQuantity}${specsPart}`)
+      }
+      const ok = await copyTextToClipboard(lines.join('\n'))
+      if (ok) {
+        setCopiedPrepList(true)
+        showSuccess(t('dashboard.copied'))
+        setTimeout(() => setCopiedPrepList(false), 2000)
+      } else {
+        showError('Failed to copy prep list')
+      }
+    }
+
+    const renderLessonsCard = (
+      dayKey: 'today' | 'tomorrow',
+      title: string,
+      dateYmd: string | undefined,
+      items: TodayLessonItem[],
+      emptyText: string,
+    ) => (
       <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 md:p-5 flex flex-col">
-        <div className="flex items-center justify-between mb-3 pb-2 border-b border-gray-100">
+        <div className="flex items-center justify-between gap-2 mb-3 pb-2 border-b border-gray-100">
           <h2 className="text-sm md:text-base font-bold text-black">{title}</h2>
-          <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-[#08964c]">
-            {items.length}
-          </span>
+          <div className="flex items-center gap-1.5">
+            {items.length > 0 && (
+              <button
+                type="button"
+                onClick={() => handleCopyLessonsSchedule(dayKey, title, dateYmd, items)}
+                className="px-2 py-0.5 rounded-md text-[11px] font-semibold border border-gray-300 bg-white text-gray-700 hover:bg-gray-100 transition-colors whitespace-nowrap"
+              >
+                {copiedSchedule === dayKey ? `✓ ${t('dashboard.copied')}` : t('dashboard.copySchedule')}
+              </button>
+            )}
+            <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-[#08964c]">
+              {items.length}
+            </span>
+          </div>
         </div>
         {dashboardLoading ? (
           <div className="text-sm text-gray-500 py-4">{t('lessons.loading')}</div>
@@ -2272,49 +2480,128 @@ const AdminPage = () => {
           <div className="text-sm text-gray-500 py-4">{emptyText}</div>
         ) : (
           <div className="space-y-3 max-h-96 overflow-y-auto pr-1">
-            {items.map((item) => (
-              <div
-                key={item.id}
-                className={`border rounded-lg p-3 ${
-                  item.clashes && item.clashes.length > 0
-                    ? 'border-red-300 bg-red-50/50'
-                    : 'border-gray-200 bg-gray-50/60'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2 mb-1.5">
-                  <div className="flex items-center gap-1.5">
-                    <span className="inline-block font-mono text-xs font-semibold px-2 py-0.5 rounded bg-emerald-50 text-[#08964c] border border-emerald-200">
-                      {item.bookingNumber}
-                    </span>
-                    <span className="text-xs font-semibold text-gray-800">
-                      {item.startTime}–{item.endTime}
+            {items.map((item) => {
+              const hasClashes = Boolean(item.clashes && item.clashes.length > 0)
+              const isUnassigned = !item.teacherId
+              const waHref = formatWhatsAppHref(item.phoneNumber)
+              return (
+                <div
+                  key={item.id}
+                  className={`border rounded-lg p-3 ${
+                    hasClashes
+                      ? 'border-red-300 bg-red-50/50'
+                      : 'border-gray-200 bg-gray-50/60'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <button
+                        type="button"
+                        onClick={() => openLessonInLessonsTab(item.bookingNumber)}
+                        className="inline-block font-mono text-xs font-semibold px-2 py-0.5 rounded bg-emerald-50 text-[#08964c] border border-emerald-200 hover:underline"
+                      >
+                        {item.bookingNumber}
+                      </button>
+                      <span className="text-xs font-semibold text-gray-800">
+                        {item.startTime}–{item.endTime}
+                      </span>
+                    </div>
+                    <span className={`inline-block px-2 py-0.5 rounded-full text-xs font-medium ${statusBadgeClass(item.status)}`}>
+                      {t(`lessons.status.${item.status.toLowerCase()}`)}
                     </span>
                   </div>
-                  <span className={`inline-block px-2 py-0.5 rounded-full text-xs font-medium ${statusBadgeClass(item.status)}`}>
-                    {t(`lessons.status.${item.status.toLowerCase()}`)}
-                  </span>
-                </div>
-                <div className="font-semibold text-sm text-black">{item.customer}</div>
-                <div className="text-xs text-gray-600 mt-0.5">
-                  {item.lessonType === 'SKI' ? t('lessons.type.ski') : t('lessons.type.snowboard')} ·{' '}
-                  {item.numberOfPeople} {item.numberOfPeople === 1 ? t('lessons.person') : t('lessons.people')}
-                </div>
-                <div className="flex items-center flex-wrap gap-1.5 mt-2 pt-2 border-t border-gray-200">
-                  {item.teacherName ? (
-                    <span className="text-xs font-medium text-gray-800">{item.teacherName}</span>
-                  ) : (
-                    <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-800">
-                      {t('dashboard.unassigned')}
-                    </span>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="font-semibold text-sm text-black">{item.customer}</div>
+                    <span className="text-xs font-bold text-black">{formatCurrency(item.totalPrice)}</span>
+                  </div>
+                  {item.phoneNumber && (
+                    <div className="flex items-center flex-wrap gap-2 mt-0.5">
+                      <a href={`tel:${item.phoneNumber}`} className="text-xs text-[#08964c] hover:underline">
+                        {item.phoneNumber}
+                      </a>
+                      {waHref && (
+                        <a
+                          href={waHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-semibold bg-emerald-50 text-[#08964c] border border-emerald-200 hover:bg-emerald-100 transition-colors"
+                        >
+                          {t('dashboard.whatsapp')}
+                        </a>
+                      )}
+                    </div>
                   )}
-                  {item.clashes && item.clashes.length > 0 && (
-                    <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-red-100 text-red-700 border border-red-200">
-                      ⚠ {t('lessons.clash.badge')}
-                    </span>
-                  )}
+                  <div className="text-xs text-gray-600 mt-1">
+                    {item.lessonType === 'SKI' ? t('lessons.type.ski') : t('lessons.type.snowboard')} ·{' '}
+                    {t(`lessons.level.${item.level.toLowerCase()}`)} ·{' '}
+                    {t(`lessons.language.${item.language.toLowerCase()}`)} ·{' '}
+                    {item.numberOfPeople} {item.numberOfPeople === 1 ? t('lessons.person') : t('lessons.people')}
+                  </div>
+                  <div className="mt-2">
+                    <select
+                      value={item.teacherId ?? ''}
+                      disabled={updatingLessonTeacherIds.has(item.id)}
+                      onChange={(e) => handleLessonTeacherChange(item.id, e.target.value || null)}
+                      className={`w-full border rounded-lg px-2 py-1.5 text-xs text-black disabled:opacity-60 ${
+                        hasClashes
+                          ? 'border-red-400 bg-white'
+                          : isUnassigned
+                            ? 'border-amber-400 bg-amber-50/70'
+                            : 'border-gray-300 bg-white'
+                      }`}
+                      title={t('lessons.assignInstructor')}
+                    >
+                      <option value="">— {t('lessons.noInstructor')}</option>
+                      {teachers.map((teacher) => {
+                        const busy = item.busyTeachers?.[teacher.id]
+                        const busySuffix =
+                          busy && busy.length > 0
+                            ? ` (⚠ ${t('lessons.clash.busyWith', { time: `${busy[0].startTime}–${busy[0].endTime}` })})`
+                            : ''
+                        return (
+                          <option key={teacher.id} value={teacher.id}>
+                            {teacher.firstname} {teacher.lastname}{busySuffix}
+                          </option>
+                        )
+                      })}
+                    </select>
+                    {hasClashes && (
+                      <div className="mt-1.5 px-2 py-1 rounded bg-red-50 border border-red-200 text-[11px] font-medium text-red-700">
+                        ⚠{' '}
+                        {t('lessons.clash.warningBanner', {
+                          items: item.clashes!
+                            .map((c) => `${c.bookingNumber || c.customer} (${c.startTime}–${c.endTime})`)
+                            .join(', '),
+                        })}
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex items-center justify-end gap-1.5 mt-2 pt-2 border-t border-gray-200">
+                    {item.status === 'PENDING' && (
+                      <button
+                        type="button"
+                        onClick={() => handleLessonStatusChange(item.id, 'CONFIRMED')}
+                        className="px-2.5 py-1 rounded-md text-xs font-semibold bg-[#08964c] text-white hover:bg-[#067a3e] transition-colors"
+                      >
+                        {t('dashboard.confirm')}
+                      </button>
+                    )}
+                    {item.status === 'CONFIRMED' && (
+                      <button
+                        type="button"
+                        onClick={() => handleLessonStatusChange(item.id, 'COMPLETED')}
+                        className="px-2.5 py-1 rounded-md text-xs font-semibold bg-sky-600 text-white hover:bg-sky-700 transition-colors"
+                      >
+                        {t('dashboard.markCompleted')}
+                      </button>
+                    )}
+                    {item.status === 'COMPLETED' && (
+                      <span className="text-xs font-medium text-[#08964c]">✓ {t('dashboard.completedDone')}</span>
+                    )}
+                  </div>
                 </div>
-              </div>
-            ))}
+              )
+            })}
           </div>
         )}
       </div>
@@ -2322,9 +2609,42 @@ const AdminPage = () => {
 
     return (
       <>
-        <div className="mb-6 md:mb-8">
-          <h1 className="text-xl md:text-2xl lg:text-3xl font-bold text-gray-900 mb-1">{t('dashboard.title')}</h1>
-          <p className="text-sm md:text-base text-gray-600">{t('dashboard.subtitle')}</p>
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-6 md:mb-8">
+          <div>
+            <h1 className="text-xl md:text-2xl lg:text-3xl font-bold text-gray-900 mb-1">{t('dashboard.title')}</h1>
+            <p className="text-sm md:text-base text-gray-600">{t('dashboard.subtitle')}</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setDirectVisitorAutoOpenAdd(true)
+                setActiveTab('directVisitors')
+              }}
+              className="px-3.5 py-2 rounded-lg text-xs md:text-sm font-semibold bg-[#08964c] text-white hover:bg-[#067a3e] transition-colors whitespace-nowrap"
+            >
+              {t('dashboard.quickAddDirectVisitor')}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                resetBookingForm()
+                setActiveTab('bookings')
+                setShowBookingForm(true)
+              }}
+              className="px-3.5 py-2 rounded-lg text-xs md:text-sm font-semibold bg-white border border-[#08964c] text-[#08964c] hover:bg-emerald-50 transition-colors whitespace-nowrap"
+            >
+              {t('dashboard.quickAddBooking')}
+            </button>
+            <a
+              href={`/${locale}/lessons`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-3.5 py-2 rounded-lg text-xs md:text-sm font-semibold bg-white border border-gray-300 text-gray-800 hover:bg-gray-100 transition-colors whitespace-nowrap"
+            >
+              {t('dashboard.quickAddLesson')}
+            </a>
+          </div>
         </div>
 
         {/* Attention Needed Strip */}
@@ -2355,6 +2675,7 @@ const AdminPage = () => {
                 type="button"
                 onClick={() => {
                   setLessonsFilter('PENDING')
+                  setLessonsUnassignedOnly(false)
                   setLessonsDateFrom('')
                   setLessonsDateTo('')
                   setLessonsSearchInput('')
@@ -2389,7 +2710,8 @@ const AdminPage = () => {
                 type="button"
                 onClick={() => {
                   setLessonsFilter('all')
-                  setLessonsDateFrom('')
+                  setLessonsUnassignedOnly(true)
+                  setLessonsDateFrom(getTbilisiDateYmd(0))
                   setLessonsDateTo('')
                   setLessonsSearchInput('')
                   setLessonsSearch('')
@@ -2476,21 +2798,108 @@ const AdminPage = () => {
 
         {/* Today's Operational Queues */}
         <div className="grid grid-cols-1 xl:grid-cols-3 gap-4 md:gap-6 mb-6">
-          {/* Today's Pickups */}
+          {/* Today's & Tomorrow's Pickups */}
           <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 md:p-5 flex flex-col">
             <div className="flex items-center justify-between mb-3 pb-2 border-b border-gray-100">
-              <h2 className="text-sm md:text-base font-bold text-black">{t('dashboard.todayPickups')}</h2>
+              <h2 className="text-sm md:text-base font-bold text-black">
+                {pickupsDayTab === 'today' ? t('dashboard.todayPickups') : t('dashboard.tomorrowPickups')}
+              </h2>
               <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-[#08964c]">
-                {pickups.length}
+                {activePickups.length}
               </span>
             </div>
+            <div className="flex items-center justify-between gap-2 flex-wrap mb-3">
+              <div className="inline-flex rounded-lg border border-gray-200 bg-gray-50 p-0.5">
+                <button
+                  type="button"
+                  onClick={() => setPickupsDayTab('today')}
+                  className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors ${
+                    pickupsDayTab === 'today'
+                      ? 'bg-white text-[#08964c] shadow-sm'
+                      : 'text-gray-600 hover:text-black'
+                  }`}
+                >
+                  {t('dashboard.todayTab')} ({pickups.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPickupsDayTab('tomorrow')}
+                  className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors ${
+                    pickupsDayTab === 'tomorrow'
+                      ? 'bg-white text-[#08964c] shadow-sm'
+                      : 'text-gray-600 hover:text-black'
+                  }`}
+                >
+                  {t('dashboard.tomorrowTab')} ({tomorrowPickups.length})
+                </button>
+              </div>
+              {activePrepSummary.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setShowPrepSummary((prev) => !prev)}
+                  className={`px-2.5 py-1 rounded-md text-xs font-semibold border transition-colors whitespace-nowrap ${
+                    showPrepSummary
+                      ? 'border-[#08964c] bg-emerald-50 text-[#08964c]'
+                      : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-100'
+                  }`}
+                >
+                  🎿 {t('dashboard.gearPrep')} ({totalPrepCount})
+                </button>
+              )}
+            </div>
+            {showPrepSummary && activePrepSummary.length > 0 && (
+              <div className="mb-3 p-3 rounded-lg bg-emerald-50/70 border border-emerald-200 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-xs font-bold text-emerald-950">{t('dashboard.gearPrepTitle')}</div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleCopyPrepList(
+                        pickupsDayTab === 'today' ? t('dashboard.todayPickups') : t('dashboard.tomorrowPickups'),
+                        activePickupsDate,
+                        activePrepSummary,
+                      )
+                    }
+                    className="px-2 py-0.5 rounded text-[11px] font-semibold bg-white border border-emerald-300 text-[#08964c] hover:bg-emerald-100 transition-colors"
+                  >
+                    {copiedPrepList ? `✓ ${t('dashboard.copied')}` : t('dashboard.copyPrepList')}
+                  </button>
+                </div>
+                <div className="space-y-1.5">
+                  {activePrepSummary.map((row) => (
+                    <div key={row.productType} className="text-xs text-gray-800">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="font-semibold">{formatProductTypeLabel(row.productType)}</span>
+                        <span className="px-1.5 py-0.5 rounded bg-white border border-emerald-200 text-[11px] font-bold text-[#08964c]">
+                          ×{row.totalQuantity}
+                        </span>
+                      </div>
+                      {row.specs.length > 0 && (
+                        <div className="flex flex-wrap gap-1 mt-1">
+                          {row.specs.map((spec, idx) => (
+                            <span
+                              key={idx}
+                              className="px-1.5 py-0.5 rounded bg-white/90 border border-emerald-100 text-[11px] text-gray-700"
+                            >
+                              {spec}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
             {dashboardLoading ? (
               <div className="text-sm text-gray-500 py-4">{t('bookings.loading')}</div>
-            ) : pickups.length === 0 ? (
-              <div className="text-sm text-gray-500 py-4">{t('dashboard.noPickups')}</div>
+            ) : activePickups.length === 0 ? (
+              <div className="text-sm text-gray-500 py-4">
+                {pickupsDayTab === 'today' ? t('dashboard.noPickups') : t('dashboard.noTomorrowPickups')}
+              </div>
             ) : (
               <div className="space-y-3 max-h-96 overflow-y-auto pr-1">
-                {pickups.map((item) => (
+                {activePickups.map((item) => (
                   <div key={item.id} className="border border-gray-200 rounded-lg p-3 bg-gray-50/60">
                     <div className="flex items-center justify-between gap-2 mb-1.5">
                       <span className="inline-block font-mono text-xs font-semibold px-2 py-0.5 rounded bg-emerald-50 text-[#08964c] border border-emerald-200">
@@ -2518,9 +2927,21 @@ const AdminPage = () => {
                       </button>
                     </div>
                     {item.phoneNumber && (
-                      <a href={`tel:${item.phoneNumber}`} className="text-xs text-[#08964c] hover:underline block mt-0.5">
-                        {item.phoneNumber}
-                      </a>
+                      <div className="flex items-center flex-wrap gap-2 mt-0.5">
+                        <a href={`tel:${item.phoneNumber}`} className="text-xs text-[#08964c] hover:underline">
+                          {item.phoneNumber}
+                        </a>
+                        {formatWhatsAppHref(item.phoneNumber) && (
+                          <a
+                            href={formatWhatsAppHref(item.phoneNumber)!}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-semibold bg-emerald-50 text-[#08964c] border border-emerald-200 hover:bg-emerald-100 transition-colors"
+                          >
+                            {t('dashboard.whatsapp')}
+                          </a>
+                        )}
+                      </div>
                     )}
                     <div className="text-xs text-gray-600 mt-1 line-clamp-2">{item.equipment}</div>
                     <div className="flex items-center justify-between gap-2 mt-2.5 pt-2 border-t border-gray-200">
@@ -2650,9 +3071,21 @@ const AdminPage = () => {
                       </button>
                     </div>
                     {item.phoneNumber && (
-                      <a href={`tel:${item.phoneNumber}`} className="text-xs text-[#08964c] hover:underline block mt-0.5">
-                        {item.phoneNumber}
-                      </a>
+                      <div className="flex items-center flex-wrap gap-2 mt-0.5">
+                        <a href={`tel:${item.phoneNumber}`} className="text-xs text-[#08964c] hover:underline">
+                          {item.phoneNumber}
+                        </a>
+                        {formatWhatsAppHref(item.phoneNumber) && (
+                          <a
+                            href={formatWhatsAppHref(item.phoneNumber)!}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-semibold bg-emerald-50 text-[#08964c] border border-emerald-200 hover:bg-emerald-100 transition-colors"
+                          >
+                            {t('dashboard.whatsapp')}
+                          </a>
+                        )}
+                      </div>
                     )}
                     <div className="text-xs text-gray-600 mt-1 line-clamp-2">{item.equipment}</div>
                     <div className="flex items-center justify-between gap-2 mt-2.5 pt-2 border-t border-gray-200">
@@ -2721,8 +3154,20 @@ const AdminPage = () => {
 
           {/* Today's & Tomorrow's Lessons */}
           <div className="flex flex-col gap-4 md:gap-6">
-            {renderLessonsCard(t('dashboard.todayLessons'), todayLessons, t('dashboard.noLessons'))}
-            {renderLessonsCard(t('dashboard.tomorrowLessons'), tomorrowLessons, t('dashboard.noTomorrowLessons'))}
+            {renderLessonsCard(
+              'today',
+              t('dashboard.todayLessons'),
+              dashboardData?.todayWork?.date,
+              todayLessons,
+              t('dashboard.noLessons'),
+            )}
+            {renderLessonsCard(
+              'tomorrow',
+              t('dashboard.tomorrowLessons'),
+              dashboardData?.tomorrowWork?.date,
+              tomorrowLessons,
+              t('dashboard.noTomorrowLessons'),
+            )}
           </div>
         </div>
 
@@ -5019,60 +5464,6 @@ const AdminPage = () => {
   const renderLessons = () => {
     return (
       <>
-        {/* Instructor Clash Confirmation Modal */}
-        {teacherClashModal && (
-          <div
-            className="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center p-4"
-            onClick={() => setTeacherClashModal(null)}
-          >
-            <div
-              className="bg-white rounded-xl shadow-xl max-w-md w-full p-5 sm:p-6"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="flex items-center gap-2 text-amber-700 mb-2">
-                <span className="text-lg">⚠</span>
-                <h2 className="text-lg font-bold text-black">{t('lessons.clash.modalTitle')}</h2>
-              </div>
-              <p className="text-sm text-gray-700 mb-3">
-                {t('lessons.clash.modalDescription', { teacher: teacherClashModal.teacherName })}
-              </p>
-              <ul className="space-y-2 mb-5 max-h-48 overflow-y-auto">
-                {teacherClashModal.clashes.map((c) => (
-                  <li key={c.id} className="border border-red-200 bg-red-50 rounded-lg px-3 py-2 text-xs sm:text-sm text-black">
-                    <div className="flex items-center justify-between gap-2 font-semibold">
-                      <span>{c.customer}</span>
-                      {c.bookingNumber && (
-                        <span className="font-mono text-xs text-red-700">{c.bookingNumber}</span>
-                      )}
-                    </div>
-                    <div className="text-red-700 text-xs mt-0.5">
-                      {c.startTime}–{c.endTime} ({c.duration}h)
-                    </div>
-                  </li>
-                ))}
-              </ul>
-              <div className="flex flex-col sm:flex-row gap-2 justify-end">
-                <button
-                  type="button"
-                  onClick={() => setTeacherClashModal(null)}
-                  className="px-4 py-2 rounded-lg border border-gray-300 text-black hover:bg-gray-50 text-sm font-medium"
-                >
-                  {t('lessons.clash.cancel')}
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    handleLessonTeacherChange(teacherClashModal.lessonId, teacherClashModal.teacherId, true)
-                  }
-                  className="px-4 py-2 rounded-lg bg-[#08964c] text-white hover:bg-[#067a3e] text-sm font-medium"
-                >
-                  {t('lessons.clash.assignAnyway')}
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
         <div className="mb-6 md:mb-8">
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
             <div>
@@ -5234,11 +5625,12 @@ const AdminPage = () => {
               </select>
             </div>
             <div className="flex items-center gap-2 flex-wrap">
-              {(lessonsFilter !== 'all' || lessonsDateFrom || lessonsDateTo || lessonsSort !== 'upcoming' || lessonsSearchInput) && (
+              {(lessonsFilter !== 'all' || lessonsUnassignedOnly || lessonsDateFrom || lessonsDateTo || lessonsSort !== 'upcoming' || lessonsSearchInput) && (
                 <button
                   type="button"
                   onClick={() => {
                     setLessonsFilter('all')
+                    setLessonsUnassignedOnly(false)
                     setLessonsDateFrom('')
                     setLessonsDateTo('')
                     setLessonsSort('upcoming')
@@ -5279,6 +5671,20 @@ const AdminPage = () => {
                 </button>
               )
             })}
+            <button
+              type="button"
+              onClick={() => {
+                setLessonsUnassignedOnly((prev) => !prev)
+                setLessonsPage(1)
+              }}
+              className={`text-xs md:text-sm px-3 py-1 rounded-full border font-medium transition-colors ${
+                lessonsUnassignedOnly
+                  ? 'bg-amber-500 text-white border-amber-500'
+                  : 'bg-amber-50 text-amber-900 border-amber-200 hover:bg-amber-100'
+              }`}
+            >
+              {t('lessons.unassignedOnly')}
+            </button>
           </div>
         </div>
 
@@ -6947,7 +7353,12 @@ const AdminPage = () => {
       case 'bookings':
         return renderBookings()
       case 'directVisitors':
-        return <DirectVisitorsTab />
+        return (
+          <DirectVisitorsTab
+            autoOpenAdd={directVisitorAutoOpenAdd}
+            onAutoOpenAddHandled={() => setDirectVisitorAutoOpenAdd(false)}
+          />
+        )
       case 'lessons':
         return renderLessons()
       case 'specials':
@@ -7259,6 +7670,59 @@ const AdminPage = () => {
                     {t('bookingPhotos.close')}
                   </button>
                 </div>
+              </div>
+            </div>
+          </div>
+        )}
+        {/* Instructor Clash Confirmation Modal */}
+        {teacherClashModal && (
+          <div
+            className="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center p-4"
+            onClick={() => setTeacherClashModal(null)}
+          >
+            <div
+              className="bg-white rounded-xl shadow-xl max-w-md w-full p-5 sm:p-6"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center gap-2 text-amber-700 mb-2">
+                <span className="text-lg">⚠</span>
+                <h2 className="text-lg font-bold text-black">{t('lessons.clash.modalTitle')}</h2>
+              </div>
+              <p className="text-sm text-gray-700 mb-3">
+                {t('lessons.clash.modalDescription', { teacher: teacherClashModal.teacherName })}
+              </p>
+              <ul className="space-y-2 mb-5 max-h-48 overflow-y-auto">
+                {teacherClashModal.clashes.map((c) => (
+                  <li key={c.id} className="border border-red-200 bg-red-50 rounded-lg px-3 py-2 text-xs sm:text-sm text-black">
+                    <div className="flex items-center justify-between gap-2 font-semibold">
+                      <span>{c.customer}</span>
+                      {c.bookingNumber && (
+                        <span className="font-mono text-xs text-red-700">{c.bookingNumber}</span>
+                      )}
+                    </div>
+                    <div className="text-red-700 text-xs mt-0.5">
+                      {c.startTime}–{c.endTime} ({c.duration}h)
+                    </div>
+                  </li>
+                ))}
+              </ul>
+              <div className="flex flex-col sm:flex-row gap-2 justify-end">
+                <button
+                  type="button"
+                  onClick={() => setTeacherClashModal(null)}
+                  className="px-4 py-2 rounded-lg border border-gray-300 text-black hover:bg-gray-50 text-sm font-medium"
+                >
+                  {t('lessons.clash.cancel')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleLessonTeacherChange(teacherClashModal.lessonId, teacherClashModal.teacherId, true)
+                  }
+                  className="px-4 py-2 rounded-lg bg-[#08964c] text-white hover:bg-[#067a3e] text-sm font-medium"
+                >
+                  {t('lessons.clash.assignAnyway')}
+                </button>
               </div>
             </div>
           </div>

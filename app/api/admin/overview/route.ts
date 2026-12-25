@@ -15,7 +15,7 @@ import { formatItemSpecsSummary } from '@/lib/item-specs'
 import { summarizePhotoCounts } from '@/lib/booking-photos'
 import { summarizeAgreement } from '@/lib/rental-agreement'
 import {
-  findLessonClashesForTeacher,
+  computeLessonClashesAndBusyTeachers,
   formatEndTime,
   type LessonTimeCandidate,
 } from '@/lib/lesson-clashes'
@@ -65,6 +65,7 @@ export async function GET(request: Request) {
       todayLessonGuests,
       tomorrowLessonGuests,
       todayPickupsRaw,
+      tomorrowPickupsRaw,
       todayReturnsRaw,
       todayLessonsRaw,
       tomorrowLessonsRaw,
@@ -169,6 +170,27 @@ export async function GET(request: Request) {
       prisma.booking.findMany({
         where: {
           startDate: { gte: todayStart, lte: todayEnd },
+          status: { in: [BookingStatus.PENDING, BookingStatus.CONFIRMED, BookingStatus.PICKED_UP] },
+        },
+        orderBy: { createdAt: 'asc' },
+        include: {
+          products: { include: { product: true } },
+          photos: { select: { phase: true } },
+          agreement: {
+            select: {
+              id: true,
+              status: true,
+              token: true,
+              signedAt: true,
+              signerName: true,
+            },
+          },
+        },
+      }),
+      // Tomorrow's pickups
+      prisma.booking.findMany({
+        where: {
+          startDate: { gte: tomorrowStart, lte: tomorrowEnd },
           status: { in: [BookingStatus.PENDING, BookingStatus.CONFIRMED, BookingStatus.PICKED_UP] },
         },
         orderBy: { createdAt: 'asc' },
@@ -363,7 +385,7 @@ export async function GET(request: Request) {
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
       .slice(0, 8)
 
-    const pickups = todayPickupsRaw.map((b) => ({
+    const mapPickupItem = (b: (typeof todayPickupsRaw)[number]) => ({
       id: b.id,
       bookingNumber: b.bookingNumber,
       customer: `${b.firstName} ${b.lastName}`.trim(),
@@ -377,7 +399,35 @@ export async function GET(request: Request) {
       totalPrice: b.totalPrice,
       photoCounts: summarizePhotoCounts(b.photos),
       agreement: summarizeAgreement(b.agreement),
-    }))
+    })
+
+    const buildGearPrepSummary = (bookingsRaw: typeof todayPickupsRaw) => {
+      const grouped = new Map<string, { productType: string; totalQuantity: number; specs: string[] }>()
+      for (const b of bookingsRaw) {
+        for (const bp of b.products) {
+          const typeKey = bp.product.type
+          const entry = grouped.get(typeKey) ?? {
+            productType: typeKey,
+            totalQuantity: 0,
+            specs: [],
+          }
+          entry.totalQuantity += bp.quantity
+          const spec = formatItemSpecsSummary(bp.details) || bp.product.size || ''
+          if (spec) {
+            entry.specs.push(`${spec}${bp.quantity > 1 ? ` ×${bp.quantity}` : ''} (${b.bookingNumber})`)
+          }
+          grouped.set(typeKey, entry)
+        }
+      }
+      return Array.from(grouped.values()).sort(
+        (a, b) => b.totalQuantity - a.totalQuantity || a.productType.localeCompare(b.productType),
+      )
+    }
+
+    const pickups = todayPickupsRaw.map(mapPickupItem)
+    const tomorrowPickups = tomorrowPickupsRaw.map(mapPickupItem)
+    const todayPrepSummary = buildGearPrepSummary(todayPickupsRaw)
+    const tomorrowPrepSummary = buildGearPrepSummary(tomorrowPickupsRaw)
 
     const returnsPriority = (item: { isOverdue: boolean; status: BookingStatus }) => {
       if (item.isOverdue) return 0
@@ -421,14 +471,17 @@ export async function GET(request: Request) {
 
       return lessonsRaw.map((l) => {
         const dateYmd = formatUtcYmd(l.date)
-        const clashes =
-          l.teacherId && l.status !== LessonStatus.CANCELLED
-            ? findLessonClashesForTeacher(
-                { id: l.id, date: dateYmd, startTime: l.startTime, duration: l.duration },
-                l.teacherId,
-                lessonCandidates,
-              )
-            : []
+        const { clashes, busyTeachers } = computeLessonClashesAndBusyTeachers(
+          {
+            id: l.id,
+            teacherId: l.teacherId,
+            date: dateYmd,
+            startTime: l.startTime,
+            duration: l.duration,
+            status: l.status,
+          },
+          lessonCandidates,
+        )
 
         return {
           id: l.id,
@@ -447,6 +500,7 @@ export async function GET(request: Request) {
           status: l.status,
           totalPrice: l.totalPrice,
           clashes,
+          busyTeachers,
         }
       })
     }
@@ -476,6 +530,7 @@ export async function GET(request: Request) {
         todayGuests,
         tomorrowGuests,
         todayPickupsCount: pickups.length,
+        tomorrowPickupsCount: tomorrowPickups.length,
         todayReturnsCount: returns.length,
         todayLessonsCount: todayLessons.length,
         tomorrowLessonsCount: tomorrowLessons.length,
@@ -491,11 +546,14 @@ export async function GET(request: Request) {
       todayWork: {
         date: todayYmd,
         pickups,
+        prepSummary: todayPrepSummary,
         returns,
         lessons: todayLessons,
       },
       tomorrowWork: {
         date: tomorrowYmd,
+        pickups: tomorrowPickups,
+        prepSummary: tomorrowPrepSummary,
         lessons: tomorrowLessons,
       },
       bookings: allBookings,

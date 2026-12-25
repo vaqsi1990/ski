@@ -114,7 +114,15 @@ function parseFormItemsForPreview(rows: EditableItemRow[]): DirectVisitorItem[] 
   })
 }
 
-export default function DirectVisitorsTab() {
+type DirectVisitorsTabProps = {
+  autoOpenAdd?: boolean
+  onAutoOpenAddHandled?: () => void
+}
+
+export default function DirectVisitorsTab({
+  autoOpenAdd = false,
+  onAutoOpenAddHandled,
+}: DirectVisitorsTabProps = {}) {
   const t = useTranslations('admin')
   const locale = useLocale()
   const todayYmd = getTodayTbilisiYmd()
@@ -348,13 +356,19 @@ export default function DirectVisitorsTab() {
     [editingVisitor, todayYmd],
   )
 
-  const openAddModal = () => {
+  const openAddModal = useCallback(() => {
     clearStagedPhotos()
     setEditingVisitor(null)
     setForm(createInitialForm())
     setFormError(null)
     setShowModal(true)
-  }
+  }, [clearStagedPhotos])
+
+  useEffect(() => {
+    if (!autoOpenAdd) return
+    openAddModal()
+    onAutoOpenAddHandled?.()
+  }, [autoOpenAdd, onAutoOpenAddHandled, openAddModal])
 
   const openEditModal = (visitor: DirectVisitorDto) => {
     clearStagedPhotos()

@@ -205,7 +205,22 @@
       "noLessons": "No lessons scheduled for today.",
       "noTomorrowLessons": "No lessons scheduled for tomorrow.",
       "unassigned": "Unassigned",
-      "tomorrowLabel": "Tomorrow"
+      "tomorrowLabel": "Tomorrow",
+      "tomorrowPickups": "Tomorrow's Pickups",
+      "noTomorrowPickups": "No pickups scheduled for tomorrow.",
+      "todayTab": "Today",
+      "tomorrowTab": "Tomorrow",
+      "copySchedule": "Copy schedule",
+      "copied": "Copied!",
+      "gearPrep": "Gear prep",
+      "gearPrepTitle": "Equipment to prepare",
+      "copyPrepList": "Copy list",
+      "markCompleted": "Complete",
+      "completedDone": "Completed",
+      "whatsapp": "WhatsApp",
+      "quickAddDirectVisitor": "+ Direct Visitor",
+      "quickAddBooking": "+ Booking",
+      "quickAddLesson": "+ Lesson"
     },
     "stats": {
       "totalBookings": "Total Bookings",
@@ -569,6 +584,7 @@
       "deleteSuccess": "Lesson deleted successfully",
       "assignInstructor": "Assign instructor",
       "noInstructor": "No instructor",
+      "unassignedOnly": "Unassigned only",
       "instructorUpdated": "Instructor updated",
       "table": {
         "customer": "Customer",

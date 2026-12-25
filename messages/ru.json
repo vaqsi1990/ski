@@ -205,7 +205,22 @@
       "noLessons": "На сегодня уроков нет.",
       "noTomorrowLessons": "На завтра уроков нет.",
       "unassigned": "Без инструктора",
-      "tomorrowLabel": "Завтра"
+      "tomorrowLabel": "Завтра",
+      "tomorrowPickups": "Выдачи завтра",
+      "noTomorrowPickups": "На завтра выдач нет.",
+      "todayTab": "Сегодня",
+      "tomorrowTab": "Завтра",
+      "copySchedule": "Копировать расписание",
+      "copied": "Скопировано!",
+      "gearPrep": "Подготовка снаряжения",
+      "gearPrepTitle": "Снаряжение к подготовке",
+      "copyPrepList": "Копировать список",
+      "markCompleted": "Завершить",
+      "completedDone": "Завершено",
+      "whatsapp": "WhatsApp",
+      "quickAddDirectVisitor": "+ Прямой посетитель",
+      "quickAddBooking": "+ Бронирование",
+      "quickAddLesson": "+ Урок"
     },
     "stats": {
       "totalBookings": "Всего бронирований",
@@ -569,6 +584,7 @@
       "deleteSuccess": "Урок успешно удален",
       "assignInstructor": "Назначить инструктора",
       "noInstructor": "Нет инструктора",
+      "unassignedOnly": "Только без инструктора",
       "instructorUpdated": "Инструктор обновлен",
       "table": {
         "customer": "Клиент",

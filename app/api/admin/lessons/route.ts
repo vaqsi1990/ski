@@ -27,6 +27,7 @@ export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url)
     const status = searchParams.get('status')
+    const unassigned = searchParams.get('unassigned') === 'true'
     const sort: AdminSortOption = parseAdminSort(searchParams.get('sort'))
     const searchTokens = tokenizeSearch(searchParams.get('search'))
     const { from: dateFrom, to: dateTo } = normalizeYmdRange(
@@ -42,6 +43,12 @@ export async function GET(request: Request) {
     const where: Prisma.LessonWhereInput = {}
     if (status && Object.values(LessonStatus).includes(status as LessonStatus)) {
       where.status = status as LessonStatus
+    }
+    if (unassigned) {
+      where.teacherId = null
+      if (!where.status) {
+        where.status = { in: [LessonStatus.PENDING, LessonStatus.CONFIRMED] }
+      }
     }
     if (dateFrom || dateTo) {
       where.date = {
