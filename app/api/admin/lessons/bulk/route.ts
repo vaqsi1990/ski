@@ -5,6 +5,12 @@ import { LessonStatus } from '@/app/generated/prisma/enums'
 import { lessonRecipientsFromJson, sendLessonBookingEmail, sendReviewRequestEmail } from '@/lib/booking-email'
 import { formatUtcYmd } from '@/lib/date-range'
 import { partitionNonClashingLessonIds } from '@/lib/lesson-clashes'
+import {
+  extractLessonTeacherIds,
+  extractLessonTeachers,
+  formatTeacherNames,
+  LESSON_TEACHERS_INCLUDE,
+} from '@/lib/lesson-teachers'
 
 export const dynamic = 'force-dynamic'
 
@@ -53,6 +59,7 @@ export async function POST(request: Request) {
             id: true,
             bookingNumber: true,
             teacherId: true,
+            lessonTeachers: { select: { teacherId: true } },
             date: true,
             startTime: true,
             duration: true,
@@ -62,7 +69,7 @@ export async function POST(request: Request) {
           },
         })
         const teacherIds = Array.from(
-          new Set(targetLessons.map((l) => l.teacherId).filter((tid): tid is string => Boolean(tid))),
+          new Set(targetLessons.flatMap((l) => extractLessonTeacherIds(l))),
         )
         const dates = targetLessons.map((l) => l.date)
         const minDate = dates.length > 0 ? new Date(Math.min(...dates.map((d) => d.getTime()))) : null
@@ -71,7 +78,7 @@ export async function POST(request: Request) {
           teacherIds.length > 0 && minDate && maxDate
             ? await prisma.lesson.findMany({
                 where: {
-                  teacherId: { in: teacherIds },
+                  lessonTeachers: { some: { teacherId: { in: teacherIds } } },
                   id: { notIn: ids },
                   status: { not: LessonStatus.CANCELLED },
                   date: { gte: minDate, lte: maxDate },
@@ -80,6 +87,7 @@ export async function POST(request: Request) {
                   id: true,
                   bookingNumber: true,
                   teacherId: true,
+                  lessonTeachers: { select: { teacherId: true } },
                   date: true,
                   startTime: true,
                   duration: true,
@@ -91,26 +99,34 @@ export async function POST(request: Request) {
             : []
 
         const partitioned = partitionNonClashingLessonIds(
-          targetLessons.map((l) => ({
-            id: l.id,
-            bookingNumber: l.bookingNumber,
-            teacherId: l.teacherId,
-            date: formatUtcYmd(l.date),
-            startTime: l.startTime,
-            duration: l.duration,
-            status: l.status,
-            customer: `${l.firstName} ${l.lastName}`.trim(),
-          })),
-          existingActive.map((l) => ({
-            id: l.id,
-            bookingNumber: l.bookingNumber,
-            teacherId: l.teacherId,
-            date: formatUtcYmd(l.date),
-            startTime: l.startTime,
-            duration: l.duration,
-            status: l.status,
-            customer: `${l.firstName} ${l.lastName}`.trim(),
-          })),
+          targetLessons.map((l) => {
+            const tids = extractLessonTeacherIds(l)
+            return {
+              id: l.id,
+              bookingNumber: l.bookingNumber,
+              teacherId: tids[0] ?? null,
+              teacherIds: tids,
+              date: formatUtcYmd(l.date),
+              startTime: l.startTime,
+              duration: l.duration,
+              status: l.status,
+              customer: `${l.firstName} ${l.lastName}`.trim(),
+            }
+          }),
+          existingActive.map((l) => {
+            const tids = extractLessonTeacherIds(l)
+            return {
+              id: l.id,
+              bookingNumber: l.bookingNumber,
+              teacherId: tids[0] ?? null,
+              teacherIds: tids,
+              date: formatUtcYmd(l.date),
+              startTime: l.startTime,
+              duration: l.duration,
+              status: l.status,
+              customer: `${l.firstName} ${l.lastName}`.trim(),
+            }
+          }),
         )
         targetIds = partitioned.allowedIds
         skippedCount = partitioned.skippedIds.length
@@ -129,7 +145,7 @@ export async function POST(request: Request) {
               id: { in: targetIds },
               status: { not: targetStatus },
             },
-            include: { teacher: true },
+            include: LESSON_TEACHERS_INCLUDE,
           })
         : []
 
@@ -172,9 +188,7 @@ export async function POST(request: Request) {
               duration: lesson.duration,
               numberOfPeople: lesson.numberOfPeople,
               totalPrice: lesson.totalPrice,
-              teacherName: lesson.teacher
-                ? `${lesson.teacher.firstname} ${lesson.teacher.lastname}`
-                : null,
+              teacherName: formatTeacherNames(extractLessonTeachers(lesson)),
             }),
           ),
         )

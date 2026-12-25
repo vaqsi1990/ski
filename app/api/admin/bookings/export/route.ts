@@ -16,6 +16,11 @@ import {
   utcDayStart,
 } from '@/lib/date-range'
 import { formatItemSpecsSummary, SPECIAL_PRODUCT_TYPES } from '@/lib/item-specs'
+import {
+  extractLessonTeachers,
+  formatTeacherNames,
+  LESSON_TEACHERS_INCLUDE,
+} from '@/lib/lesson-teachers'
 
 const SPECIAL_TYPES = Array.from(SPECIAL_PRODUCT_TYPES) as ProductType[]
 
@@ -163,7 +168,7 @@ export async function GET(request: Request) {
         : prisma.lesson.findMany({
             where: lessonWhere,
             orderBy: { createdAt: 'desc' },
-            include: { teacher: true },
+            include: LESSON_TEACHERS_INCLUDE,
           }),
     ])
 
@@ -204,7 +209,7 @@ export async function GET(request: Request) {
       const lessonTypeLabel = lesson.lessonType === 'SKI' ? 'Ski' : 'Snowboard'
       const levelLabel = lesson.level === 'BEGINNER' ? 'Beginner' : lesson.level === 'INTERMEDIATE' ? 'Intermediate' : 'Expert'
       const equipment = `${lessonTypeLabel} Lesson (${levelLabel}, ${lesson.numberOfPeople} ${lesson.numberOfPeople === 1 ? 'person' : 'people'}, ${lesson.duration}h)`
-      const teacherName = lesson.teacher ? `${lesson.teacher.firstname} ${lesson.teacher.lastname}` : ''
+      const teacherName = formatTeacherNames(extractLessonTeachers(lesson)) ?? ''
       const lessonYmd = formatUtcYmd(lesson.date)
 
       return {

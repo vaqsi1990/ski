@@ -4,7 +4,13 @@ import prisma from '@/lib/prisma'
 import { LessonStatus } from '@/app/generated/prisma/enums'
 import { lessonRecipientsFromJson, sendLessonBookingEmail, sendReviewRequestEmail } from '@/lib/booking-email'
 import { formatUtcYmd, utcDayEnd, utcDayStart } from '@/lib/date-range'
-import { findLessonClashesForTeacher, type LessonTimeCandidate } from '@/lib/lesson-clashes'
+import { findLessonClashesForTeacher, type LessonClashInfo, type LessonTimeCandidate } from '@/lib/lesson-clashes'
+import {
+  extractLessonTeacherIds,
+  extractLessonTeachers,
+  formatTeacherNames,
+  LESSON_TEACHERS_INCLUDE,
+} from '@/lib/lesson-teachers'
 
 export const dynamic = 'force-dynamic'
 
@@ -18,7 +24,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
     const updateData: {
       status?: LessonStatus
-      teacher?: { connect: { id: string } } | { disconnect: true }
+      teacherId?: string | null
     } = {}
 
     if (body.status && Object.values(LessonStatus).includes(body.status)) {
@@ -36,6 +42,10 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         startTime: true,
         duration: true,
         teacherId: true,
+        lessonTeachers: {
+          select: { teacherId: true },
+          orderBy: { createdAt: 'asc' },
+        },
       },
     })
 
@@ -43,82 +53,151 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       return NextResponse.json({ message: 'Lesson not found' }, { status: 404 })
     }
 
-    if (body.teacherId !== undefined) {
-      if (body.teacherId === null || body.teacherId === '') {
-        updateData.teacher = { disconnect: true }
+    const existingTeacherIds = extractLessonTeacherIds(existing)
+    const hasTeacherUpdate = body.teacherIds !== undefined || body.teacherId !== undefined
+    let nextTeacherIds = existingTeacherIds
+
+    if (hasTeacherUpdate) {
+      if (body.teacherIds !== undefined) {
+        if (!Array.isArray(body.teacherIds)) {
+          return NextResponse.json({ message: 'Invalid teachers list' }, { status: 400 })
+        }
+        const seen = new Set<string>()
+        const normalized: string[] = []
+        for (const rawId of body.teacherIds) {
+          if (typeof rawId === 'string') {
+            const clean = rawId.trim()
+            if (clean && !seen.has(clean)) {
+              seen.add(clean)
+              normalized.push(clean)
+            }
+          }
+        }
+        nextTeacherIds = normalized
       } else {
-        const teacher = await prisma.teacher.findUnique({ where: { id: body.teacherId } })
-        if (!teacher) {
+        nextTeacherIds =
+          body.teacherId === null || body.teacherId === ''
+            ? []
+            : [String(body.teacherId).trim()].filter(Boolean)
+      }
+
+      if (nextTeacherIds.length > 0) {
+        const foundTeachers = await prisma.teacher.findMany({
+          where: { id: { in: nextTeacherIds } },
+          select: { id: true, firstname: true, lastname: true },
+        })
+        if (foundTeachers.length !== nextTeacherIds.length) {
           return NextResponse.json({ message: 'Invalid teacher' }, { status: 400 })
         }
-        updateData.teacher = { connect: { id: body.teacherId } }
       }
+
+      updateData.teacherId = nextTeacherIds[0] ?? null
     }
 
-    const resultingTeacherId =
-      body.teacherId === undefined
-        ? existing.teacherId
-        : body.teacherId === null || body.teacherId === ''
-          ? null
-          : String(body.teacherId)
+    const resultingTeacherIds = hasTeacherUpdate ? nextTeacherIds : existingTeacherIds
     const resultingStatus = updateData.status ?? existing.status
     const needsClashCheck =
       resultingStatus !== LessonStatus.CANCELLED &&
-      Boolean(resultingTeacherId) &&
+      resultingTeacherIds.length > 0 &&
       !body.forceAssign &&
-      (body.teacherId !== undefined || existing.status === LessonStatus.CANCELLED)
+      (hasTeacherUpdate || existing.status === LessonStatus.CANCELLED)
 
-    if (needsClashCheck && resultingTeacherId) {
-      const dateYmd = formatUtcYmd(existing.date)
-      const teacherLessons = await prisma.lesson.findMany({
-        where: {
-          teacherId: resultingTeacherId,
-          date: { gte: utcDayStart(dateYmd)!, lte: utcDayEnd(dateYmd)! },
-          status: { not: LessonStatus.CANCELLED },
-          id: { not: id },
-        },
-        select: {
-          id: true,
-          bookingNumber: true,
-          teacherId: true,
-          date: true,
-          startTime: true,
-          duration: true,
-          status: true,
-          firstName: true,
-          lastName: true,
-        },
-      })
+    if (needsClashCheck) {
+      const teacherIdsToCheck =
+        existing.status === LessonStatus.CANCELLED
+          ? resultingTeacherIds
+          : resultingTeacherIds.filter((tid) => !existingTeacherIds.includes(tid))
 
-      const clashes = findLessonClashesForTeacher(
-        {
-          id: existing.id,
-          date: dateYmd,
-          startTime: existing.startTime,
-          duration: existing.duration,
-        },
-        resultingTeacherId,
-        teacherLessons.map((item) => ({
-          id: item.id,
-          bookingNumber: item.bookingNumber,
-          teacherId: item.teacherId,
-          date: formatUtcYmd(item.date),
-          startTime: item.startTime,
-          duration: item.duration,
-          status: item.status,
-          customer: `${item.firstName} ${item.lastName}`.trim(),
-        })),
-      )
+      if (teacherIdsToCheck.length > 0) {
+        const dateYmd = formatUtcYmd(existing.date)
+        const [teacherLessons, checkedTeachers] = await Promise.all([
+          prisma.lesson.findMany({
+            where: {
+              lessonTeachers: { some: { teacherId: { in: teacherIdsToCheck } } },
+              date: { gte: utcDayStart(dateYmd)!, lte: utcDayEnd(dateYmd)! },
+              status: { not: LessonStatus.CANCELLED },
+              id: { not: id },
+            },
+            select: {
+              id: true,
+              bookingNumber: true,
+              teacherId: true,
+              lessonTeachers: { select: { teacherId: true } },
+              date: true,
+              startTime: true,
+              duration: true,
+              status: true,
+              firstName: true,
+              lastName: true,
+            },
+          }),
+          prisma.teacher.findMany({
+            where: { id: { in: teacherIdsToCheck } },
+            select: { id: true, firstname: true, lastname: true },
+          }),
+        ])
 
-      if (clashes.length > 0) {
-        return NextResponse.json(
-          {
-            code: 'TEACHER_CLASH',
-            message: 'Instructor has a conflicting lesson at this time',
-            clashes,
-          },
-          { status: 409 },
+        const teacherNameById = new Map(
+          checkedTeachers.map((t) => [t.id, `${t.firstname} ${t.lastname}`.trim()]),
         )
+
+        const candidateItems: LessonTimeCandidate[] = teacherLessons.map((item) => {
+          const itemTeacherIds = extractLessonTeacherIds(item)
+          return {
+            id: item.id,
+            bookingNumber: item.bookingNumber,
+            teacherId: itemTeacherIds[0] ?? null,
+            teacherIds: itemTeacherIds,
+            date: formatUtcYmd(item.date),
+            startTime: item.startTime,
+            duration: item.duration,
+            status: item.status,
+            customer: `${item.firstName} ${item.lastName}`.trim(),
+          }
+        })
+
+        const clashes: LessonClashInfo[] = []
+        const clashingTeacherIdSet = new Set<string>()
+        for (const tid of teacherIdsToCheck) {
+          const tName = teacherNameById.get(tid) ?? ''
+          const tClashes = findLessonClashesForTeacher(
+            {
+              id: existing.id,
+              date: dateYmd,
+              startTime: existing.startTime,
+              duration: existing.duration,
+            },
+            tid,
+            candidateItems,
+          )
+          if (tClashes.length > 0) {
+            clashingTeacherIdSet.add(tid)
+            for (const c of tClashes) {
+              clashes.push({
+                ...c,
+                teacherId: tid,
+                teacherName: tName,
+              })
+            }
+          }
+        }
+
+        if (clashes.length > 0) {
+          const clashingTeacherIds = Array.from(clashingTeacherIdSet)
+          const clashingTeacherNames = clashingTeacherIds
+            .map((tid) => teacherNameById.get(tid))
+            .filter((name): name is string => Boolean(name))
+          return NextResponse.json(
+            {
+              code: 'TEACHER_CLASH',
+              message: 'Instructor has a conflicting lesson at this time',
+              clashes,
+              clashingTeacherIds,
+              clashingTeacherNames,
+            },
+            { status: 409 },
+          )
+        }
       }
     }
 
@@ -136,11 +215,42 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       }
     }
 
-    const lesson = await prisma.lesson.update({
-      where: { id },
-      data: updateData,
-      include: { teacher: true },
+    const lesson = await prisma.$transaction(async (tx) => {
+      if (Object.keys(updateData).length > 0) {
+        await tx.lesson.update({
+          where: { id },
+          data: updateData,
+        })
+      }
+
+      if (hasTeacherUpdate) {
+        await tx.lessonTeacher.deleteMany({
+          where:
+            resultingTeacherIds.length > 0
+              ? { lessonId: id, teacherId: { notIn: resultingTeacherIds } }
+              : { lessonId: id },
+        })
+        if (resultingTeacherIds.length > 0) {
+          const existingSet = new Set(existingTeacherIds)
+          const toAdd = resultingTeacherIds.filter((tid) => !existingSet.has(tid))
+          if (toAdd.length > 0) {
+            await tx.lessonTeacher.createMany({
+              data: toAdd.map((teacherId) => ({ lessonId: id, teacherId })),
+              skipDuplicates: true,
+            })
+          }
+        }
+      }
+
+      return tx.lesson.findUniqueOrThrow({
+        where: { id },
+        include: LESSON_TEACHERS_INCLUDE,
+      })
     })
+
+    const assignedTeachers = extractLessonTeachers(lesson)
+    const assignedTeacherIds = assignedTeachers.map((t) => t.id)
+    const assignedTeacherName = formatTeacherNames(assignedTeachers)
 
     let emailSent: boolean | null = null
     let emailError: string | null = null
@@ -176,7 +286,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         duration: lesson.duration,
         numberOfPeople: lesson.numberOfPeople,
         totalPrice: lesson.totalPrice,
-        teacherName: lesson.teacher ? `${lesson.teacher.firstname} ${lesson.teacher.lastname}` : null,
+        teacherName: assignedTeacherName,
       })
       emailSent = emailResult.sent
       emailError = emailResult.error
@@ -205,10 +315,10 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
     const dateYmd = formatUtcYmd(lesson.date)
     let sameDateCandidates: LessonTimeCandidate[] | undefined
-    if (body.teacherId !== undefined || updateData.status !== undefined) {
+    if (hasTeacherUpdate || updateData.status !== undefined) {
       const sameDateLessons = await prisma.lesson.findMany({
         where: {
-          teacherId: { not: null },
+          lessonTeachers: { some: {} },
           status: { not: LessonStatus.CANCELLED },
           date: { gte: utcDayStart(dateYmd)!, lte: utcDayEnd(dateYmd)! },
         },
@@ -216,6 +326,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
           id: true,
           bookingNumber: true,
           teacherId: true,
+          lessonTeachers: { select: { teacherId: true } },
           date: true,
           startTime: true,
           duration: true,
@@ -224,16 +335,20 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
           lastName: true,
         },
       })
-      sameDateCandidates = sameDateLessons.map((item) => ({
-        id: item.id,
-        bookingNumber: item.bookingNumber,
-        teacherId: item.teacherId,
-        date: formatUtcYmd(item.date),
-        startTime: item.startTime,
-        duration: item.duration,
-        status: item.status,
-        customer: `${item.firstName} ${item.lastName}`.trim(),
-      }))
+      sameDateCandidates = sameDateLessons.map((item) => {
+        const itemTeacherIds = extractLessonTeacherIds(item)
+        return {
+          id: item.id,
+          bookingNumber: item.bookingNumber,
+          teacherId: itemTeacherIds[0] ?? null,
+          teacherIds: itemTeacherIds,
+          date: formatUtcYmd(item.date),
+          startTime: item.startTime,
+          duration: item.duration,
+          status: item.status,
+          customer: `${item.firstName} ${item.lastName}`.trim(),
+        }
+      })
     }
 
     return NextResponse.json({
@@ -241,8 +356,11 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       bookingNumber: lesson.bookingNumber,
       date: dateYmd,
       status: lesson.status,
-      teacherId: lesson.teacherId,
-      teacher: lesson.teacher ? { id: lesson.teacher.id, firstname: lesson.teacher.firstname, lastname: lesson.teacher.lastname } : null,
+      teacherIds: assignedTeacherIds,
+      teachers: assignedTeachers,
+      teacherId: assignedTeacherIds[0] ?? null,
+      teacher: assignedTeachers[0] ?? null,
+      teacherName: assignedTeacherName,
       ...(sameDateCandidates !== undefined ? { sameDateCandidates } : {}),
       emailSent,
       emailError,

@@ -3,6 +3,7 @@ import { requireAdminSession } from '@/lib/admin-session'
 import prisma from '@/lib/prisma'
 import { formatUtcYmd, tokenizeSearch } from '@/lib/date-range'
 import { SPECIAL_PRODUCT_TYPES } from '@/lib/item-specs'
+import { extractLessonTeachers, formatTeacherNames } from '@/lib/lesson-teachers'
 
 export const dynamic = 'force-dynamic'
 
@@ -64,12 +65,14 @@ export async function GET(request: Request) {
               { email: { contains: token, mode: 'insensitive' } },
               { personalId: { contains: token, mode: 'insensitive' } },
               {
-                teacher: {
-                  is: {
-                    OR: [
-                      { firstname: { contains: token, mode: 'insensitive' } },
-                      { lastname: { contains: token, mode: 'insensitive' } },
-                    ],
+                lessonTeachers: {
+                  some: {
+                    teacher: {
+                      OR: [
+                        { firstname: { contains: token, mode: 'insensitive' } },
+                        { lastname: { contains: token, mode: 'insensitive' } },
+                      ],
+                    },
                   },
                 },
               },
@@ -87,7 +90,11 @@ export async function GET(request: Request) {
           date: true,
           startTime: true,
           status: true,
-          teacher: { select: { firstname: true, lastname: true } },
+          teacher: { select: { id: true, firstname: true, lastname: true } },
+          lessonTeachers: {
+            include: { teacher: { select: { id: true, firstname: true, lastname: true } } },
+            orderBy: { createdAt: 'asc' },
+          },
         },
       }),
       prisma.directVisitor.findMany({
@@ -127,7 +134,7 @@ export async function GET(request: Request) {
           id: true,
           firstname: true,
           lastname: true,
-          _count: { select: { lessons: true } },
+          _count: { select: { lessonTeachers: true } },
         },
       }),
     ])
@@ -151,7 +158,7 @@ export async function GET(request: Request) {
         date: formatUtcYmd(l.date),
         startTime: l.startTime,
         status: l.status,
-        teacherName: l.teacher ? `${l.teacher.firstname} ${l.teacher.lastname}`.trim() : null,
+        teacherName: formatTeacherNames(extractLessonTeachers(l)),
       })),
       directVisitors: directVisitorsRaw.map((v) => ({
         id: v.id,
@@ -164,7 +171,7 @@ export async function GET(request: Request) {
       teachers: teachersRaw.map((t) => ({
         id: t.id,
         name: `${t.firstname} ${t.lastname}`.trim(),
-        lessonsCount: t._count.lessons,
+        lessonsCount: t._count.lessonTeachers,
       })),
     })
   } catch (error) {

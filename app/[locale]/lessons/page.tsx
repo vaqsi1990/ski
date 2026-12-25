@@ -5,19 +5,25 @@ import {
   getInitialLessonPricing,
   getInitialProducts,
 } from '@/lib/booking-initial-data'
-import { isLessonsBookingEnabled } from '@/lib/app-settings'
+import { getLessonBlockedDates, isLessonsBookingEnabled } from '@/lib/app-settings'
 import BookingClient from '../booking/BookingClient'
 
 export const dynamic = 'force-dynamic'
 
 export default async function LessonsPage() {
-  const [initialProducts, initialLessonPricing, initialExchangeData, initialLessonsEnabled] =
-    await Promise.all([
-      getInitialProducts(),
-      getInitialLessonPricing(),
-      fetchNbgExchangeRates(),
-      isLessonsBookingEnabled(),
-    ])
+  const [
+    initialProducts,
+    initialLessonPricing,
+    initialExchangeData,
+    initialLessonsEnabled,
+    initialBlockedLessonDates,
+  ] = await Promise.all([
+    getInitialProducts(),
+    getInitialLessonPricing(),
+    fetchNbgExchangeRates(),
+    isLessonsBookingEnabled(),
+    getLessonBlockedDates(),
+  ])
 
   return (
     <Suspense fallback={null}>
@@ -27,6 +33,7 @@ export default async function LessonsPage() {
         initialExchangeData={initialExchangeData}
         initialTodayYmd={getTodayTbilisiYmd()}
         initialLessonsEnabled={initialLessonsEnabled}
+        initialBlockedLessonDates={initialBlockedLessonDates}
         defaultIncludeLesson
         lessonFirst
       />

@@ -2,11 +2,30 @@ export type LessonTimeCandidate = {
   id: string
   bookingNumber?: string | null
   teacherId: string | null
+  teacherIds?: string[]
   date: string
   startTime: string
   duration: number
   status: string
   customer?: string
+}
+
+export function getCandidateTeacherIds(candidate: {
+  teacherId?: string | null
+  teacherIds?: string[]
+}): string[] {
+  if (Array.isArray(candidate.teacherIds)) {
+    const seen = new Set<string>()
+    const out: string[] = []
+    for (const id of candidate.teacherIds) {
+      if (id && !seen.has(id)) {
+        seen.add(id)
+        out.push(id)
+      }
+    }
+    return out
+  }
+  return candidate.teacherId ? [candidate.teacherId] : []
 }
 
 export const ALLOWED_TIME_SLOTS = [
@@ -25,7 +44,7 @@ export function isValidSlotStartTime(value: string): boolean {
 export function getPeakConcurrentLessons(
   slotStart: string,
   durationHours: number,
-  dayLessons: Array<{ startTime: string; duration: number }>,
+  dayLessons: Array<{ startTime: string; duration: number; instructorsCount?: number }>,
 ): number {
   const startMin = parseTimeToMinutes(slotStart)
   if (startMin === null || !Number.isFinite(durationHours) || durationHours <= 0) {
@@ -36,9 +55,14 @@ export function getPeakConcurrentLessons(
   for (let i = 0; i < slices; i++) {
     const sliceStartMin = startMin + i * 60
     const sliceStart = `${String(Math.floor(sliceStartMin / 60)).padStart(2, '0')}:${String(sliceStartMin % 60).padStart(2, '0')}`
-    const concurrent = dayLessons.filter((lesson) =>
-      doTimeRangesOverlap(sliceStart, 1, lesson.startTime, lesson.duration),
-    ).length
+    const concurrent = dayLessons.reduce((sum, lesson) => {
+      if (!doTimeRangesOverlap(sliceStart, 1, lesson.startTime, lesson.duration)) {
+        return sum
+      }
+      const weight =
+        lesson.instructorsCount && lesson.instructorsCount > 1 ? lesson.instructorsCount : 1
+      return sum + weight
+    }, 0)
     if (concurrent > peak) peak = concurrent
   }
   return peak
@@ -51,6 +75,8 @@ export type LessonClashInfo = {
   startTime: string
   endTime: string
   duration: number
+  teacherId?: string
+  teacherName?: string
 }
 
 export function parseTimeToMinutes(startTime: string): number | null {
@@ -107,7 +133,7 @@ export function findLessonClashesForTeacher(
   for (const candidate of candidates) {
     if (candidate.id === target.id) continue
     if (candidate.status === 'CANCELLED') continue
-    if (candidate.teacherId !== teacherId) continue
+    if (!getCandidateTeacherIds(candidate).includes(teacherId)) continue
     if (candidate.date !== target.date) continue
     if (!doTimeRangesOverlap(target.startTime, target.duration, candidate.startTime, candidate.duration)) {
       continue
@@ -119,6 +145,7 @@ export function findLessonClashesForTeacher(
       startTime: candidate.startTime,
       endTime: formatEndTime(candidate.startTime, candidate.duration),
       duration: candidate.duration,
+      teacherId,
     })
   }
   return clashes
@@ -128,6 +155,7 @@ export function computeLessonClashesAndBusyTeachers(
   lesson: {
     id: string
     teacherId?: string | null
+    teacherIds?: string[]
     date: string
     startTime: string
     duration: number
@@ -138,40 +166,56 @@ export function computeLessonClashesAndBusyTeachers(
   clashes: LessonClashInfo[]
   busyTeachers: Record<string, LessonClashInfo[]>
 } {
-  const clashes =
-    lesson.teacherId && lesson.status !== 'CANCELLED'
-      ? findLessonClashesForTeacher(
-          {
-            id: lesson.id,
-            date: lesson.date,
-            startTime: lesson.startTime,
-            duration: lesson.duration,
-          },
-          lesson.teacherId,
-          candidates,
-        )
-      : []
+  const assignedIds = getCandidateTeacherIds(lesson)
+  const clashes: LessonClashInfo[] = []
+  const seenClashes = new Set<string>()
+  if (assignedIds.length > 0 && lesson.status !== 'CANCELLED') {
+    for (const tid of assignedIds) {
+      const teacherClashes = findLessonClashesForTeacher(
+        {
+          id: lesson.id,
+          date: lesson.date,
+          startTime: lesson.startTime,
+          duration: lesson.duration,
+        },
+        tid,
+        candidates,
+      )
+      for (const clash of teacherClashes) {
+        const key = `${clash.id}:${tid}`
+        if (!seenClashes.has(key)) {
+          seenClashes.add(key)
+          clashes.push(clash)
+        }
+      }
+    }
+  }
 
   const busyTeachers: Record<string, LessonClashInfo[]> = {}
   if (lesson.status !== 'CANCELLED') {
     for (const candidate of candidates) {
-      if (!candidate.teacherId || candidate.id === lesson.id) continue
+      if (candidate.id === lesson.id) continue
       if (candidate.status === 'CANCELLED') continue
       if (candidate.date !== lesson.date) continue
+      const candidateTeacherIds = getCandidateTeacherIds(candidate)
+      if (candidateTeacherIds.length === 0) continue
       if (!doTimeRangesOverlap(lesson.startTime, lesson.duration, candidate.startTime, candidate.duration)) {
         continue
       }
-      if (!busyTeachers[candidate.teacherId]) {
-        busyTeachers[candidate.teacherId] = []
+      for (const tid of candidateTeacherIds) {
+        if (!busyTeachers[tid]) {
+          busyTeachers[tid] = []
+        }
+        busyTeachers[tid].push({
+          id: candidate.id,
+          bookingNumber: candidate.bookingNumber ?? null,
+          customer: candidate.customer?.trim() || '—',
+          startTime: candidate.startTime,
+          endTime: formatEndTime(candidate.startTime, candidate.duration),
+          duration: candidate.duration,
+          teacherId: tid,
+        })
       }
-      busyTeachers[candidate.teacherId].push({
-        id: candidate.id,
-        bookingNumber: candidate.bookingNumber ?? null,
-        customer: candidate.customer?.trim() || '—',
-        startTime: candidate.startTime,
-        endTime: formatEndTime(candidate.startTime, candidate.duration),
-        duration: candidate.duration,
-      })
     }
   }
 
@@ -183,22 +227,25 @@ export function partitionNonClashingLessonIds(
   existingActiveLessons: LessonTimeCandidate[],
 ): { allowedIds: string[]; skippedIds: string[] } {
   const pool: LessonTimeCandidate[] = existingActiveLessons.filter(
-    (l) => l.status !== 'CANCELLED' && Boolean(l.teacherId),
+    (l) => l.status !== 'CANCELLED' && getCandidateTeacherIds(l).length > 0,
   )
   const allowedIds: string[] = []
   const skippedIds: string[] = []
 
   for (const item of targets) {
-    if (!item.teacherId) {
+    const itemTeacherIds = getCandidateTeacherIds(item)
+    if (itemTeacherIds.length === 0) {
       allowedIds.push(item.id)
       continue
     }
-    const clashes = findLessonClashesForTeacher(item, item.teacherId, pool)
-    if (clashes.length > 0) {
+    const hasClash = itemTeacherIds.some(
+      (tid) => findLessonClashesForTeacher(item, tid, pool).length > 0,
+    )
+    if (hasClash) {
       skippedIds.push(item.id)
     } else {
       allowedIds.push(item.id)
-      pool.push({ ...item, status: 'CONFIRMED' })
+      pool.push({ ...item, teacherIds: itemTeacherIds, status: 'CONFIRMED' })
     }
   }
 

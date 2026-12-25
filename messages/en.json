@@ -639,9 +639,26 @@
       "deleteConfirm": "Are you sure you want to delete this lesson?",
       "deleteSuccess": "Lesson deleted successfully",
       "assignInstructor": "Assign instructor",
+      "addInstructor": "Add instructor",
+      "removeInstructor": "Remove instructor",
       "noInstructor": "No instructor",
       "unassignedOnly": "Unassigned only",
       "instructorUpdated": "Instructor updated",
+      "copy": "Copy",
+      "copyInfo": "Copy full info",
+      "copySelected": "Copy selected",
+      "copied": "Copied!",
+      "copyFailed": "Failed to copy lesson info",
+      "fields": {
+        "phone": "Phone",
+        "email": "Email",
+        "personalId": "Personal ID",
+        "people": "People",
+        "duration": "Duration",
+        "level": "Level",
+        "language": "Language",
+        "participants": "Participants"
+      },
       "table": {
         "customer": "Customer",
         "type": "Type",
@@ -697,6 +714,21 @@
         "disabledDesc": "New lesson bookings are paused across the website.",
         "saving": "Saving...",
         "updateError": "Failed to update lesson booking setting."
+      },
+      "blockedDates": {
+        "title": "Blocked Lesson Days",
+        "subtitle": "Pick specific dates on the calendar when clients cannot book lessons.",
+        "manage": "Select days",
+        "hide": "Hide calendar",
+        "countBadge": "{count} blocked",
+        "none": "No blocked days",
+        "upcomingBlocked": "Blocked dates",
+        "empty": "No days are blocked. Click any date on the calendar to block lesson bookings for that day.",
+        "clearAll": "Clear all",
+        "clearAllConfirm": "Unblock all blocked lesson dates?",
+        "saved": "Blocked lesson days updated",
+        "saveError": "Failed to update blocked lesson days.",
+        "hint": "Click a date to block or unblock online lesson bookings. Equipment rentals and existing lessons are not affected."
       }
     },
     "prices": {
@@ -1172,6 +1204,7 @@
     "leftInStock": "{count} left",
     "soldOut": "Sold out",
     "slotFull": "Full",
+    "lessonDateBlocked": "Lessons are not available on the selected date. Please choose another day.",
     "available": "Available",
     "add": "Add",
     "selected": "Selected",

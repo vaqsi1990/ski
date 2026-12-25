@@ -9,7 +9,7 @@ import {
   utcDayStart,
 } from '@/lib/date-range'
 import { getPeakConcurrentLessons } from '@/lib/lesson-clashes'
-import { isLessonsBookingEnabled } from '@/lib/app-settings'
+import { getLessonBlockedDates, isLessonsBookingEnabled } from '@/lib/app-settings'
 
 export const dynamic = 'force-dynamic'
 
@@ -33,8 +33,9 @@ export async function GET(request: Request) {
     const currentHour = getCurrentTbilisiHour()
     const isPastDay = date < todayYmd
 
-    const [lessonsEnabled, totalInstructors, dayLessons] = await Promise.all([
+    const [lessonsEnabled, blockedDates, totalInstructors, dayLessons] = await Promise.all([
       isLessonsBookingEnabled(),
+      getLessonBlockedDates(),
       prisma.teacher.count(),
       isPastDay
         ? Promise.resolve([])
@@ -46,9 +47,12 @@ export async function GET(request: Request) {
             select: {
               startTime: true,
               duration: true,
+              _count: { select: { lessonTeachers: true } },
             },
           }),
     ])
+
+    const isDateBlocked = blockedDates.includes(date)
 
     const slots: Record<
       string,
@@ -58,11 +62,20 @@ export async function GET(request: Request) {
     for (const slot of LESSON_SLOTS) {
       const slotHour = parseInt(slot.split(':')[0], 10)
       const isPast = isPastDay || (date === todayYmd && slotHour <= currentHour)
-      const booked = getPeakConcurrentLessons(slot, duration, dayLessons)
+      const booked = getPeakConcurrentLessons(
+        slot,
+        duration,
+        dayLessons.map((l) => ({
+          startTime: l.startTime,
+          duration: l.duration,
+          instructorsCount: l._count.lessonTeachers,
+        })),
+      )
 
       const remaining =
         totalInstructors > 0 ? Math.max(0, totalInstructors - booked) : null
-      const available = lessonsEnabled && !isPast && (remaining === null || remaining > 0)
+      const available =
+        lessonsEnabled && !isDateBlocked && !isPast && (remaining === null || remaining > 0)
 
       slots[slot] = {
         available,
@@ -77,6 +90,8 @@ export async function GET(request: Request) {
       duration,
       totalInstructors,
       lessonsEnabled,
+      dateBlocked: isDateBlocked,
+      blockedDates,
       slots,
     })
   } catch (error) {

@@ -16,6 +16,7 @@ import {
   utcDayStart,
 } from '@/lib/date-range'
 import { formatEndTime, parseTimeToMinutes } from '@/lib/lesson-clashes'
+import { extractLessonTeachers, formatTeacherNames } from '@/lib/lesson-teachers'
 import {
   getLessonTypeWord,
   normalizeWhatsAppDigits,
@@ -361,9 +362,22 @@ export async function runWhatsAppReminders(options?: {
       duration: true,
       teacher: {
         select: {
+          id: true,
           firstname: true,
           lastname: true,
         },
+      },
+      lessonTeachers: {
+        include: {
+          teacher: {
+            select: {
+              id: true,
+              firstname: true,
+              lastname: true,
+            },
+          },
+        },
+        orderBy: { createdAt: 'asc' },
       },
     },
   })
@@ -396,7 +410,7 @@ export async function runWhatsAppReminders(options?: {
     const typeWord = getLessonTypeWord(l.lessonType, waLocale)
     const endTime = formatEndTime(l.startTime, l.duration)
     const timeRange = `${l.startTime}–${endTime} (${lessonYmd})`
-    const teacherName = l.teacher ? `${l.teacher.firstname} ${l.teacher.lastname}`.trim() : ''
+    const teacherName = formatTeacherNames(extractLessonTeachers(l)) ?? ''
 
     const bodyParameters = [
       sanitizeTemplateParam(fullName, guestFallback(waLocale)),

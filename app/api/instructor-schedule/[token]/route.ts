@@ -44,7 +44,7 @@ export async function GET(
 
     const lessonsRaw = await prisma.lesson.findMany({
       where: {
-        teacherId: teacher.id,
+        lessonTeachers: { some: { teacherId: teacher.id } },
         status: { not: LessonStatus.CANCELLED },
         date: {
           gte: utcDayStart(todayYmd)!,

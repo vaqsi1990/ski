@@ -1,7 +1,60 @@
 import prisma from '@/lib/prisma'
 
 export const LESSONS_ENABLED_KEY = 'lessonsEnabled'
+export const LESSON_BLOCKED_DATES_KEY = 'lessonBlockedDates'
 export const WHATSAPP_AUTO_REMINDERS_ENABLED_KEY = 'whatsappAutoRemindersEnabled'
+
+const YMD_RE = /^\d{4}-\d{2}-\d{2}$/
+
+export function normalizeBlockedDatesList(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return []
+  const unique = new Set<string>()
+  for (const item of raw) {
+    if (typeof item === 'string') {
+      const clean = item.trim()
+      if (YMD_RE.test(clean)) unique.add(clean)
+    }
+  }
+  return Array.from(unique).sort((a, b) => a.localeCompare(b))
+}
+
+export function parseBlockedDatesValue(value: string | null | undefined): string[] {
+  if (!value) return []
+  try {
+    return normalizeBlockedDatesList(JSON.parse(value))
+  } catch {
+    return []
+  }
+}
+
+export async function getLessonBlockedDates(): Promise<string[]> {
+  try {
+    const row = await prisma.appSetting.findUnique({
+      where: { key: LESSON_BLOCKED_DATES_KEY },
+      select: { value: true },
+    })
+    return parseBlockedDatesValue(row?.value)
+  } catch (error) {
+    console.error('Failed to read lessonBlockedDates setting, defaulting to []', error)
+    return []
+  }
+}
+
+export async function setLessonBlockedDates(dates: string[]): Promise<string[]> {
+  const clean = normalizeBlockedDatesList(dates)
+  await prisma.appSetting.upsert({
+    where: { key: LESSON_BLOCKED_DATES_KEY },
+    update: { value: JSON.stringify(clean) },
+    create: { key: LESSON_BLOCKED_DATES_KEY, value: JSON.stringify(clean) },
+  })
+  return clean
+}
+
+export async function isLessonDateBlocked(dateYmd: string): Promise<boolean> {
+  if (!YMD_RE.test(dateYmd)) return false
+  const blocked = await getLessonBlockedDates()
+  return blocked.includes(dateYmd)
+}
 
 export type WhatsAppReminderKind = 'booking' | 'lesson'
 

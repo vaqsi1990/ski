@@ -9,6 +9,7 @@ import { z } from 'zod'
 import type { AdminSortOption } from '@/lib/date-range'
 import {
   computeLessonClashesAndBusyTeachers,
+  formatEndTime,
   type LessonClashInfo,
   type LessonTimeCandidate,
 } from '@/lib/lesson-clashes'
@@ -27,6 +28,9 @@ import InstructorTimelineCard from '@/components/admin/InstructorTimelineCard'
 import GlobalAdminSearch from '@/components/admin/GlobalAdminSearch'
 import { arePhotoCountsEqual } from '@/lib/booking-photos'
 import { formatGelCurrency } from '@/lib/direct-visitors'
+import { type BasicTeacher, formatTeacherNames } from '@/lib/lesson-teachers'
+import LessonInstructorsSelector from '@/components/admin/LessonInstructorsSelector'
+import LessonBlockedDatesCard from '@/components/admin/LessonBlockedDatesCard'
 import { type AgreementSummary, areAgreementSummariesEqual } from '@/lib/rental-agreement'
 import {
   buildLessonReminderMessage,
@@ -108,6 +112,8 @@ type TodayLessonItem = {
   duration: number
   startTime: string
   endTime: string
+  teacherIds?: string[]
+  teachers?: BasicTeacher[]
   teacherId?: string | null
   teacherName?: string | null
   status: string
@@ -261,8 +267,11 @@ type Lesson = {
   id: string
   bookingNumber?: string
   customer: string
+  teacherIds?: string[]
+  teachers?: BasicTeacher[]
   teacherId?: string | null
-  teacher?: { id: string; firstname: string; lastname: string } | null
+  teacher?: BasicTeacher | null
+  teacherName?: string | null
   firstName: string
   lastName: string
   email: string
@@ -277,6 +286,13 @@ type Lesson = {
   language: string
   status: string
   totalPrice: number
+  participants?: Array<{
+    firstName?: string
+    lastName?: string
+    email?: string
+    phoneNumber?: string
+    personalId?: string
+  }> | null
   whatsappReminderSentAt?: string | null
   clashes?: LessonClashInfo[]
   busyTeachers?: Record<string, LessonClashInfo[]>
@@ -461,6 +477,9 @@ const AdminPage = () => {
   const [lessonsSettingLoading, setLessonsSettingLoading] = useState(false)
   const [lessonsSettingSaving, setLessonsSettingSaving] = useState(false)
   const [lessonsSettingError, setLessonsSettingError] = useState<string | null>(null)
+  const [lessonBlockedDates, setLessonBlockedDates] = useState<string[]>([])
+  const [lessonBlockedDatesSaving, setLessonBlockedDatesSaving] = useState(false)
+  const [lessonBlockedDatesError, setLessonBlockedDatesError] = useState<string | null>(null)
   const [whatsappAutoRemindersEnabled, setWhatsappAutoRemindersEnabled] = useState(true)
   const [whatsappConfigured, setWhatsappConfigured] = useState(false)
   const [whatsappSettingSaving, setWhatsappSettingSaving] = useState(false)
@@ -659,7 +678,7 @@ const AdminPage = () => {
   const [selectedBookingTypes, setSelectedBookingTypes] = useState<Record<string, 'booking' | 'lesson'>>({})
   const [teacherClashModal, setTeacherClashModal] = useState<{
     lessonId: string
-    teacherId: string
+    pendingTeacherIds: string[]
     teacherName: string
     clashes: LessonClashInfo[]
   } | null>(null)
@@ -700,6 +719,8 @@ const AdminPage = () => {
     limit: LESSONS_PAGE_SIZE,
     totalPages: 1,
   })
+  const [copiedLessonId, setCopiedLessonId] = useState<string | null>(null)
+  const [copiedSelectedLessons, setCopiedSelectedLessons] = useState(false)
 
   // Teachers state
   const [teachers, setTeachers] = useState<Teacher[]>([])
@@ -731,6 +752,31 @@ const AdminPage = () => {
   const showSuccess = useCallback((message: string) => {
     setSuccess(message)
     setTimeout(() => setSuccess(null), 3000)
+  }, [])
+
+  const copyTextToClipboard = useCallback(async (text: string): Promise<boolean> => {
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(text)
+        return true
+      }
+    } catch {
+      // Fallback below
+    }
+    try {
+      const textarea = document.createElement('textarea')
+      textarea.value = text
+      textarea.style.position = 'fixed'
+      textarea.style.opacity = '0'
+      document.body.appendChild(textarea)
+      textarea.focus()
+      textarea.select()
+      const ok = document.execCommand('copy')
+      document.body.removeChild(textarea)
+      return ok
+    } catch {
+      return false
+    }
   }, [])
 
   const handleCopyTeacherScheduleLink = useCallback(
@@ -1181,7 +1227,7 @@ const AdminPage = () => {
   const applyLessonPatchInPlace = useCallback(
     (
       lessonId: string,
-      patch: Partial<Pick<Lesson, 'teacherId' | 'teacher' | 'status'>>,
+      patch: Partial<Pick<Lesson, 'teacherIds' | 'teachers' | 'teacherId' | 'teacher' | 'teacherName' | 'status'>>,
       updatedDate?: string,
       sameDateCandidates?: LessonTimeCandidate[],
     ) => {
@@ -1189,8 +1235,20 @@ const AdminPage = () => {
         prev.map((lesson) => {
           const updated = lesson.id === lessonId ? { ...lesson, ...patch } : lesson
           if (updatedDate && Array.isArray(sameDateCandidates) && updated.date === updatedDate) {
+            const updatedTeacherIds =
+              Array.isArray(updated.teacherIds)
+                ? updated.teacherIds
+                : Array.isArray(updated.teachers)
+                  ? updated.teachers.map((item) => item.id)
+                  : updated.teacherId
+                    ? [updated.teacherId]
+                    : []
             const { clashes, busyTeachers } = computeLessonClashesAndBusyTeachers(
-              { ...updated, date: updatedDate },
+              {
+                ...updated,
+                teacherIds: updatedTeacherIds,
+                date: updatedDate,
+              },
               sameDateCandidates,
             )
             return { ...updated, clashes, busyTeachers }
@@ -1333,6 +1391,9 @@ const AdminPage = () => {
       if (typeof json?.lessonsEnabled === 'boolean') {
         setLessonsEnabled(json.lessonsEnabled)
       }
+      if (Array.isArray(json?.lessonBlockedDates)) {
+        setLessonBlockedDates(json.lessonBlockedDates)
+      }
       if (typeof json?.whatsappAutoRemindersEnabled === 'boolean') {
         setWhatsappAutoRemindersEnabled(json.whatsappAutoRemindersEnabled)
       }
@@ -1372,6 +1433,31 @@ const AdminPage = () => {
       )
     } finally {
       setLessonsSettingSaving(false)
+    }
+  }
+
+  const handleUpdateLessonBlockedDates = async (nextDates: string[]) => {
+    setLessonBlockedDatesSaving(true)
+    setLessonBlockedDatesError(null)
+    try {
+      const response = await fetch('/api/admin/settings', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ lessonBlockedDates: nextDates }),
+      })
+      const json = await response.json().catch(() => ({}))
+      if (!response.ok) {
+        throw new Error(json?.message || t('lessons.blockedDates.saveError'))
+      }
+      setLessonBlockedDates(Array.isArray(json?.lessonBlockedDates) ? json.lessonBlockedDates : nextDates)
+      showSuccess(t('lessons.blockedDates.saved'))
+    } catch (err) {
+      console.error('Failed to update lessonBlockedDates setting', err)
+      setLessonBlockedDatesError(
+        err instanceof Error ? err.message : t('lessons.blockedDates.saveError'),
+      )
+    } finally {
+      setLessonBlockedDatesSaving(false)
     }
   }
 
@@ -2309,9 +2395,36 @@ const AdminPage = () => {
     }
   }
 
-  const handleLessonTeacherChange = async (
+  const getAssignedTeachersForLesson = (lesson: {
+    teachers?: BasicTeacher[]
+    teacherIds?: string[]
+    teacher?: BasicTeacher | null
+    teacherId?: string | null
+  }): BasicTeacher[] => {
+    if (Array.isArray(lesson.teachers)) {
+      return lesson.teachers
+    }
+    if (Array.isArray(lesson.teacherIds)) {
+      return lesson.teacherIds
+        .map((id) => teachers.find((item) => item.id === id))
+        .filter((item): item is BasicTeacher => Boolean(item))
+        .map((item) => ({ id: item.id, firstname: item.firstname, lastname: item.lastname }))
+    }
+    if (lesson.teacher) {
+      return [lesson.teacher]
+    }
+    if (lesson.teacherId) {
+      const found = teachers.find((item) => item.id === lesson.teacherId)
+      return found
+        ? [{ id: found.id, firstname: found.firstname, lastname: found.lastname }]
+        : []
+    }
+    return []
+  }
+
+  const handleLessonTeachersChange = async (
     lessonId: string,
-    teacherId: string | null,
+    teacherIds: string[],
     forceAssign = false,
   ) => {
     setUpdatingLessonTeacherIds((prev) => {
@@ -2323,15 +2436,29 @@ const AdminPage = () => {
       const response = await fetch(`/api/admin/lessons/${lessonId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ teacherId: teacherId || null, forceAssign }),
+        body: JSON.stringify({ teacherIds, forceAssign }),
       })
       const json = await response.json().catch(() => ({}))
-      if (response.status === 409 && json.code === 'TEACHER_CLASH' && teacherId) {
-        const teacherObj = teachers.find((item) => item.id === teacherId)
+      if (response.status === 409 && json.code === 'TEACHER_CLASH') {
+        const namesFromApi = Array.isArray(json.clashingTeacherNames)
+          ? json.clashingTeacherNames.filter(Boolean).join(', ')
+          : ''
+        const idsFromApi = Array.isArray(json.clashingTeacherIds)
+          ? json.clashingTeacherIds
+          : []
+        const resolvedNames =
+          namesFromApi ||
+          idsFromApi
+            .map((tid: string) => {
+              const teacherObj = teachers.find((item) => item.id === tid)
+              return teacherObj ? `${teacherObj.firstname} ${teacherObj.lastname}`.trim() : ''
+            })
+            .filter(Boolean)
+            .join(', ')
         setTeacherClashModal({
           lessonId,
-          teacherId,
-          teacherName: teacherObj ? `${teacherObj.firstname} ${teacherObj.lastname}` : '',
+          pendingTeacherIds: teacherIds,
+          teacherName: resolvedNames,
           clashes: Array.isArray(json.clashes) ? json.clashes : [],
         })
         return
@@ -2342,12 +2469,18 @@ const AdminPage = () => {
       setTeacherClashModal(null)
       applyLessonPatchInPlace(
         lessonId,
-        { teacherId: json.teacherId ?? null, teacher: json.teacher ?? null },
+        {
+          teacherIds: Array.isArray(json.teacherIds) ? json.teacherIds : [],
+          teachers: Array.isArray(json.teachers) ? json.teachers : [],
+          teacherId: json.teacherId ?? null,
+          teacher: json.teacher ?? null,
+          teacherName: json.teacherName ?? null,
+        },
         json.date,
         json.sameDateCandidates,
       )
       showSuccess(t('lessons.instructorUpdated') || 'Instructor updated')
-      if (lessonsUnassignedOnly && teacherId && activeTab === 'lessons') {
+      if (lessonsUnassignedOnly && teacherIds.length > 0 && activeTab === 'lessons') {
         fetchLessons(true)
       }
       if (activeTab === 'dashboard') fetchOverview(true)
@@ -2492,31 +2625,6 @@ const AdminPage = () => {
     const tomorrowLessons = dashboardData?.tomorrowWork?.lessons ?? []
     const recentBookings = dashboardData?.bookings ?? []
 
-    const copyTextToClipboard = async (text: string): Promise<boolean> => {
-      try {
-        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-          await navigator.clipboard.writeText(text)
-          return true
-        }
-      } catch {
-        // Fallback below
-      }
-      try {
-        const textarea = document.createElement('textarea')
-        textarea.value = text
-        textarea.style.position = 'fixed'
-        textarea.style.opacity = '0'
-        document.body.appendChild(textarea)
-        textarea.focus()
-        textarea.select()
-        const ok = document.execCommand('copy')
-        document.body.removeChild(textarea)
-        return ok
-      } catch {
-        return false
-      }
-    }
-
     const formatProductTypeLabel = (productType: string): string => {
       const key = `equipment.types.${productType}`
       if (t.has(key)) return t(key)
@@ -2532,10 +2640,19 @@ const AdminPage = () => {
       const unassignedLabel = t('dashboard.unassigned')
       const groups = new Map<string, TodayLessonItem[]>()
       for (const item of items) {
-        const groupName = item.teacherName || unassignedLabel
-        const list = groups.get(groupName) ?? []
-        list.push(item)
-        groups.set(groupName, list)
+        const assigned = getAssignedTeachersForLesson(item)
+        const groupNames =
+          assigned.length > 0
+            ? assigned.map((teacher) => `${teacher.firstname} ${teacher.lastname}`.trim()).filter(Boolean)
+            : item.teacherName
+              ? item.teacherName.split(',').map((name) => name.trim()).filter(Boolean)
+              : [unassignedLabel]
+        const uniqueGroups = groupNames.length > 0 ? Array.from(new Set(groupNames)) : [unassignedLabel]
+        for (const groupName of uniqueGroups) {
+          const list = groups.get(groupName) ?? []
+          list.push(item)
+          groups.set(groupName, list)
+        }
       }
       const sortedGroupNames = Array.from(groups.keys()).sort((a, b) => {
         if (a === unassignedLabel) return 1
@@ -2623,7 +2740,8 @@ const AdminPage = () => {
           <div className="space-y-3 max-h-96 overflow-y-auto pr-1">
             {items.map((item) => {
               const hasClashes = Boolean(item.clashes && item.clashes.length > 0)
-              const isUnassigned = !item.teacherId
+              const assignedTeachers = getAssignedTeachersForLesson(item)
+              const isUnassigned = assignedTeachers.length === 0
               const waHref = buildWhatsAppUrl(
                 item.phoneNumber,
                 buildLessonReminderMessage({
@@ -2633,7 +2751,7 @@ const AdminPage = () => {
                   startTime: item.startTime,
                   endTime: item.endTime,
                   lessonType: item.lessonType,
-                  teacherName: item.teacherName,
+                  teacherName: formatTeacherNames(assignedTeachers) ?? item.teacherName,
                   bookingNumber: item.bookingNumber,
                 }),
               )
@@ -2699,33 +2817,17 @@ const AdminPage = () => {
                     {item.numberOfPeople} {item.numberOfPeople === 1 ? t('lessons.person') : t('lessons.people')}
                   </div>
                   <div className="mt-2">
-                    <select
-                      value={item.teacherId ?? ''}
+                    <LessonInstructorsSelector
+                      assignedTeachers={assignedTeachers}
+                      allTeachers={teachers}
+                      busyTeachers={item.busyTeachers}
+                      clashes={item.clashes}
+                      isUnassigned={isUnassigned}
                       disabled={updatingLessonTeacherIds.has(item.id)}
-                      onChange={(e) => handleLessonTeacherChange(item.id, e.target.value || null)}
-                      className={`w-full border rounded-lg px-2 py-1.5 text-xs text-black disabled:opacity-60 ${
-                        hasClashes
-                          ? 'border-red-400 bg-white'
-                          : isUnassigned
-                            ? 'border-amber-400 bg-amber-50/70'
-                            : 'border-gray-300 bg-white'
-                      }`}
-                      title={t('lessons.assignInstructor')}
-                    >
-                      <option value="">— {t('lessons.noInstructor')}</option>
-                      {teachers.map((teacher) => {
-                        const busy = item.busyTeachers?.[teacher.id]
-                        const busySuffix =
-                          busy && busy.length > 0
-                            ? ` (⚠ ${t('lessons.clash.busyWith', { time: `${busy[0].startTime}–${busy[0].endTime}` })})`
-                            : ''
-                        return (
-                          <option key={teacher.id} value={teacher.id}>
-                            {teacher.firstname} {teacher.lastname}{busySuffix}
-                          </option>
-                        )
-                      })}
-                    </select>
+                      onChange={(nextTeacherIds) =>
+                        handleLessonTeachersChange(item.id, nextTeacherIds)
+                      }
+                    />
                     {hasClashes && (
                       <div className="mt-1.5 px-2 py-1 rounded bg-red-50 border border-red-200 text-[11px] font-medium text-red-700">
                         ⚠{' '}
@@ -5725,6 +5827,98 @@ const AdminPage = () => {
     )
   }
 
+  const formatLessonCopyText = (lesson: Lesson): string => {
+    const typeLabel =
+      lesson.lessonType === 'SKI' ? t('lessons.type.ski') : t('lessons.type.snowboard')
+    const levelKey = `lessons.level.${lesson.level.toLowerCase()}`
+    const levelLabel = t.has(levelKey) ? t(levelKey) : lesson.level
+    const langKey = `lessons.language.${lesson.language.toLowerCase()}`
+    const langLabel = t.has(langKey) ? t(langKey) : lesson.language
+    const statusKey = `lessons.status.${lesson.status.toLowerCase()}`
+    const statusLabel = t.has(statusKey) ? t(statusKey) : lesson.status
+    const peopleLabel = `${lesson.numberOfPeople} ${
+      lesson.numberOfPeople === 1 ? t('lessons.person') : t('lessons.people')
+    }`
+    const durationLabel = `${lesson.duration} ${
+      lesson.duration === 1 ? t('lessons.hour') : t('lessons.hours')
+    }`
+    const endTime = formatEndTime(lesson.startTime, lesson.duration)
+    const timeLabel =
+      endTime && endTime !== lesson.startTime ? `${lesson.startTime}–${endTime}` : lesson.startTime
+    const assignedTeachers = getAssignedTeachersForLesson(lesson)
+    const instructorLabel = formatTeacherNames(assignedTeachers) ?? t('lessons.noInstructor')
+
+    const lines: string[] = []
+    if (lesson.bookingNumber) {
+      lines.push(`${t('lessons.table.bookingNumber')}: ${lesson.bookingNumber}`)
+    }
+    lines.push(`${t('lessons.table.customer')}: ${lesson.customer}`)
+    if (lesson.phoneNumber) {
+      lines.push(`${t('lessons.fields.phone')}: ${lesson.phoneNumber}`)
+    }
+    if (lesson.email) {
+      lines.push(`${t('lessons.fields.email')}: ${lesson.email}`)
+    }
+    if (lesson.personalId) {
+      lines.push(`${t('lessons.fields.personalId')}: ${lesson.personalId}`)
+    }
+    lines.push(`${t('lessons.table.type')}: ${typeLabel}`)
+    lines.push(`${t('lessons.fields.people')}: ${peopleLabel}`)
+    lines.push(`${t('lessons.fields.duration')}: ${durationLabel}`)
+    lines.push(`${t('lessons.fields.level')}: ${levelLabel}`)
+    lines.push(`${t('lessons.fields.language')}: ${langLabel}`)
+    lines.push(`${t('lessons.table.date')}: ${formatDate(lesson.date)}`)
+    lines.push(`${t('lessons.table.time')}: ${timeLabel}`)
+    lines.push(`${t('lessons.table.instructor')}: ${instructorLabel}`)
+    lines.push(`${t('lessons.table.price')}: ${formatCurrency(lesson.totalPrice)}`)
+    lines.push(`${t('lessons.table.status')}: ${statusLabel}`)
+
+    if (Array.isArray(lesson.participants) && lesson.participants.length > 1) {
+      const participantLines = lesson.participants
+        .map((p) => {
+          const fullName = `${p.firstName ?? ''} ${p.lastName ?? ''}`.trim()
+          return [fullName, p.phoneNumber?.trim(), p.email?.trim(), p.personalId?.trim()]
+            .filter(Boolean)
+            .join(' · ')
+        })
+        .filter(Boolean)
+      if (participantLines.length > 0) {
+        lines.push(`${t('lessons.fields.participants')}:`)
+        for (const pLine of participantLines) {
+          lines.push(`• ${pLine}`)
+        }
+      }
+    }
+
+    return lines.join('\n')
+  }
+
+  const handleCopyLessonInfo = async (lesson: Lesson) => {
+    const ok = await copyTextToClipboard(formatLessonCopyText(lesson))
+    if (ok) {
+      setCopiedLessonId(lesson.id)
+      showSuccess(t('lessons.copied'))
+      setTimeout(() => {
+        setCopiedLessonId((prev) => (prev === lesson.id ? null : prev))
+      }, 2000)
+    } else {
+      showError(t('lessons.copyFailed'))
+    }
+  }
+
+  const handleCopySelectedLessons = async () => {
+    const selected = sortedLessons.filter((l) => selectedLessonIds.has(l.id))
+    if (selected.length === 0) return
+    const ok = await copyTextToClipboard(selected.map(formatLessonCopyText).join('\n\n---\n\n'))
+    if (ok) {
+      setCopiedSelectedLessons(true)
+      showSuccess(t('lessons.copied'))
+      setTimeout(() => setCopiedSelectedLessons(false), 2000)
+    } else {
+      showError(t('lessons.copyFailed'))
+    }
+  }
+
   const renderLessons = () => {
     return (
       <>
@@ -5782,6 +5976,17 @@ const AdminPage = () => {
             </div>
           )}
         </div>
+
+        <LessonBlockedDatesCard
+          blockedDates={lessonBlockedDates}
+          todayYmd={getTbilisiDateYmd(0)}
+          locale={locale}
+          loading={lessonsSettingLoading}
+          saving={lessonBlockedDatesSaving}
+          error={lessonBlockedDatesError}
+          defaultExpanded={false}
+          onUpdateDates={handleUpdateLessonBlockedDates}
+        />
 
         <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 mb-4 flex flex-col gap-3">
           <div className="relative">
@@ -5972,6 +6177,14 @@ const AdminPage = () => {
                 <button
                   type="button"
                   disabled={bulkLoading}
+                  onClick={handleCopySelectedLessons}
+                  className="px-2.5 py-1 rounded-md text-xs font-semibold bg-white border border-emerald-300 text-[#08964c] hover:bg-emerald-100 disabled:opacity-50"
+                >
+                  {copiedSelectedLessons ? `✓ ${t('lessons.copied')}` : t('lessons.copySelected')}
+                </button>
+                <button
+                  type="button"
+                  disabled={bulkLoading}
                   onClick={() => handleBulkLessonsAction('status', 'CONFIRMED')}
                   className="px-2.5 py-1 rounded-md text-xs font-semibold bg-[#08964c] text-white hover:bg-[#067a3e] disabled:opacity-50"
                 >
@@ -6036,7 +6249,8 @@ const AdminPage = () => {
               sortedLessons.map((lesson) => {
                 const isSelected = selectedLessonIds.has(lesson.id)
                 const hasClashes = Boolean(lesson.clashes && lesson.clashes.length > 0)
-                const isUnassigned = !lesson.teacherId && lesson.status !== 'CANCELLED'
+                const assignedTeachers = getAssignedTeachersForLesson(lesson)
+                const isUnassigned = assignedTeachers.length === 0 && lesson.status !== 'CANCELLED'
                 return (
                   <div
                     key={lesson.id}
@@ -6096,33 +6310,17 @@ const AdminPage = () => {
                     </div>
 
                     <div>
-                      <select
-                        value={lesson.teacherId ?? ''}
+                      <LessonInstructorsSelector
+                        assignedTeachers={assignedTeachers}
+                        allTeachers={teachers}
+                        busyTeachers={lesson.busyTeachers}
+                        clashes={lesson.clashes}
+                        isUnassigned={isUnassigned}
                         disabled={updatingLessonTeacherIds.has(lesson.id)}
-                        onChange={(e) => handleLessonTeacherChange(lesson.id, e.target.value || null)}
-                        className={`w-full border rounded-lg px-2.5 py-1.5 text-xs text-black disabled:opacity-60 ${
-                          hasClashes
-                            ? 'border-red-400 bg-white'
-                            : isUnassigned
-                              ? 'border-amber-400 bg-amber-50/60'
-                              : 'border-gray-300 bg-white'
-                        }`}
-                        title={t('lessons.assignInstructor')}
-                      >
-                        <option value="">— {t('lessons.noInstructor')}</option>
-                        {teachers.map((teacher) => {
-                          const busy = lesson.busyTeachers?.[teacher.id]
-                          const busySuffix =
-                            busy && busy.length > 0
-                              ? ` (⚠ ${t('lessons.clash.busyWith', { time: `${busy[0].startTime}–${busy[0].endTime}` })})`
-                              : ''
-                          return (
-                            <option key={teacher.id} value={teacher.id}>
-                              {teacher.firstname} {teacher.lastname}{busySuffix}
-                            </option>
-                          )
-                        })}
-                      </select>
+                        onChange={(nextTeacherIds) =>
+                          handleLessonTeachersChange(lesson.id, nextTeacherIds)
+                        }
+                      />
                       {hasClashes && (
                         <div className="mt-1.5 px-2 py-1 rounded bg-red-50 border border-red-200 text-[11px] font-medium text-red-700">
                           ⚠{' '}
@@ -6144,12 +6342,23 @@ const AdminPage = () => {
                         )}
                         <span className="font-bold text-sm text-[#08964c]">{formatCurrency(lesson.totalPrice)}</span>
                       </div>
-                      <button
-                        onClick={() => handleDeleteLesson(lesson.id)}
-                        className="text-red-600 hover:text-red-700 text-xs font-medium"
-                      >
-                        {t('lessons.delete')}
-                      </button>
+                      <div className="flex items-center gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() => handleCopyLessonInfo(lesson)}
+                          title={t('lessons.copyInfo')}
+                          className="px-2 py-0.5 rounded border border-emerald-300 bg-emerald-50 text-[#08964c] hover:bg-emerald-100 text-xs font-medium whitespace-nowrap"
+                        >
+                          {copiedLessonId === lesson.id ? `✓ ${t('lessons.copied')}` : t('lessons.copy')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteLesson(lesson.id)}
+                          className="text-red-600 hover:text-red-700 text-xs font-medium"
+                        >
+                          {t('lessons.delete')}
+                        </button>
+                      </div>
                     </div>
                   </div>
                 )
@@ -6219,7 +6428,8 @@ const AdminPage = () => {
                   sortedLessons.map((lesson) => {
                     const isSelected = selectedLessonIds.has(lesson.id)
                     const hasClashes = Boolean(lesson.clashes && lesson.clashes.length > 0)
-                    const isUnassigned = !lesson.teacherId && lesson.status !== 'CANCELLED'
+                    const assignedTeachers = getAssignedTeachersForLesson(lesson)
+                    const isUnassigned = assignedTeachers.length === 0 && lesson.status !== 'CANCELLED'
                     return (
                       <tr
                         key={lesson.id}
@@ -6279,36 +6489,20 @@ const AdminPage = () => {
                           </div>
                         </td>
                         <td className="px-2 py-2.5 text-xs text-black">
-                          <select
-                            value={lesson.teacherId ?? ''}
+                          <LessonInstructorsSelector
+                            assignedTeachers={assignedTeachers}
+                            allTeachers={teachers}
+                            busyTeachers={lesson.busyTeachers}
+                            clashes={lesson.clashes}
+                            isUnassigned={isUnassigned}
                             disabled={updatingLessonTeacherIds.has(lesson.id)}
-                            onChange={(e) => handleLessonTeacherChange(lesson.id, e.target.value || null)}
-                            className={`w-full max-w-[160px] border rounded px-2 py-1 text-xs text-black disabled:opacity-60 ${
-                              hasClashes
-                                ? 'border-red-400 bg-white'
-                                : isUnassigned
-                                  ? 'border-amber-400 bg-amber-50/60'
-                                  : 'border-gray-300 bg-white'
-                            }`}
-                            title={t('lessons.assignInstructor')}
-                          >
-                            <option value="">— {t('lessons.noInstructor')}</option>
-                            {teachers.map((teacher) => {
-                              const busy = lesson.busyTeachers?.[teacher.id]
-                              const busySuffix =
-                                busy && busy.length > 0
-                                  ? ` (⚠ ${t('lessons.clash.busyWith', { time: `${busy[0].startTime}–${busy[0].endTime}` })})`
-                                  : ''
-                              return (
-                                <option key={teacher.id} value={teacher.id}>
-                                  {teacher.firstname} {teacher.lastname}
-                                  {busySuffix}
-                                </option>
-                              )
-                            })}
-                          </select>
+                            compact
+                            onChange={(nextTeacherIds) =>
+                              handleLessonTeachersChange(lesson.id, nextTeacherIds)
+                            }
+                          />
                           {hasClashes && (
-                            <div className="mt-1 px-2 py-0.5 rounded bg-red-50 border border-red-200 text-[11px] font-medium text-red-700 max-w-[160px]">
+                            <div className="mt-1 px-2 py-0.5 rounded bg-red-50 border border-red-200 text-[11px] font-medium text-red-700 max-w-[190px]">
                               ⚠{' '}
                               {t('lessons.clash.warningBanner', {
                                 items: lesson.clashes!
@@ -6337,13 +6531,23 @@ const AdminPage = () => {
                               <option value="CANCELLED" className="bg-white text-black">{t('lessons.status.cancelled')}</option>
                               <option value="COMPLETED" className="bg-white text-black">{t('lessons.status.completed')}</option>
                             </select>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteLesson(lesson.id)}
-                              className="text-red-600 hover:text-red-700 text-xs whitespace-nowrap"
-                            >
-                              {t('lessons.delete')}
-                            </button>
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => handleCopyLessonInfo(lesson)}
+                                title={t('lessons.copyInfo')}
+                                className="px-2 py-0.5 rounded border border-emerald-300 bg-emerald-50 text-[#08964c] hover:bg-emerald-100 text-xs font-medium whitespace-nowrap"
+                              >
+                                {copiedLessonId === lesson.id ? `✓ ${t('lessons.copied')}` : t('lessons.copy')}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteLesson(lesson.id)}
+                                className="text-red-600 hover:text-red-700 text-xs whitespace-nowrap"
+                              >
+                                {t('lessons.delete')}
+                              </button>
+                            </div>
                           </div>
                         </td>
                       </tr>
@@ -7059,6 +7263,18 @@ const AdminPage = () => {
               {lessonsSettingError && (
                 <p className="mt-2 text-sm text-red-600">{lessonsSettingError}</p>
               )}
+              <div className="mt-4">
+                <LessonBlockedDatesCard
+                  blockedDates={lessonBlockedDates}
+                  todayYmd={getTbilisiDateYmd(0)}
+                  locale={locale}
+                  loading={lessonsSettingLoading}
+                  saving={lessonBlockedDatesSaving}
+                  error={lessonBlockedDatesError}
+                  defaultExpanded
+                  onUpdateDates={handleUpdateLessonBlockedDates}
+                />
+              </div>
             </div>
 
             <div>
@@ -8157,7 +8373,10 @@ const AdminPage = () => {
               </p>
               <ul className="space-y-2 mb-5 max-h-48 overflow-y-auto">
                 {teacherClashModal.clashes.map((c) => (
-                  <li key={c.id} className="border border-red-200 bg-red-50 rounded-lg px-3 py-2 text-xs sm:text-sm text-black">
+                  <li
+                    key={`${c.id}-${c.teacherId ?? ''}`}
+                    className="border border-red-200 bg-red-50 rounded-lg px-3 py-2 text-xs sm:text-sm text-black"
+                  >
                     <div className="flex items-center justify-between gap-2 font-semibold">
                       <span>{c.customer}</span>
                       {c.bookingNumber && (
@@ -8166,6 +8385,9 @@ const AdminPage = () => {
                     </div>
                     <div className="text-red-700 text-xs mt-0.5">
                       {c.startTime}–{c.endTime} ({c.duration}h)
+                      {c.teacherName && teacherClashModal.teacherName.includes(',')
+                        ? ` · ${c.teacherName}`
+                        : ''}
                     </div>
                   </li>
                 ))}
@@ -8181,7 +8403,11 @@ const AdminPage = () => {
                 <button
                   type="button"
                   onClick={() =>
-                    handleLessonTeacherChange(teacherClashModal.lessonId, teacherClashModal.teacherId, true)
+                    handleLessonTeachersChange(
+                      teacherClashModal.lessonId,
+                      teacherClashModal.pendingTeacherIds,
+                      true,
+                    )
                   }
                   className="px-4 py-2 rounded-lg bg-[#08964c] text-white hover:bg-[#067a3e] text-sm font-medium"
                 >

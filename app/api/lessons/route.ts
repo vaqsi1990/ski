@@ -12,7 +12,14 @@ import {
 } from '@/lib/date-range'
 import { getPeakConcurrentLessons, isValidSlotStartTime } from '@/lib/lesson-clashes'
 import { checkRateLimit, isHoneypotTriggered } from '@/lib/rate-limit'
-import { LESSONS_ENABLED_KEY, isLessonsBookingEnabled } from '@/lib/app-settings'
+import {
+  LESSON_BLOCKED_DATES_KEY,
+  LESSONS_ENABLED_KEY,
+  getLessonBlockedDates,
+  isLessonDateBlocked,
+  isLessonsBookingEnabled,
+  parseBlockedDatesValue,
+} from '@/lib/app-settings'
 
 export const dynamic = 'force-dynamic'
 
@@ -86,11 +93,12 @@ function sanitizeLessonParticipants(rawParticipants: unknown, maxCount: number) 
 }
 
 export async function GET() {
-  const [pricing, lessonsEnabled] = await Promise.all([
+  const [pricing, lessonsEnabled, blockedLessonDates] = await Promise.all([
     getPricing(),
     isLessonsBookingEnabled(),
+    getLessonBlockedDates(),
   ])
-  return NextResponse.json({ pricing, lessonsEnabled })
+  return NextResponse.json({ pricing, lessonsEnabled, blockedLessonDates })
 }
 
 export async function POST(request: Request) {
@@ -204,6 +212,16 @@ export async function POST(request: Request) {
       return NextResponse.json({ message: 'Invalid date. Expected YYYY-MM-DD' }, { status: 400 })
     }
 
+    if (await isLessonDateBlocked(cleanDate)) {
+      return NextResponse.json(
+        {
+          code: 'LESSON_DATE_BLOCKED',
+          message: 'Lessons are not available for booking on this date.',
+        },
+        { status: 403 },
+      )
+    }
+
     const lessonDate = utcDayStart(cleanDate)!
     const todayYmd = getTodayTbilisiYmd()
     if (cleanDate < todayYmd) {
@@ -220,15 +238,24 @@ export async function POST(request: Request) {
     const lesson = await prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(7281902)`
 
-      const setting = await tx.appSetting.findUnique({
-        where: { key: LESSONS_ENABLED_KEY },
-        select: { value: true },
+      const settings = await tx.appSetting.findMany({
+        where: { key: { in: [LESSONS_ENABLED_KEY, LESSON_BLOCKED_DATES_KEY] } },
+        select: { key: true, value: true },
       })
-      if (setting?.value === 'false') {
+      const enabledRow = settings.find((row) => row.key === LESSONS_ENABLED_KEY)
+      if (enabledRow?.value === 'false') {
         throw new LessonHttpError(
           403,
           'Lesson bookings are currently unavailable.',
           'LESSONS_DISABLED',
+        )
+      }
+      const blockedRow = settings.find((row) => row.key === LESSON_BLOCKED_DATES_KEY)
+      if (parseBlockedDatesValue(blockedRow?.value).includes(cleanDate)) {
+        throw new LessonHttpError(
+          403,
+          'Lessons are not available for booking on this date.',
+          'LESSON_DATE_BLOCKED',
         )
       }
 
@@ -242,12 +269,24 @@ export async function POST(request: Request) {
             },
             status: { not: LessonStatus.CANCELLED },
           },
-          select: { startTime: true, duration: true },
+          select: {
+            startTime: true,
+            duration: true,
+            _count: { select: { lessonTeachers: true } },
+          },
         }),
       ])
 
       if (totalInstructors > 0) {
-        const peakConcurrent = getPeakConcurrentLessons(cleanStartTime, hours, dayLessons)
+        const peakConcurrent = getPeakConcurrentLessons(
+          cleanStartTime,
+          hours,
+          dayLessons.map((l) => ({
+            startTime: l.startTime,
+            duration: l.duration,
+            instructorsCount: l._count.lessonTeachers,
+          })),
+        )
 
         if (peakConcurrent >= totalInstructors) {
           throw new LessonHttpError(

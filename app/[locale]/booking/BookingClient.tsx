@@ -244,6 +244,7 @@ type BookingClientProps = {
   initialExchangeData: ExchangeRatesResponse | null
   initialTodayYmd: string
   initialLessonsEnabled?: boolean
+  initialBlockedLessonDates?: string[]
   defaultIncludeLesson?: boolean
   lessonFirst?: boolean
 }
@@ -254,10 +255,13 @@ export default function BookingClient({
   initialExchangeData,
   initialTodayYmd,
   initialLessonsEnabled = true,
+  initialBlockedLessonDates = [],
   defaultIncludeLesson = false,
   lessonFirst = false,
 }: BookingClientProps) {
   const lessonsEnabled = initialLessonsEnabled
+  const [blockedLessonDates, setBlockedLessonDates] = useState<string[]>(initialBlockedLessonDates)
+  const blockedLessonDateSet = useMemo(() => new Set(blockedLessonDates), [blockedLessonDates])
   const t = useTranslations('admin.bookings.form')
   const tFlow = useTranslations('bookingFlow')
   const tLessons = useTranslations('lessons')
@@ -511,6 +515,9 @@ export default function BookingClient({
       .then((json) => {
         if (!json) return
         setLessonSlots(json.slots || {})
+        if (Array.isArray(json.blockedDates)) {
+          setBlockedLessonDates(json.blockedDates)
+        }
       })
       .catch((err) => {
         if ((err as { name?: string })?.name !== 'AbortError') {
@@ -836,6 +843,15 @@ export default function BookingClient({
       nextLessonDate && nextLessonDate < initialTodayYmd
         ? initialTodayYmd
         : nextLessonDate
+    if (clampedLessonDate && blockedLessonDateSet.has(clampedLessonDate)) {
+      setLessonForm((prev) => ({
+        ...prev,
+        date: '',
+        startTime: '',
+      }))
+      setErrors((prev) => ({ ...prev, lesson: tFlow('lessonDateBlocked') }))
+      return
+    }
     const prevLessonDate = lessonForm.date
     setLessonForm((prev) => ({
       ...prev,
@@ -864,7 +880,7 @@ export default function BookingClient({
     setLessonForm((prev) => ({
       ...prev,
       lessonType: hasSnowboard && !hasSki ? 'SNOWBOARD' : prev.lessonType,
-      date: prev.date || startDate || '',
+      date: prev.date || (startDate && !blockedLessonDateSet.has(startDate) ? startDate : ''),
     }))
     setIncludeLesson(true)
     requestAnimationFrame(() => {
@@ -882,7 +898,7 @@ export default function BookingClient({
     setLessonForm((prev) => ({
       ...prev,
       lessonType: hasSnowboard && !hasSki ? 'SNOWBOARD' : prev.lessonType,
-      date: prev.date || startDate || '',
+      date: prev.date || (startDate && !blockedLessonDateSet.has(startDate) ? startDate : ''),
     }))
     setIncludeLesson(true)
     setActiveTab('lessons')
@@ -1068,16 +1084,18 @@ export default function BookingClient({
       newErrors.vehicleStartTime = tFlow('errors.selectVehicleTime')
     }
 
-    if (
-      lessonsEnabled &&
-      includeLesson &&
-      (!lessonForm.date ||
+    if (lessonsEnabled && includeLesson) {
+      if (lessonForm.date && blockedLessonDateSet.has(lessonForm.date)) {
+        newErrors.lesson = tFlow('lessonDateBlocked')
+      } else if (
+        !lessonForm.date ||
         lessonForm.date < initialTodayYmd ||
         !lessonForm.startTime ||
         !lessonForm.duration ||
-        (lessonSlots[lessonForm.startTime] && !lessonSlots[lessonForm.startTime].available))
-    ) {
-      newErrors.lesson = tFlow('errors.selectLessonDetails')
+        (lessonSlots[lessonForm.startTime] && !lessonSlots[lessonForm.startTime].available)
+      ) {
+        newErrors.lesson = tFlow('errors.selectLessonDetails')
+      }
     }
 
     // Validate required equipment sizes, child ages, and measurements per unit
@@ -1355,6 +1373,7 @@ export default function BookingClient({
       <MobileDateInput
         id="booking-top-lesson-date"
         min={initialTodayYmd}
+        disabledDates={blockedLessonDates}
         value={lessonForm.date}
         onChange={handleLessonDateChange}
         placeholder={tLessons('selectDate')}
@@ -1478,6 +1497,7 @@ export default function BookingClient({
             <MobileDateInput
               id="booking-lesson-date"
               min={initialTodayYmd}
+              disabledDates={blockedLessonDates}
               value={lessonForm.date}
               onChange={handleLessonDateChange}
               placeholder={tLessons('selectDate')}
@@ -1570,6 +1590,11 @@ export default function BookingClient({
       </div>
 
       <div>
+        {lessonForm.date && blockedLessonDateSet.has(lessonForm.date) && (
+          <div className="mb-3 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700">
+            {tFlow('lessonDateBlocked')}
+          </div>
+        )}
         <label className="mb-2 block text-xs font-medium text-slate-700">
           {tLessons('startTime')} *
         </label>

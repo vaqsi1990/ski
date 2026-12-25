@@ -68,6 +68,7 @@ export interface StatusLookupResult {
   level?: string
   language?: string
   teacherName?: string | null
+  blockedLessonDates?: string[]
   items: StatusBookingItem[]
 }
 
@@ -230,6 +231,10 @@ export default function BookingStatusEditor({
   const [level, setLevel] = useState(booking.level || 'BEGINNER')
   const [language, setLanguage] = useState(booking.language || 'ENGLISH')
   const [lessonDate, setLessonDate] = useState(booking.startDate)
+  const disabledLessonDates = useMemo(
+    () => (booking.blockedLessonDates ?? []).filter((d) => d !== booking.startDate),
+    [booking.blockedLessonDates, booking.startDate],
+  )
   const [lessonStartTime, setLessonStartTime] = useState(booking.startTime || '10:00')
   const [lessonDuration, setLessonDuration] = useState<number>(
     booking.duration && [1, 2, 3].includes(booking.duration) ? booking.duration : 1,
@@ -941,6 +946,7 @@ export default function BookingStatusEditor({
               <MobileDateInput
                 value={lessonDate}
                 min={todayYmd}
+                disabledDates={disabledLessonDates}
                 onChange={setLessonDate}
                 locale={locale}
                 todayYmd={todayYmd}

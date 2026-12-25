@@ -174,19 +174,32 @@ model BookingProduct {
 }
 
 model Teacher {
-  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  firstname String
-  lastname  String
-  lessons   Lesson[]
+  id             String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  firstname      String
+  lastname       String
+  lessons        Lesson[]
+  lessonTeachers LessonTeacher[]
+  createdAt      DateTime        @default(now()) @db.Timestamp(6)
+  updatedAt      DateTime        @updatedAt
+}
+
+model LessonTeacher {
+  lessonId  String   @db.Uuid
+  teacherId String   @db.Uuid
   createdAt DateTime @default(now()) @db.Timestamp(6)
-  updatedAt DateTime @updatedAt
+  lesson    Lesson   @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  teacher   Teacher  @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+
+  @@id([lessonId, teacherId])
+  @@index([teacherId])
 }
 
 model Lesson {
-  id            String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  bookingNumber String         @unique @default(dbgenerated("next_lesson_booking_number()"))
-  teacherId     String?        @db.Uuid
-  teacher       Teacher?       @relation(fields: [teacherId], references: [id], onDelete: SetNull)
+  id                String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  bookingNumber     String          @unique @default(dbgenerated("next_lesson_booking_number()"))
+  teacherId         String?         @db.Uuid
+  teacher           Teacher?        @relation(fields: [teacherId], references: [id], onDelete: SetNull)
+  lessonTeachers    LessonTeacher[]
   numberOfPeople Int           // 1-4 people
   duration      Int            // 1, 2, or 3 hours
   level         LessonLevel    // BEGINNER, INTERMEDIATE, EXPERT

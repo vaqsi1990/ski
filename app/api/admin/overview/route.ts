@@ -20,6 +20,11 @@ import {
   formatEndTime,
   type LessonTimeCandidate,
 } from '@/lib/lesson-clashes'
+import {
+  extractLessonTeachers,
+  formatTeacherNames,
+  LESSON_TEACHERS_INCLUDE,
+} from '@/lib/lesson-teachers'
 
 export const dynamic = 'force-dynamic'
 
@@ -131,7 +136,7 @@ export async function GET(request: Request) {
       prisma.lesson.findMany({
         orderBy: { createdAt: 'desc' },
         take: 8,
-        include: { teacher: true },
+        include: LESSON_TEACHERS_INCLUDE,
       }),
       // Guests on today: bookings spanning today (exclude cancelled & no_show)
       prisma.booking.findMany({
@@ -247,7 +252,7 @@ export async function GET(request: Request) {
           status: { not: LessonStatus.CANCELLED },
         },
         orderBy: [{ startTime: 'asc' }, { createdAt: 'asc' }],
-        include: { teacher: true },
+        include: LESSON_TEACHERS_INCLUDE,
       }),
       // Tomorrow's lessons
       prisma.lesson.findMany({
@@ -256,7 +261,7 @@ export async function GET(request: Request) {
           status: { not: LessonStatus.CANCELLED },
         },
         orderBy: [{ startTime: 'asc' }, { createdAt: 'asc' }],
-        include: { teacher: true },
+        include: LESSON_TEACHERS_INCLUDE,
       }),
       // Attention counts
       prisma.booking.count({ where: { status: BookingStatus.PENDING } }),
@@ -269,7 +274,7 @@ export async function GET(request: Request) {
       }),
       prisma.lesson.count({
         where: {
-          teacherId: null,
+          lessonTeachers: { none: {} },
           status: { in: [LessonStatus.PENDING, LessonStatus.CONFIRMED] },
           date: { gte: todayLessonStart },
         },
@@ -369,16 +374,18 @@ export async function GET(request: Request) {
           : lesson.level === 'INTERMEDIATE'
             ? 'Intermediate'
             : 'Expert'
-      const teacherName = lesson.teacher ? `${lesson.teacher.firstname} ${lesson.teacher.lastname}` : null
+      const assignedTeachers = extractLessonTeachers(lesson)
+      const assignedTeacherIds = assignedTeachers.map((t) => t.id)
+      const teacherName = formatTeacherNames(assignedTeachers)
       const lessonYmd = formatUtcYmd(lesson.date)
       return {
         id: lesson.id,
         bookingNumber: lesson.bookingNumber,
         type: 'lesson',
         customer: `${lesson.firstName} ${lesson.lastName}`,
-        teacher: lesson.teacher
-          ? { id: lesson.teacher.id, firstname: lesson.teacher.firstname, lastname: lesson.teacher.lastname }
-          : null,
+        teacherIds: assignedTeacherIds,
+        teachers: assignedTeachers,
+        teacher: assignedTeachers[0] ?? null,
         teacherName,
         email: lesson.email,
         phoneNumber: lesson.phoneNumber,
@@ -473,23 +480,30 @@ export async function GET(request: Request) {
       .sort((a, b) => returnsPriority(a) - returnsPriority(b))
 
     const mapDashboardLessons = (lessonsRaw: typeof todayLessonsRaw) => {
-      const lessonCandidates: LessonTimeCandidate[] = lessonsRaw.map((l) => ({
-        id: l.id,
-        bookingNumber: l.bookingNumber,
-        teacherId: l.teacherId,
-        date: formatUtcYmd(l.date),
-        startTime: l.startTime,
-        duration: l.duration,
-        status: l.status,
-        customer: `${l.firstName} ${l.lastName}`.trim(),
-      }))
+      const lessonCandidates: LessonTimeCandidate[] = lessonsRaw.map((l) => {
+        const assignedTeacherIds = extractLessonTeachers(l).map((t) => t.id)
+        return {
+          id: l.id,
+          bookingNumber: l.bookingNumber,
+          teacherId: assignedTeacherIds[0] ?? null,
+          teacherIds: assignedTeacherIds,
+          date: formatUtcYmd(l.date),
+          startTime: l.startTime,
+          duration: l.duration,
+          status: l.status,
+          customer: `${l.firstName} ${l.lastName}`.trim(),
+        }
+      })
 
       return lessonsRaw.map((l) => {
         const dateYmd = formatUtcYmd(l.date)
+        const assignedTeachers = extractLessonTeachers(l)
+        const assignedTeacherIds = assignedTeachers.map((t) => t.id)
         const { clashes, busyTeachers } = computeLessonClashesAndBusyTeachers(
           {
             id: l.id,
-            teacherId: l.teacherId,
+            teacherId: assignedTeacherIds[0] ?? null,
+            teacherIds: assignedTeacherIds,
             date: dateYmd,
             startTime: l.startTime,
             duration: l.duration,
@@ -510,8 +524,10 @@ export async function GET(request: Request) {
           duration: l.duration,
           startTime: l.startTime,
           endTime: formatEndTime(l.startTime, l.duration),
-          teacherId: l.teacherId,
-          teacherName: l.teacher ? `${l.teacher.firstname} ${l.teacher.lastname}` : null,
+          teacherIds: assignedTeacherIds,
+          teachers: assignedTeachers,
+          teacherId: assignedTeacherIds[0] ?? null,
+          teacherName: formatTeacherNames(assignedTeachers),
           status: l.status,
           totalPrice: l.totalPrice,
           whatsappReminderSentAt: lessonReminderMap[l.id] ?? null,

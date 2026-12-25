@@ -1,12 +1,16 @@
 import { NextResponse } from 'next/server'
 import { requireAdminSession } from '@/lib/admin-session'
 import {
+  getLessonBlockedDates,
   isLessonsBookingEnabled,
   isWhatsAppAutoRemindersEnabled,
+  setLessonBlockedDates,
   setLessonsBookingEnabled,
   setWhatsAppAutoRemindersEnabled,
 } from '@/lib/app-settings'
 import { isWhatsAppCloudConfigured } from '@/lib/whatsapp-cloud'
+
+const YMD_RE = /^\d{4}-\d{2}-\d{2}$/
 
 export const dynamic = 'force-dynamic'
 
@@ -15,13 +19,15 @@ export async function GET(request: Request) {
   if (unauthorized) return unauthorized
 
   try {
-    const [lessonsEnabled, whatsappAutoRemindersEnabled] = await Promise.all([
+    const [lessonsEnabled, whatsappAutoRemindersEnabled, lessonBlockedDates] = await Promise.all([
       isLessonsBookingEnabled(),
       isWhatsAppAutoRemindersEnabled(),
+      getLessonBlockedDates(),
     ])
     return NextResponse.json({
       lessonsEnabled,
       whatsappAutoRemindersEnabled,
+      lessonBlockedDates,
       whatsappConfigured: isWhatsAppCloudConfigured(),
     })
   } catch (error) {
@@ -42,10 +48,11 @@ export async function PATCH(request: Request) {
 
     const hasLessons = Object.prototype.hasOwnProperty.call(body, 'lessonsEnabled')
     const hasWhatsapp = Object.prototype.hasOwnProperty.call(body, 'whatsappAutoRemindersEnabled')
+    const hasBlockedDates = Object.prototype.hasOwnProperty.call(body, 'lessonBlockedDates')
 
-    if (!hasLessons && !hasWhatsapp) {
+    if (!hasLessons && !hasWhatsapp && !hasBlockedDates) {
       return NextResponse.json(
-        { message: 'Provide lessonsEnabled or whatsappAutoRemindersEnabled' },
+        { message: 'Provide lessonsEnabled, whatsappAutoRemindersEnabled, or lessonBlockedDates' },
         { status: 400 },
       )
     }
@@ -64,6 +71,17 @@ export async function PATCH(request: Request) {
       )
     }
 
+    if (
+      hasBlockedDates &&
+      (!Array.isArray(body.lessonBlockedDates) ||
+        !body.lessonBlockedDates.every((d) => typeof d === 'string' && YMD_RE.test(d.trim())))
+    ) {
+      return NextResponse.json(
+        { message: 'lessonBlockedDates must be an array of YYYY-MM-DD strings' },
+        { status: 400 },
+      )
+    }
+
     const lessonsEnabled = hasLessons
       ? await setLessonsBookingEnabled(body.lessonsEnabled as boolean)
       : await isLessonsBookingEnabled()
@@ -72,9 +90,14 @@ export async function PATCH(request: Request) {
       ? await setWhatsAppAutoRemindersEnabled(body.whatsappAutoRemindersEnabled as boolean)
       : await isWhatsAppAutoRemindersEnabled()
 
+    const lessonBlockedDates = hasBlockedDates
+      ? await setLessonBlockedDates(body.lessonBlockedDates as string[])
+      : await getLessonBlockedDates()
+
     return NextResponse.json({
       lessonsEnabled,
       whatsappAutoRemindersEnabled,
+      lessonBlockedDates,
       whatsappConfigured: isWhatsAppCloudConfigured(),
     })
   } catch (error) {

@@ -16,9 +16,11 @@ export type TimelineLesson = {
   startTime: string
   endTime: string
   teacherId?: string | null
+  teacherIds?: string[]
+  teachers?: Array<{ id: string; firstname: string; lastname: string }>
   teacherName?: string | null
   status: string
-  clashes?: Array<{ id: string }>
+  clashes?: Array<{ id: string; teacherId?: string }>
 }
 
 type Props = {
@@ -79,12 +81,22 @@ export default function InstructorTimelineCard({
     const unassigned: TimelineLesson[] = []
 
     for (const lesson of activeLessons) {
-      if (!lesson.teacherId) {
+      const assignedIds =
+        Array.isArray(lesson.teacherIds) && lesson.teacherIds.length > 0
+          ? lesson.teacherIds
+          : Array.isArray(lesson.teachers) && lesson.teachers.length > 0
+            ? lesson.teachers.map((item) => item.id)
+            : lesson.teacherId
+              ? [lesson.teacherId]
+              : []
+      if (assignedIds.length === 0) {
         unassigned.push(lesson)
       } else {
-        const list = byTeacher.get(lesson.teacherId) ?? []
-        list.push(lesson)
-        byTeacher.set(lesson.teacherId, list)
+        for (const tid of new Set(assignedIds)) {
+          const list = byTeacher.get(tid) ?? []
+          list.push(lesson)
+          byTeacher.set(tid, list)
+        }
       }
     }
 
@@ -237,7 +249,9 @@ export default function InstructorTimelineCard({
                     ) : (
                       <div className="relative z-10 h-[44px]">
                         {row.lessons.map((lesson) => {
-                          const hasClashes = Boolean(lesson.clashes && lesson.clashes.length > 0)
+                          const hasClashes = Boolean(
+                            lesson.clashes?.some((c) => !c.teacherId || c.teacherId === row.id),
+                          )
                           const pos = getBarStyle(lesson.startTime, lesson.duration)
                           const firstName = lesson.customer.split(' ')[0] || lesson.customer
                           const shortType = lesson.lessonType === 'SKI' ? 'Ski' : 'SB'

@@ -9,6 +9,11 @@ import {
 } from '@/lib/item-specs'
 import { summarizePhotoCounts } from '@/lib/booking-photos'
 import { summarizeAgreement } from '@/lib/rental-agreement'
+import {
+  extractLessonTeachers,
+  formatTeacherNames,
+  LESSON_TEACHERS_INCLUDE,
+} from '@/lib/lesson-teachers'
 import prisma from '@/lib/prisma'
 import { BookingStatus, LessonStatus, PaymentStatus, ProductType } from '@/app/generated/prisma/enums'
 import { Prisma } from '@/app/generated/prisma/client'
@@ -45,7 +50,7 @@ type BookingWithProducts = Prisma.BookingGetPayload<{
 }>
 
 type LessonWithTeacher = Prisma.LessonGetPayload<{
-  include: { teacher: true }
+  include: typeof LESSON_TEACHERS_INCLUDE
 }>
 
 type SortableBookingItem = {
@@ -97,7 +102,9 @@ function formatBooking(booking: BookingWithProducts) {
 function formatLesson(lesson: LessonWithTeacher) {
   const lessonTypeLabel = lesson.lessonType === 'SKI' ? 'Ski' : 'Snowboard'
   const levelLabel = lesson.level === 'BEGINNER' ? 'Beginner' : lesson.level === 'INTERMEDIATE' ? 'Intermediate' : 'Expert'
-  const teacherName = lesson.teacher ? `${lesson.teacher.firstname} ${lesson.teacher.lastname}` : null
+  const assignedTeachers = extractLessonTeachers(lesson)
+  const assignedTeacherIds = assignedTeachers.map((t) => t.id)
+  const teacherName = formatTeacherNames(assignedTeachers)
   const year = lesson.date.getUTCFullYear()
   const month = String(lesson.date.getUTCMonth() + 1).padStart(2, '0')
   const day = String(lesson.date.getUTCDate()).padStart(2, '0')
@@ -107,8 +114,10 @@ function formatLesson(lesson: LessonWithTeacher) {
     bookingNumber: lesson.bookingNumber,
     type: 'lesson',
     customer: `${lesson.firstName} ${lesson.lastName}`,
-    teacherId: lesson.teacherId,
-    teacher: lesson.teacher ? { id: lesson.teacher.id, firstname: lesson.teacher.firstname, lastname: lesson.teacher.lastname } : null,
+    teacherIds: assignedTeacherIds,
+    teachers: assignedTeachers,
+    teacherId: assignedTeacherIds[0] ?? null,
+    teacher: assignedTeachers[0] ?? null,
     teacherName,
     firstName: lesson.firstName,
     lastName: lesson.lastName,
@@ -345,7 +354,7 @@ export async function GET(request: Request) {
               where: upcomingLessonWhere,
               take: limit ? upcomingEnd : undefined,
               orderBy: [{ date: 'asc' }, { createdAt: 'desc' }, { id: 'desc' }],
-              include: { teacher: true },
+              include: LESSON_TEACHERS_INCLUDE,
             })
           : Promise.resolve([]),
         fetchPast
@@ -373,7 +382,7 @@ export async function GET(request: Request) {
               where: pastLessonWhere,
               take: limit ? pastEnd : undefined,
               orderBy: [{ date: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
-              include: { teacher: true },
+              include: LESSON_TEACHERS_INCLUDE,
             })
           : Promise.resolve([]),
       ])
@@ -471,7 +480,7 @@ export async function GET(request: Request) {
             where: lessonWhere,
             take: takeCount,
             orderBy: lessonOrderBy,
-            include: { teacher: true },
+            include: LESSON_TEACHERS_INCLUDE,
           }),
     ])
 

@@ -50,7 +50,7 @@ export async function GET(request: Request) {
       }),
       prisma.lesson.count({
         where: {
-          teacherId: null,
+          lessonTeachers: { none: {} },
           status: { in: [LessonStatus.PENDING, LessonStatus.CONFIRMED] },
           date: { gte: todayLessonStart },
         },

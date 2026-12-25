@@ -17,7 +17,7 @@ export async function GET(request: Request) {
       prisma.teacher.findMany({
         orderBy: [{ firstname: 'asc' }, { lastname: 'asc' }],
         include: {
-          _count: { select: { lessons: true } },
+          _count: { select: { lessonTeachers: true } },
         },
       }),
       getTeacherTokenVersionsMap(),
@@ -27,7 +27,7 @@ export async function GET(request: Request) {
         id: t.id,
         firstname: t.firstname,
         lastname: t.lastname,
-        lessonsCount: t._count.lessons,
+        lessonsCount: t._count.lessonTeachers,
         scheduleToken: await createInstructorScheduleToken(t.id, versionsMap.get(t.id) ?? '1'),
         createdAt: t.createdAt.toISOString(),
         updatedAt: t.updatedAt.toISOString(),

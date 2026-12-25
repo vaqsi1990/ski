@@ -26,7 +26,8 @@ const isStale = Boolean(
       !('directVisitor' in existingPrisma) ||
       !('directVisitorPhoto' in existingPrisma) ||
       !('rentalAgreement' in existingPrisma) ||
-      !('appSetting' in existingPrisma)),
+      !('appSetting' in existingPrisma) ||
+      !('lessonTeacher' in existingPrisma)),
 )
 
 const prisma =

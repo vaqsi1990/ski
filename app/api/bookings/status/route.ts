@@ -43,6 +43,12 @@ import {
   isValidSlotStartTime,
 } from '@/lib/lesson-clashes'
 import { checkRateLimit } from '@/lib/rate-limit'
+import { extractLessonTeachers, formatTeacherNames, LESSON_TEACHERS_INCLUDE } from '@/lib/lesson-teachers'
+import {
+  LESSON_BLOCKED_DATES_KEY,
+  getLessonBlockedDates,
+  parseBlockedDatesValue,
+} from '@/lib/app-settings'
 
 export const dynamic = 'force-dynamic'
 
@@ -242,9 +248,7 @@ type BookingWithProducts = Prisma.BookingGetPayload<{
 }>
 
 type LessonWithTeacher = Prisma.LessonGetPayload<{
-  include: {
-    teacher: true
-  }
+  include: typeof LESSON_TEACHERS_INCLUDE
 }>
 
 function serializeBookingStatusResponse(booking: BookingWithProducts) {
@@ -300,7 +304,10 @@ function serializeBookingStatusResponse(booking: BookingWithProducts) {
   }
 }
 
-function serializeLessonStatusResponse(lesson: LessonWithTeacher) {
+function serializeLessonStatusResponse(
+  lesson: LessonWithTeacher,
+  blockedLessonDates?: string[],
+) {
   const customerName = `${lesson.firstName} ${lesson.lastName}`.trim()
   const canEdit = lesson.status === LessonStatus.PENDING
   const canCancel =
@@ -331,9 +338,7 @@ function serializeLessonStatusResponse(lesson: LessonWithTeacher) {
     lessonType: lesson.lessonType,
     level: lesson.level,
     language: lesson.language,
-    teacherName: lesson.teacher
-      ? `${lesson.teacher.firstname} ${lesson.teacher.lastname}`.trim()
-      : null,
+    teacherName: formatTeacherNames(extractLessonTeachers(lesson)),
     ...(canEdit
       ? {
           firstName: lesson.firstName,
@@ -342,6 +347,7 @@ function serializeLessonStatusResponse(lesson: LessonWithTeacher) {
           phoneNumber: lesson.phoneNumber,
           personalId: lesson.personalId,
           participants: normalizeParticipantsForEdit(lesson.participants, primaryFallback),
+          blockedLessonDates: blockedLessonDates ?? [],
         }
       : {}),
     items: [],
@@ -393,16 +399,16 @@ export async function GET(request: Request) {
       where: {
         bookingNumber: { equals: ref, mode: 'insensitive' },
       },
-      include: {
-        teacher: true,
-      },
+      include: LESSON_TEACHERS_INCLUDE,
     })
 
     if (lesson) {
       if (!matchesAnyParticipant(lesson.email, lesson.phoneNumber, lesson.participants, contact)) {
         return NextResponse.json({ message: 'Booking not found' }, { status: 404 })
       }
-      return NextResponse.json(serializeLessonStatusResponse(lesson))
+      const blockedLessonDates =
+        lesson.status === LessonStatus.PENDING ? await getLessonBlockedDates() : []
+      return NextResponse.json(serializeLessonStatusResponse(lesson, blockedLessonDates))
     }
 
     return NextResponse.json({ message: 'Booking not found' }, { status: 404 })
@@ -1017,6 +1023,20 @@ export async function PATCH(request: Request) {
           throw new StatusEditHttpError(400, 'Date cannot be in the past')
         }
 
+        if (dateYmd !== existingDateYmd) {
+          const blockedSetting = await tx.appSetting.findUnique({
+            where: { key: LESSON_BLOCKED_DATES_KEY },
+            select: { value: true },
+          })
+          if (parseBlockedDatesValue(blockedSetting?.value).includes(dateYmd)) {
+            throw new StatusEditHttpError(
+              403,
+              'Lessons are not available for booking on this date.',
+              'LESSON_DATE_BLOCKED',
+            )
+          }
+        }
+
         const slotHour = parseInt(cleanStartTime.split(':')[0], 10)
         if (
           dateYmd === todayYmd &&
@@ -1037,7 +1057,11 @@ export async function PATCH(request: Request) {
               },
               status: { not: LessonStatus.CANCELLED },
             },
-            select: { startTime: true, duration: true },
+            select: {
+              startTime: true,
+              duration: true,
+              _count: { select: { lessonTeachers: true } },
+            },
           }),
           tx.lessonPricing.findUnique({
             where: {
@@ -1050,7 +1074,15 @@ export async function PATCH(request: Request) {
         ])
 
         if (totalInstructors > 0) {
-          const peakConcurrent = getPeakConcurrentLessons(cleanStartTime, hours, dayLessons)
+          const peakConcurrent = getPeakConcurrentLessons(
+            cleanStartTime,
+            hours,
+            dayLessons.map((l) => ({
+              startTime: l.startTime,
+              duration: l.duration,
+              instructorsCount: l._count.lessonTeachers,
+            })),
+          )
           if (peakConcurrent >= totalInstructors) {
             throw new StatusEditHttpError(
               409,
@@ -1088,13 +1120,13 @@ export async function PATCH(request: Request) {
               phoneNumber: cleanPhone,
             }) as Prisma.InputJsonValue,
           },
-          include: {
-            teacher: true,
-          },
+          include: LESSON_TEACHERS_INCLUDE,
         })
       })
 
-      return NextResponse.json(serializeLessonStatusResponse(updatedLesson))
+      const blockedLessonDates =
+        updatedLesson.status === LessonStatus.PENDING ? await getLessonBlockedDates() : []
+      return NextResponse.json(serializeLessonStatusResponse(updatedLesson, blockedLessonDates))
     }
 
     return NextResponse.json({ message: 'Booking not found' }, { status: 404 })
@@ -1289,7 +1321,7 @@ export async function POST(request: Request) {
 
         const full = await tx.lesson.findUnique({
           where: { id: lesson.id },
-          include: { teacher: true },
+          include: LESSON_TEACHERS_INCLUDE,
         })
         if (!full) {
           throw new StatusEditHttpError(404, 'Booking not found')
@@ -1316,9 +1348,7 @@ export async function POST(request: Request) {
         duration: cancelledLesson.duration,
         numberOfPeople: cancelledLesson.numberOfPeople,
         totalPrice: cancelledLesson.totalPrice,
-        teacherName: cancelledLesson.teacher
-          ? `${cancelledLesson.teacher.firstname} ${cancelledLesson.teacher.lastname}`
-          : null,
+        teacherName: formatTeacherNames(extractLessonTeachers(cancelledLesson)),
       })
 
       return NextResponse.json(serializeLessonStatusResponse(cancelledLesson))

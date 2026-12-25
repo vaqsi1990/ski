@@ -4,6 +4,11 @@ import prisma from '@/lib/prisma'
 import { BookingStatus } from '@/app/generated/prisma/enums'
 import { businessDayEnd, businessDayStart, formatUtcYmd, isYmd, utcDayEnd, utcDayStart } from '@/lib/date-range'
 import { formatItemSpecsSummary } from '@/lib/item-specs'
+import {
+  extractLessonTeachers,
+  formatTeacherNames,
+  LESSON_TEACHERS_INCLUDE,
+} from '@/lib/lesson-teachers'
 
 export const dynamic = 'force-dynamic'
 
@@ -53,7 +58,7 @@ export async function GET(request: Request) {
           date: { gte: lessonStart, lte: lessonEnd },
         },
         orderBy: { startTime: 'asc' },
-        include: { teacher: true },
+        include: LESSON_TEACHERS_INCLUDE,
       }),
     ])
 
@@ -90,7 +95,9 @@ export async function GET(request: Request) {
       const lessonTypeLabel = lesson.lessonType === 'SKI' ? 'Ski' : 'Snowboard'
       const levelLabel =
         lesson.level === 'BEGINNER' ? 'Beginner' : lesson.level === 'INTERMEDIATE' ? 'Intermediate' : 'Expert'
-      const teacherName = lesson.teacher ? `${lesson.teacher.firstname} ${lesson.teacher.lastname}` : null
+      const assignedTeachers = extractLessonTeachers(lesson)
+      const assignedTeacherIds = assignedTeachers.map((t) => t.id)
+      const teacherName = formatTeacherNames(assignedTeachers)
 
       return {
         id: lesson.id,
@@ -107,7 +114,9 @@ export async function GET(request: Request) {
         lessonType: lesson.lessonType,
         level: lesson.level,
         language: lesson.language,
-        teacherId: lesson.teacherId,
+        teacherIds: assignedTeacherIds,
+        teachers: assignedTeachers,
+        teacherId: assignedTeacherIds[0] ?? null,
         teacherName,
         description: `${lessonTypeLabel} (${levelLabel}, ${lesson.numberOfPeople} ${
           lesson.numberOfPeople === 1 ? 'person' : 'people'

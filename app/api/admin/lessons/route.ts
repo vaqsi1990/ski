@@ -17,6 +17,12 @@ import {
   computeLessonClashesAndBusyTeachers,
   type LessonTimeCandidate,
 } from '@/lib/lesson-clashes'
+import {
+  extractLessonTeacherIds,
+  extractLessonTeachers,
+  formatTeacherNames,
+  LESSON_TEACHERS_INCLUDE,
+} from '@/lib/lesson-teachers'
 
 export const dynamic = 'force-dynamic'
 
@@ -45,7 +51,7 @@ export async function GET(request: Request) {
       where.status = status as LessonStatus
     }
     if (unassigned) {
-      where.teacherId = null
+      where.lessonTeachers = { none: {} }
       if (!where.status) {
         where.status = { in: [LessonStatus.PENDING, LessonStatus.CONFIRMED] }
       }
@@ -66,12 +72,14 @@ export async function GET(request: Request) {
           { phoneNumber: { contains: token, mode: 'insensitive' } },
           { personalId: { contains: token, mode: 'insensitive' } },
           {
-            teacher: {
-              is: {
-                OR: [
-                  { firstname: { contains: token, mode: 'insensitive' } },
-                  { lastname: { contains: token, mode: 'insensitive' } },
-                ],
+            lessonTeachers: {
+              some: {
+                teacher: {
+                  OR: [
+                    { firstname: { contains: token, mode: 'insensitive' } },
+                    { lastname: { contains: token, mode: 'insensitive' } },
+                  ],
+                },
               },
             },
           },
@@ -149,7 +157,9 @@ export async function GET(request: Request) {
       const sliceStart = Math.max(skip, bucketStart)
       const sliceEnd = Math.min(endIndex, bucketEnd)
       if (sliceEnd <= sliceStart) {
-        return Promise.resolve([] as Prisma.LessonGetPayload<{ include: { teacher: true } }>[])
+        return Promise.resolve(
+          [] as Prisma.LessonGetPayload<{ include: typeof LESSON_TEACHERS_INCLUDE }>[],
+        )
       }
 
       return prisma.lesson.findMany({
@@ -157,7 +167,7 @@ export async function GET(request: Request) {
         skip: sliceStart - bucketStart,
         take: sliceEnd - sliceStart,
         orderBy: bucket.orderBy,
-        include: { teacher: true },
+        include: LESSON_TEACHERS_INCLUDE,
       })
     })
 
@@ -169,7 +179,7 @@ export async function GET(request: Request) {
       uniqueDates.length > 0
         ? await prisma.lesson.findMany({
             where: {
-              teacherId: { not: null },
+              lessonTeachers: { some: {} },
               status: { not: LessonStatus.CANCELLED },
               OR: uniqueDates.map((ymd) => ({
                 date: { gte: utcDayStart(ymd)!, lte: utcDayEnd(ymd)! },
@@ -179,6 +189,7 @@ export async function GET(request: Request) {
               id: true,
               bookingNumber: true,
               teacherId: true,
+              lessonTeachers: { select: { teacherId: true } },
               date: true,
               startTime: true,
               duration: true,
@@ -189,24 +200,31 @@ export async function GET(request: Request) {
           })
         : []
 
-    const candidates: LessonTimeCandidate[] = sameDateLessons.map((item) => ({
-      id: item.id,
-      bookingNumber: item.bookingNumber,
-      teacherId: item.teacherId,
-      date: formatUtcYmd(item.date),
-      startTime: item.startTime,
-      duration: item.duration,
-      status: item.status,
-      customer: `${item.firstName} ${item.lastName}`.trim(),
-    }))
+    const candidates: LessonTimeCandidate[] = sameDateLessons.map((item) => {
+      const itemTeacherIds = extractLessonTeacherIds(item)
+      return {
+        id: item.id,
+        bookingNumber: item.bookingNumber,
+        teacherId: itemTeacherIds[0] ?? null,
+        teacherIds: itemTeacherIds,
+        date: formatUtcYmd(item.date),
+        startTime: item.startTime,
+        duration: item.duration,
+        status: item.status,
+        customer: `${item.firstName} ${item.lastName}`.trim(),
+      }
+    })
 
     return NextResponse.json({
       lessons: lessons.map((lesson) => {
         const dateString = formatUtcYmd(lesson.date)
+        const assignedTeachers = extractLessonTeachers(lesson)
+        const assignedTeacherIds = assignedTeachers.map((t) => t.id)
         const { clashes, busyTeachers } = computeLessonClashesAndBusyTeachers(
           {
             id: lesson.id,
-            teacherId: lesson.teacherId,
+            teacherId: assignedTeacherIds[0] ?? null,
+            teacherIds: assignedTeacherIds,
             date: dateString,
             startTime: lesson.startTime,
             duration: lesson.duration,
@@ -219,8 +237,11 @@ export async function GET(request: Request) {
           id: lesson.id,
           bookingNumber: lesson.bookingNumber,
           customer: `${lesson.firstName} ${lesson.lastName}`,
-          teacherId: lesson.teacherId,
-          teacher: lesson.teacher ? { id: lesson.teacher.id, firstname: lesson.teacher.firstname, lastname: lesson.teacher.lastname } : null,
+          teacherIds: assignedTeacherIds,
+          teachers: assignedTeachers,
+          teacherId: assignedTeacherIds[0] ?? null,
+          teacher: assignedTeachers[0] ?? null,
+          teacherName: formatTeacherNames(assignedTeachers),
           firstName: lesson.firstName,
           lastName: lesson.lastName,
           email: lesson.email,
@@ -235,6 +256,7 @@ export async function GET(request: Request) {
           language: lesson.language,
           status: lesson.status,
           totalPrice: lesson.totalPrice,
+          participants: lesson.participants ?? null,
           clashes,
           busyTeachers,
           createdAt: lesson.createdAt.toISOString(),

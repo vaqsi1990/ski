@@ -56,8 +56,27 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
 
   try {
     const { id } = await params
-    await prisma.teacher.delete({
-      where: { id },
+    await prisma.$transaction(async (tx) => {
+      const affectedLessons = await tx.lesson.findMany({
+        where: { teacherId: id },
+        select: { id: true },
+      })
+
+      await tx.teacher.delete({
+        where: { id },
+      })
+
+      for (const lesson of affectedLessons) {
+        const nextJoin = await tx.lessonTeacher.findFirst({
+          where: { lessonId: lesson.id },
+          orderBy: { createdAt: 'asc' },
+          select: { teacherId: true },
+        })
+        await tx.lesson.update({
+          where: { id: lesson.id },
+          data: { teacherId: nextJoin?.teacherId ?? null },
+        })
+      }
     })
     return NextResponse.json({ message: 'Teacher deleted successfully' })
   } catch (error) {

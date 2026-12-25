@@ -7,6 +7,7 @@ export type MobileDateInputProps = {
   value: string
   min?: string
   max?: string
+  disabledDates?: string[]
   onChange: (value: string) => void
   placeholder?: string
   hasError?: boolean
@@ -207,6 +208,7 @@ export default function MobileDateInput({
   value,
   min,
   max,
+  disabledDates,
   onChange,
   placeholder = 'YYYY-MM-DD',
   hasError = false,
@@ -223,6 +225,7 @@ export default function MobileDateInput({
 
   const minParts = useMemo(() => parseYmd(min), [min])
   const maxParts = useMemo(() => parseYmd(max), [max])
+  const disabledDateSet = useMemo(() => new Set(disabledDates ?? []), [disabledDates])
   const minYm = useMemo<YearMonth | null>(
     () => (minParts ? { y: minParts.y, m: minParts.m } : null),
     [minParts],
@@ -313,7 +316,8 @@ export default function MobileDateInput({
     todayYmd &&
       parseYmd(todayYmd) &&
       (!min || todayYmd >= min) &&
-      (!max || todayYmd <= max),
+      (!max || todayYmd <= max) &&
+      !disabledDateSet.has(todayYmd),
   )
 
   const hasValidRange = Boolean(
@@ -431,7 +435,9 @@ export default function MobileDateInput({
               {Array.from({ length: totalDays }).map((_, idx) => {
                 const day = idx + 1
                 const ymd = formatYmd(viewMonth.y, viewMonth.m, day)
-                const isDisabled = Boolean((min && ymd < min) || (max && ymd > max))
+                const isOutOfBounds = Boolean((min && ymd < min) || (max && ymd > max))
+                const isBlockedDate = disabledDateSet.has(ymd)
+                const isDisabled = isOutOfBounds || isBlockedDate
                 const isSelected = value === ymd
                 const isRangeEdge =
                   hasValidRange && (ymd === rangeStart || ymd === rangeEnd)
@@ -442,7 +448,9 @@ export default function MobileDateInput({
                 const isToday = Boolean(todayYmd && ymd === todayYmd)
 
                 let cellStyle = 'text-slate-800 hover:bg-emerald-50 hover:text-[#08964c]'
-                if (isDisabled) {
+                if (isBlockedDate && !isOutOfBounds) {
+                  cellStyle = 'cursor-not-allowed bg-red-50/70 text-red-300 line-through'
+                } else if (isDisabled) {
                   cellStyle = 'cursor-not-allowed text-slate-300'
                 } else if (isSelected || isRangeEdge) {
                   cellStyle = 'bg-[#08964c] font-bold text-white shadow-xs'

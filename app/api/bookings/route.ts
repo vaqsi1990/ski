@@ -31,7 +31,11 @@ import {
   isValidSlotStartTime,
 } from '@/lib/lesson-clashes'
 import { checkRateLimit, isHoneypotTriggered } from '@/lib/rate-limit'
-import { LESSONS_ENABLED_KEY } from '@/lib/app-settings'
+import {
+  LESSON_BLOCKED_DATES_KEY,
+  LESSONS_ENABLED_KEY,
+  parseBlockedDatesValue,
+} from '@/lib/app-settings'
 import {
   formatItemSpecsSummary,
   getItemSpecRequirement,
@@ -609,15 +613,24 @@ export async function POST(request: Request) {
       // Optional lesson creation + instructor availability check inside the same transaction
       let createdLesson: Prisma.LessonGetPayload<Record<string, never>> | null = null
       if (lessonInput) {
-        const setting = await tx.appSetting.findUnique({
-          where: { key: LESSONS_ENABLED_KEY },
-          select: { value: true },
+        const settings = await tx.appSetting.findMany({
+          where: { key: { in: [LESSONS_ENABLED_KEY, LESSON_BLOCKED_DATES_KEY] } },
+          select: { key: true, value: true },
         })
-        if (setting?.value === 'false') {
+        const enabledRow = settings.find((row) => row.key === LESSONS_ENABLED_KEY)
+        if (enabledRow?.value === 'false') {
           throw new BookingHttpError(
             403,
             'Lesson bookings are currently unavailable.',
             'LESSONS_DISABLED',
+          )
+        }
+        const blockedRow = settings.find((row) => row.key === LESSON_BLOCKED_DATES_KEY)
+        if (parseBlockedDatesValue(blockedRow?.value).includes(lessonInput.dateYmd)) {
+          throw new BookingHttpError(
+            403,
+            'Lessons are not available for booking on this date.',
+            'LESSON_DATE_BLOCKED',
           )
         }
         const [totalInstructors, dayLessons, pricingRow] = await Promise.all([
@@ -630,7 +643,11 @@ export async function POST(request: Request) {
               },
               status: { not: LessonStatus.CANCELLED },
             },
-            select: { startTime: true, duration: true },
+            select: {
+              startTime: true,
+              duration: true,
+              _count: { select: { lessonTeachers: true } },
+            },
           }),
           tx.lessonPricing.findUnique({
             where: {
@@ -646,7 +663,11 @@ export async function POST(request: Request) {
           const peakConcurrent = getPeakConcurrentLessons(
             lessonInput.startTime,
             lessonInput.duration,
-            dayLessons,
+            dayLessons.map((l) => ({
+              startTime: l.startTime,
+              duration: l.duration,
+              instructorsCount: l._count.lessonTeachers,
+            })),
           )
           if (peakConcurrent >= totalInstructors) {
             throw new BookingHttpError(
