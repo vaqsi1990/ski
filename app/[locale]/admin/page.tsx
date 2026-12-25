@@ -38,6 +38,7 @@ type AdminStats = {
   todayPickupsCount?: number
   todayReturnsCount?: number
   todayLessonsCount?: number
+  tomorrowLessonsCount?: number
   todayRevenue?: number
   weekRevenue?: number
 }
@@ -121,6 +122,10 @@ type AdminOverview = {
     date: string
     pickups: TodayPickupItem[]
     returns: TodayReturnItem[]
+    lessons: TodayLessonItem[]
+  }
+  tomorrowWork?: {
+    date: string
     lessons: TodayLessonItem[]
   }
   bookings: AdminBooking[]
@@ -2250,7 +2255,70 @@ const AdminPage = () => {
     const pickups = dashboardData?.todayWork?.pickups ?? []
     const returns = dashboardData?.todayWork?.returns ?? []
     const todayLessons = dashboardData?.todayWork?.lessons ?? []
+    const tomorrowLessons = dashboardData?.tomorrowWork?.lessons ?? []
     const recentBookings = dashboardData?.bookings ?? []
+
+    const renderLessonsCard = (title: string, items: TodayLessonItem[], emptyText: string) => (
+      <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 md:p-5 flex flex-col">
+        <div className="flex items-center justify-between mb-3 pb-2 border-b border-gray-100">
+          <h2 className="text-sm md:text-base font-bold text-black">{title}</h2>
+          <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-[#08964c]">
+            {items.length}
+          </span>
+        </div>
+        {dashboardLoading ? (
+          <div className="text-sm text-gray-500 py-4">{t('lessons.loading')}</div>
+        ) : items.length === 0 ? (
+          <div className="text-sm text-gray-500 py-4">{emptyText}</div>
+        ) : (
+          <div className="space-y-3 max-h-96 overflow-y-auto pr-1">
+            {items.map((item) => (
+              <div
+                key={item.id}
+                className={`border rounded-lg p-3 ${
+                  item.clashes && item.clashes.length > 0
+                    ? 'border-red-300 bg-red-50/50'
+                    : 'border-gray-200 bg-gray-50/60'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <div className="flex items-center gap-1.5">
+                    <span className="inline-block font-mono text-xs font-semibold px-2 py-0.5 rounded bg-emerald-50 text-[#08964c] border border-emerald-200">
+                      {item.bookingNumber}
+                    </span>
+                    <span className="text-xs font-semibold text-gray-800">
+                      {item.startTime}–{item.endTime}
+                    </span>
+                  </div>
+                  <span className={`inline-block px-2 py-0.5 rounded-full text-xs font-medium ${statusBadgeClass(item.status)}`}>
+                    {t(`lessons.status.${item.status.toLowerCase()}`)}
+                  </span>
+                </div>
+                <div className="font-semibold text-sm text-black">{item.customer}</div>
+                <div className="text-xs text-gray-600 mt-0.5">
+                  {item.lessonType === 'SKI' ? t('lessons.type.ski') : t('lessons.type.snowboard')} ·{' '}
+                  {item.numberOfPeople} {item.numberOfPeople === 1 ? t('lessons.person') : t('lessons.people')}
+                </div>
+                <div className="flex items-center flex-wrap gap-1.5 mt-2 pt-2 border-t border-gray-200">
+                  {item.teacherName ? (
+                    <span className="text-xs font-medium text-gray-800">{item.teacherName}</span>
+                  ) : (
+                    <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-800">
+                      {t('dashboard.unassigned')}
+                    </span>
+                  )}
+                  {item.clashes && item.clashes.length > 0 && (
+                    <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-red-100 text-red-700 border border-red-200">
+                      ⚠ {t('lessons.clash.badge')}
+                    </span>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    )
 
     return (
       <>
@@ -2651,65 +2719,10 @@ const AdminPage = () => {
             )}
           </div>
 
-          {/* Today's Lessons */}
-          <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 md:p-5 flex flex-col">
-            <div className="flex items-center justify-between mb-3 pb-2 border-b border-gray-100">
-              <h2 className="text-sm md:text-base font-bold text-black">{t('dashboard.todayLessons')}</h2>
-              <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-[#08964c]">
-                {todayLessons.length}
-              </span>
-            </div>
-            {dashboardLoading ? (
-              <div className="text-sm text-gray-500 py-4">{t('lessons.loading')}</div>
-            ) : todayLessons.length === 0 ? (
-              <div className="text-sm text-gray-500 py-4">{t('dashboard.noLessons')}</div>
-            ) : (
-              <div className="space-y-3 max-h-96 overflow-y-auto pr-1">
-                {todayLessons.map((item) => (
-                  <div
-                    key={item.id}
-                    className={`border rounded-lg p-3 ${
-                      item.clashes && item.clashes.length > 0
-                        ? 'border-red-300 bg-red-50/50'
-                        : 'border-gray-200 bg-gray-50/60'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2 mb-1.5">
-                      <div className="flex items-center gap-1.5">
-                        <span className="inline-block font-mono text-xs font-semibold px-2 py-0.5 rounded bg-emerald-50 text-[#08964c] border border-emerald-200">
-                          {item.bookingNumber}
-                        </span>
-                        <span className="text-xs font-semibold text-gray-800">
-                          {item.startTime}–{item.endTime}
-                        </span>
-                      </div>
-                      <span className={`inline-block px-2 py-0.5 rounded-full text-xs font-medium ${statusBadgeClass(item.status)}`}>
-                        {t(`lessons.status.${item.status.toLowerCase()}`)}
-                      </span>
-                    </div>
-                    <div className="font-semibold text-sm text-black">{item.customer}</div>
-                    <div className="text-xs text-gray-600 mt-0.5">
-                      {item.lessonType === 'SKI' ? t('lessons.type.ski') : t('lessons.type.snowboard')} ·{' '}
-                      {item.numberOfPeople} {item.numberOfPeople === 1 ? t('lessons.person') : t('lessons.people')}
-                    </div>
-                    <div className="flex items-center flex-wrap gap-1.5 mt-2 pt-2 border-t border-gray-200">
-                      {item.teacherName ? (
-                        <span className="text-xs font-medium text-gray-800">{item.teacherName}</span>
-                      ) : (
-                        <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-800">
-                          {t('dashboard.unassigned')}
-                        </span>
-                      )}
-                      {item.clashes && item.clashes.length > 0 && (
-                        <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-red-100 text-red-700 border border-red-200">
-                          ⚠ {t('lessons.clash.badge')}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
+          {/* Today's & Tomorrow's Lessons */}
+          <div className="flex flex-col gap-4 md:gap-6">
+            {renderLessonsCard(t('dashboard.todayLessons'), todayLessons, t('dashboard.noLessons'))}
+            {renderLessonsCard(t('dashboard.tomorrowLessons'), tomorrowLessons, t('dashboard.noTomorrowLessons'))}
           </div>
         </div>
 

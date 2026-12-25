@@ -190,6 +190,7 @@
       "todayPickups": "Today's Pickups",
       "todayReturns": "Today's Returns",
       "todayLessons": "Today's Lessons",
+      "tomorrowLessons": "Tomorrow's Lessons",
       "todayRevenue": "Today's Revenue",
       "weekRevenue": "Last 7 Days",
       "allTimeOverview": "All-time totals",
@@ -202,6 +203,7 @@
       "noPickups": "No pickups scheduled for today.",
       "noReturns": "No returns expected today.",
       "noLessons": "No lessons scheduled for today.",
+      "noTomorrowLessons": "No lessons scheduled for tomorrow.",
       "unassigned": "Unassigned",
       "tomorrowLabel": "Tomorrow"
     },

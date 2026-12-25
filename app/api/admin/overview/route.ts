@@ -67,6 +67,7 @@ export async function GET(request: Request) {
       todayPickupsRaw,
       todayReturnsRaw,
       todayLessonsRaw,
+      tomorrowLessonsRaw,
       pendingBookings,
       pendingLessons,
       overdueReturns,
@@ -220,6 +221,15 @@ export async function GET(request: Request) {
       prisma.lesson.findMany({
         where: {
           date: { gte: todayLessonStart, lte: todayLessonEnd },
+          status: { not: LessonStatus.CANCELLED },
+        },
+        orderBy: [{ startTime: 'asc' }, { createdAt: 'asc' }],
+        include: { teacher: true },
+      }),
+      // Tomorrow's lessons
+      prisma.lesson.findMany({
+        where: {
+          date: { gte: tomorrowLessonStart, lte: tomorrowLessonEnd },
           status: { not: LessonStatus.CANCELLED },
         },
         orderBy: [{ startTime: 'asc' }, { createdAt: 'asc' }],
@@ -397,47 +407,52 @@ export async function GET(request: Request) {
       })
       .sort((a, b) => returnsPriority(a) - returnsPriority(b))
 
-    const todayLessonCandidates: LessonTimeCandidate[] = todayLessonsRaw.map((l) => ({
-      id: l.id,
-      bookingNumber: l.bookingNumber,
-      teacherId: l.teacherId,
-      date: formatUtcYmd(l.date),
-      startTime: l.startTime,
-      duration: l.duration,
-      status: l.status,
-      customer: `${l.firstName} ${l.lastName}`.trim(),
-    }))
-
-    const todayLessons = todayLessonsRaw.map((l) => {
-      const dateYmd = formatUtcYmd(l.date)
-      const clashes =
-        l.teacherId && l.status !== LessonStatus.CANCELLED
-          ? findLessonClashesForTeacher(
-              { id: l.id, date: dateYmd, startTime: l.startTime, duration: l.duration },
-              l.teacherId,
-              todayLessonCandidates,
-            )
-          : []
-
-      return {
+    const mapDashboardLessons = (lessonsRaw: typeof todayLessonsRaw) => {
+      const lessonCandidates: LessonTimeCandidate[] = lessonsRaw.map((l) => ({
         id: l.id,
         bookingNumber: l.bookingNumber,
-        customer: `${l.firstName} ${l.lastName}`.trim(),
-        phoneNumber: l.phoneNumber,
-        lessonType: l.lessonType,
-        level: l.level,
-        language: l.language,
-        numberOfPeople: l.numberOfPeople,
-        duration: l.duration,
-        startTime: l.startTime,
-        endTime: formatEndTime(l.startTime, l.duration),
         teacherId: l.teacherId,
-        teacherName: l.teacher ? `${l.teacher.firstname} ${l.teacher.lastname}` : null,
+        date: formatUtcYmd(l.date),
+        startTime: l.startTime,
+        duration: l.duration,
         status: l.status,
-        totalPrice: l.totalPrice,
-        clashes,
-      }
-    })
+        customer: `${l.firstName} ${l.lastName}`.trim(),
+      }))
+
+      return lessonsRaw.map((l) => {
+        const dateYmd = formatUtcYmd(l.date)
+        const clashes =
+          l.teacherId && l.status !== LessonStatus.CANCELLED
+            ? findLessonClashesForTeacher(
+                { id: l.id, date: dateYmd, startTime: l.startTime, duration: l.duration },
+                l.teacherId,
+                lessonCandidates,
+              )
+            : []
+
+        return {
+          id: l.id,
+          bookingNumber: l.bookingNumber,
+          customer: `${l.firstName} ${l.lastName}`.trim(),
+          phoneNumber: l.phoneNumber,
+          lessonType: l.lessonType,
+          level: l.level,
+          language: l.language,
+          numberOfPeople: l.numberOfPeople,
+          duration: l.duration,
+          startTime: l.startTime,
+          endTime: formatEndTime(l.startTime, l.duration),
+          teacherId: l.teacherId,
+          teacherName: l.teacher ? `${l.teacher.firstname} ${l.teacher.lastname}` : null,
+          status: l.status,
+          totalPrice: l.totalPrice,
+          clashes,
+        }
+      })
+    }
+
+    const todayLessons = mapDashboardLessons(todayLessonsRaw)
+    const tomorrowLessons = mapDashboardLessons(tomorrowLessonsRaw)
 
     const todayBookingGuestsCount = todayBookingGuests.reduce(
       (sum, b) => sum + resolveRentalGuestCount(b.numberOfPeople, b.participants),
@@ -463,6 +478,7 @@ export async function GET(request: Request) {
         todayPickupsCount: pickups.length,
         todayReturnsCount: returns.length,
         todayLessonsCount: todayLessons.length,
+        tomorrowLessonsCount: tomorrowLessons.length,
         todayRevenue,
         weekRevenue,
       },
@@ -477,6 +493,10 @@ export async function GET(request: Request) {
         pickups,
         returns,
         lessons: todayLessons,
+      },
+      tomorrowWork: {
+        date: tomorrowYmd,
+        lessons: tomorrowLessons,
       },
       bookings: allBookings,
     })

@@ -190,6 +190,7 @@
       "todayPickups": "Выдачи сегодня",
       "todayReturns": "Возвраты сегодня",
       "todayLessons": "Уроки сегодня",
+      "tomorrowLessons": "Уроки завтра",
       "todayRevenue": "Доход за сегодня",
       "weekRevenue": "За 7 дней",
       "allTimeOverview": "Итого за всё время",
@@ -202,6 +203,7 @@
       "noPickups": "На сегодня выдач нет.",
       "noReturns": "На сегодня возвратов нет.",
       "noLessons": "На сегодня уроков нет.",
+      "noTomorrowLessons": "На завтра уроков нет.",
       "unassigned": "Без инструктора",
       "tomorrowLabel": "Завтра"
     },
