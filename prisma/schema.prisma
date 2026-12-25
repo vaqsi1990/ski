@@ -131,7 +131,6 @@ model Booking {
   paymentStatus  PaymentStatus @default(UNPAID)
   locale         String?
   reviewEmailSentAt DateTime? @db.Timestamp(6)
-  whatsappReminderSentAt DateTime? @db.Timestamp(6)
   participants   Json?
   totalPrice     Float
   products       BookingProduct[]
@@ -203,7 +202,6 @@ model Lesson {
   status        LessonStatus   @default(PENDING)
   locale        String?
   reviewEmailSentAt DateTime? @db.Timestamp(6)
-  whatsappReminderSentAt DateTime? @db.Timestamp(6)
   participants  Json?
   totalPrice    Float          // Price based on numberOfPeople and duration
   createdAt     DateTime       @default(now()) @db.Timestamp(6)

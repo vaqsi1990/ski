@@ -1,6 +1,10 @@
 import prisma from '@/lib/prisma'
 import { BookingStatus, LessonStatus } from '@/app/generated/prisma/enums'
-import { isWhatsAppAutoRemindersEnabled } from '@/lib/app-settings'
+import {
+  getWhatsAppReminderSentMap,
+  isWhatsAppAutoRemindersEnabled,
+  markWhatsAppReminderSent,
+} from '@/lib/app-settings'
 import {
   addDaysYmd,
   businessDayEnd,
@@ -232,7 +236,6 @@ export async function runWhatsAppReminders(options?: {
     const pickups = await prisma.booking.findMany({
       where: {
         status: BookingStatus.CONFIRMED,
-        whatsappReminderSentAt: null,
         startDate: { gte: tomorrowStart, lte: tomorrowEnd },
       },
       orderBy: { createdAt: 'asc' },
@@ -246,7 +249,13 @@ export async function runWhatsAppReminders(options?: {
       },
     })
 
+    const sentPickups = await getWhatsAppReminderSentMap(
+      'booking',
+      pickups.map((b) => b.id),
+    )
+
     for (const b of pickups) {
+      if (sentPickups[b.id]) continue
       matched += 1
       const waLocale = normalizeWhatsAppLocale(b.locale)
       const fullName = `${b.firstName} ${b.lastName}`.trim()
@@ -297,10 +306,7 @@ export async function runWhatsAppReminders(options?: {
       })
 
       if (sendRes.ok) {
-        await prisma.booking.update({
-          where: { id: b.id },
-          data: { whatsappReminderSentAt: new Date() },
-        })
+        await markWhatsAppReminderSent('booking', b.id)
         sent += 1
         items.push({
           kind: 'pickup',
@@ -339,7 +345,6 @@ export async function runWhatsAppReminders(options?: {
   const lessons = await prisma.lesson.findMany({
     where: {
       status: LessonStatus.CONFIRMED,
-      whatsappReminderSentAt: null,
       date: { gte: lessonsStart, lte: lessonsEnd },
     },
     orderBy: [{ date: 'asc' }, { startTime: 'asc' }],
@@ -363,7 +368,13 @@ export async function runWhatsAppReminders(options?: {
     },
   })
 
+  const sentLessons = await getWhatsAppReminderSentMap(
+    'lesson',
+    lessons.map((l) => l.id),
+  )
+
   for (const l of lessons) {
+    if (sentLessons[l.id]) continue
     const lessonYmd = formatUtcYmd(l.date)
 
     if (cfg.strict24h && !force) {
@@ -436,10 +447,7 @@ export async function runWhatsAppReminders(options?: {
     })
 
     if (sendRes.ok) {
-      await prisma.lesson.update({
-        where: { id: l.id },
-        data: { whatsappReminderSentAt: new Date() },
-      })
+      await markWhatsAppReminderSent('lesson', l.id)
       sent += 1
       items.push({
         kind: 'lesson',

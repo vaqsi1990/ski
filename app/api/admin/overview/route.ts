@@ -14,6 +14,7 @@ import {
 import { formatItemSpecsSummary } from '@/lib/item-specs'
 import { summarizePhotoCounts } from '@/lib/booking-photos'
 import { summarizeAgreement } from '@/lib/rental-agreement'
+import { getWhatsAppReminderSentMap } from '@/lib/app-settings'
 import {
   computeLessonClashesAndBusyTeachers,
   formatEndTime,
@@ -318,6 +319,17 @@ export async function GET(request: Request) {
       }),
     ])
 
+    const [pickupReminderMap, lessonReminderMap] = await Promise.all([
+      getWhatsAppReminderSentMap('booking', [
+        ...todayPickupsRaw.map((b) => b.id),
+        ...tomorrowPickupsRaw.map((b) => b.id),
+      ]),
+      getWhatsAppReminderSentMap('lesson', [
+        ...todayLessonsRaw.map((l) => l.id),
+        ...tomorrowLessonsRaw.map((l) => l.id),
+      ]),
+    ])
+
     const formatProductsList = (
       products: Array<{
         quantity: number
@@ -398,7 +410,7 @@ export async function GET(request: Request) {
       paymentStatus: b.paymentStatus,
       totalPrice: b.totalPrice,
       locale: b.locale,
-      whatsappReminderSentAt: b.whatsappReminderSentAt,
+      whatsappReminderSentAt: pickupReminderMap[b.id] ?? null,
       photoCounts: summarizePhotoCounts(b.photos),
       agreement: summarizeAgreement(b.agreement),
     })
@@ -502,7 +514,7 @@ export async function GET(request: Request) {
           teacherName: l.teacher ? `${l.teacher.firstname} ${l.teacher.lastname}` : null,
           status: l.status,
           totalPrice: l.totalPrice,
-          whatsappReminderSentAt: l.whatsappReminderSentAt,
+          whatsappReminderSentAt: lessonReminderMap[l.id] ?? null,
           clashes,
           busyTeachers,
         }

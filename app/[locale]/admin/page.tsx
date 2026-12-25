@@ -2446,6 +2446,7 @@ const AdminPage = () => {
     { id: 'customers', labelKey: 'menu.customers' },
     { id: 'lessonPricing', labelKey: 'menu.lessonPricing' },
     { id: 'prices', labelKey: 'menu.prices' },
+    { id: 'settings', labelKey: 'menu.settings' },
   ]
 
   const renderDashboard = () => {
