@@ -23,9 +23,19 @@ import BookingPhotosManager, {
   type BookingPhotoCounts,
 } from '@/components/admin/BookingPhotosManager'
 import BookingAgreementManager from '@/components/admin/BookingAgreementManager'
+import InstructorTimelineCard from '@/components/admin/InstructorTimelineCard'
+import GlobalAdminSearch from '@/components/admin/GlobalAdminSearch'
 import { arePhotoCountsEqual } from '@/lib/booking-photos'
 import { formatGelCurrency } from '@/lib/direct-visitors'
 import { type AgreementSummary, areAgreementSummariesEqual } from '@/lib/rental-agreement'
+import {
+  buildAgreementMessage,
+  buildLessonReminderMessage,
+  buildReturnReminderMessage,
+  buildWhatsAppUrl,
+  normalizeWhatsAppDigits,
+  normalizeWhatsAppLocale,
+} from '@/lib/whatsapp'
 
 // Types
 type AdminStats = {
@@ -49,6 +59,7 @@ type AdminAlerts = {
   pendingLessons: number
   overdueReturns: number
   unassignedLessons: number
+  unpaidTodayPickups?: number
 }
 
 type TodayPickupItem = {
@@ -63,6 +74,7 @@ type TodayPickupItem = {
   status: string
   paymentStatus?: 'PAID' | 'UNPAID' | null
   totalPrice: number
+  locale?: string | null
   photoCounts?: BookingPhotoCounts
   agreement?: AgreementSummary
 }
@@ -78,6 +90,7 @@ type TodayReturnItem = {
   status: string
   paymentStatus?: 'PAID' | 'UNPAID' | null
   totalPrice: number
+  locale?: string | null
   isOverdue: boolean
   photoCounts?: BookingPhotoCounts
   agreement?: AgreementSummary
@@ -238,6 +251,7 @@ type Teacher = {
   firstname: string
   lastname: string
   lessonsCount?: number
+  scheduleToken?: string
   createdAt?: string
   updatedAt?: string
 }
@@ -454,6 +468,7 @@ const AdminPage = () => {
   const [copiedSchedule, setCopiedSchedule] = useState<'today' | 'tomorrow' | null>(null)
   const [copiedPrepList, setCopiedPrepList] = useState(false)
   const [directVisitorAutoOpenAdd, setDirectVisitorAutoOpenAdd] = useState(false)
+  const [directVisitorInitialSearch, setDirectVisitorInitialSearch] = useState('')
 
   // Bookings state
   const [bookings, setBookings] = useState<Booking[]>([])
@@ -671,6 +686,19 @@ const AdminPage = () => {
   const [editingTeacher, setEditingTeacher] = useState<Teacher | null>(null)
   const [teacherFormData, setTeacherFormData] = useState({ firstname: '', lastname: '' })
   const [teacherFormErrors, setTeacherFormErrors] = useState<Record<string, string>>({})
+  const [copiedTeacherLinkId, setCopiedTeacherLinkId] = useState<string | null>(null)
+  const [rotatingTeacherLinkId, setRotatingTeacherLinkId] = useState<string | null>(null)
+
+  const openLessonInLessonsTab = useCallback((bookingNumber: string) => {
+    setLessonsFilter('all')
+    setLessonsUnassignedOnly(false)
+    setLessonsDateFrom('')
+    setLessonsDateTo('')
+    setLessonsSearchInput(bookingNumber)
+    setLessonsSearch(bookingNumber)
+    setLessonsPage(1)
+    setActiveTab('lessons')
+  }, [])
 
   // Helper functions
   const showError = useCallback((message: string) => {
@@ -682,6 +710,51 @@ const AdminPage = () => {
     setSuccess(message)
     setTimeout(() => setSuccess(null), 3000)
   }, [])
+
+  const handleCopyTeacherScheduleLink = useCallback(
+    async (teacher: Teacher) => {
+      if (!teacher.scheduleToken) return
+      const fullUrl = `${window.location.origin}/${locale}/instructor/${teacher.scheduleToken}`
+      try {
+        await navigator.clipboard.writeText(fullUrl)
+        setCopiedTeacherLinkId(teacher.id)
+        showSuccess(t('teachers.linkCopied'))
+        window.setTimeout(() => {
+          setCopiedTeacherLinkId((prev) => (prev === teacher.id ? null : prev))
+        }, 2000)
+      } catch {
+        showError('Failed to copy link')
+      }
+    },
+    [locale, showError, showSuccess, t],
+  )
+
+  const handleResetTeacherScheduleLink = useCallback(
+    async (teacher: Teacher) => {
+      if (!confirm(t('teachers.resetLinkConfirm'))) return
+      setRotatingTeacherLinkId(teacher.id)
+      try {
+        const res = await fetch(`/api/admin/teachers/${teacher.id}/schedule-link`, {
+          method: 'POST',
+        })
+        const json = await res.json().catch(() => ({}))
+        if (!res.ok || !json.scheduleToken) {
+          throw new Error(json.message || 'Failed to reset schedule link')
+        }
+        setTeachers((prev) =>
+          prev.map((item) =>
+            item.id === teacher.id ? { ...item, scheduleToken: json.scheduleToken } : item,
+          ),
+        )
+        showSuccess(t('teachers.resetLinkSuccess'))
+      } catch (err) {
+        showError(err instanceof Error ? err.message : 'Failed to reset schedule link')
+      } finally {
+        setRotatingTeacherLinkId(null)
+      }
+    },
+    [showError, showSuccess, t],
+  )
 
   const resetBookingForm = useCallback(() => {
     setBookingFormData(INITIAL_BOOKING_FORM)
@@ -2307,12 +2380,14 @@ const AdminPage = () => {
       pendingLessons: notifications?.pendingLessons ?? 0,
       overdueReturns: notifications?.overdueReturns ?? 0,
       unassignedLessons: notifications?.unassignedLessons ?? 0,
+      unpaidTodayPickups: 0,
     }
     const hasAlerts =
       alerts.pendingBookings > 0 ||
       alerts.pendingLessons > 0 ||
       alerts.overdueReturns > 0 ||
-      alerts.unassignedLessons > 0
+      alerts.unassignedLessons > 0 ||
+      (alerts.unpaidTodayPickups ?? 0) > 0
 
     const pickups = dashboardData?.todayWork?.pickups ?? []
     const tomorrowPickups = dashboardData?.tomorrowWork?.pickups ?? []
@@ -2328,17 +2403,6 @@ const AdminPage = () => {
     const todayLessons = dashboardData?.todayWork?.lessons ?? []
     const tomorrowLessons = dashboardData?.tomorrowWork?.lessons ?? []
     const recentBookings = dashboardData?.bookings ?? []
-
-    const formatWhatsAppHref = (phone?: string | null): string | null => {
-      if (!phone) return null
-      let digits = phone.replace(/\D/g, '')
-      if (digits.startsWith('00')) digits = digits.slice(2)
-      if (digits.length === 9 && digits.startsWith('5')) {
-        digits = `995${digits}`
-      }
-      if (digits.length < 7) return null
-      return `https://wa.me/${digits}`
-    }
 
     const copyTextToClipboard = async (text: string): Promise<boolean> => {
       try {
@@ -2369,17 +2433,6 @@ const AdminPage = () => {
       const key = `equipment.types.${productType}`
       if (t.has(key)) return t(key)
       return productType.replace(/_/g, ' ')
-    }
-
-    const openLessonInLessonsTab = (bookingNumber: string) => {
-      setLessonsFilter('all')
-      setLessonsUnassignedOnly(false)
-      setLessonsDateFrom('')
-      setLessonsDateTo('')
-      setLessonsSearchInput(bookingNumber)
-      setLessonsSearch(bookingNumber)
-      setLessonsPage(1)
-      setActiveTab('lessons')
     }
 
     const handleCopyLessonsSchedule = async (
@@ -2483,7 +2536,19 @@ const AdminPage = () => {
             {items.map((item) => {
               const hasClashes = Boolean(item.clashes && item.clashes.length > 0)
               const isUnassigned = !item.teacherId
-              const waHref = formatWhatsAppHref(item.phoneNumber)
+              const waHref = buildWhatsAppUrl(
+                item.phoneNumber,
+                buildLessonReminderMessage({
+                  locale: normalizeWhatsAppLocale(item.language),
+                  customerName: item.customer,
+                  dateYmd,
+                  startTime: item.startTime,
+                  endTime: item.endTime,
+                  lessonType: item.lessonType,
+                  teacherName: item.teacherName,
+                  bookingNumber: item.bookingNumber,
+                }),
+              )
               return (
                 <div
                   key={item.id}
@@ -2658,6 +2723,7 @@ const AdminPage = () => {
                 type="button"
                 onClick={() => {
                   setBookingsFilter('PENDING')
+                  setBookingsPaymentFilter('all')
                   setBookingsDateFrom('')
                   setBookingsDateTo('')
                   setBookingsSearchInput('')
@@ -2693,6 +2759,7 @@ const AdminPage = () => {
                 type="button"
                 onClick={() => {
                   setBookingsFilter('PICKED_UP')
+                  setBookingsPaymentFilter('all')
                   setBookingsDateFrom('')
                   setBookingsDateTo('')
                   setBookingsSearchInput('')
@@ -2703,6 +2770,24 @@ const AdminPage = () => {
                 className="px-3 py-1 rounded-full text-xs font-semibold bg-red-600 text-white hover:bg-red-700 transition-colors"
               >
                 {t('alerts.overdueReturns', { count: alerts.overdueReturns })}
+              </button>
+            )}
+            {(alerts.unpaidTodayPickups ?? 0) > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setBookingsFilter('all')
+                  setBookingsPaymentFilter('UNPAID')
+                  setBookingsDateFrom(getTbilisiDateYmd(0))
+                  setBookingsDateTo(getTbilisiDateYmd(0))
+                  setBookingsSearchInput('')
+                  setBookingsSearch('')
+                  setBookingsPage(1)
+                  setActiveTab('bookings')
+                }}
+                className="px-3 py-1 rounded-full text-xs font-semibold bg-orange-500 text-white hover:bg-orange-600 transition-colors"
+              >
+                {t('alerts.unpaidTodayPickups', { count: alerts.unpaidTodayPickups ?? 0 })}
               </button>
             )}
             {alerts.unassignedLessons > 0 && (
@@ -2931,63 +3016,100 @@ const AdminPage = () => {
                         <a href={`tel:${item.phoneNumber}`} className="text-xs text-[#08964c] hover:underline">
                           {item.phoneNumber}
                         </a>
-                        {formatWhatsAppHref(item.phoneNumber) && (
-                          <a
-                            href={formatWhatsAppHref(item.phoneNumber)!}
-                            target="_blank"
-                            rel="noopener noreferrer"
+                        {normalizeWhatsAppDigits(item.phoneNumber) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const waLocale = normalizeWhatsAppLocale(item.locale || locale)
+                              const text =
+                                item.agreement?.status === 'PENDING' && item.agreement.token
+                                  ? buildAgreementMessage({
+                                      locale: waLocale,
+                                      customerName: item.customer,
+                                      referenceLabel: item.bookingNumber,
+                                      agreementUrl: `${window.location.origin}/${waLocale}/agreement/${item.agreement.token}`,
+                                    })
+                                  : undefined
+                              const url = buildWhatsAppUrl(item.phoneNumber, text)
+                              if (url) window.open(url, '_blank', 'noopener,noreferrer')
+                            }}
                             className="inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-semibold bg-emerald-50 text-[#08964c] border border-emerald-200 hover:bg-emerald-100 transition-colors"
                           >
                             {t('dashboard.whatsapp')}
-                          </a>
+                          </button>
                         )}
                       </div>
                     )}
                     <div className="text-xs text-gray-600 mt-1 line-clamp-2">{item.equipment}</div>
+                    {/* 3-Step Pickup Checklist */}
+                    <div className="flex items-center flex-wrap gap-1.5 mt-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setAgreementModalBooking({
+                            id: item.id,
+                            bookingNumber: item.bookingNumber,
+                            customer: item.customer,
+                            phoneNumber: item.phoneNumber,
+                          })
+                        }
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border transition-colors ${
+                          item.agreement?.status === 'SIGNED'
+                            ? 'bg-emerald-50 border-emerald-300 text-[#08964c]'
+                            : item.agreement?.status === 'PENDING'
+                              ? 'bg-amber-50 border-amber-300 text-amber-800'
+                              : 'bg-white border-gray-300 text-gray-600 hover:bg-gray-100'
+                        }`}
+                      >
+                        {item.agreement?.status === 'SIGNED'
+                          ? '✓'
+                          : item.agreement?.status === 'PENDING'
+                            ? '⏳'
+                            : '○'}{' '}
+                        {t('dashboard.checklist.agreement')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPhotosModalBooking({
+                            id: item.id,
+                            bookingNumber: item.bookingNumber,
+                            customer: item.customer,
+                            defaultPhase: 'PICKUP',
+                          })
+                        }
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border transition-colors ${
+                          (item.photoCounts?.pickup ?? 0) > 0
+                            ? 'bg-emerald-50 border-emerald-300 text-[#08964c]'
+                            : 'bg-white border-gray-300 text-gray-600 hover:bg-gray-100'
+                        }`}
+                      >
+                        {(item.photoCounts?.pickup ?? 0) > 0 ? '✓' : '○'}{' '}
+                        {t('dashboard.checklist.photos')}
+                        {(item.photoCounts?.pickup ?? 0) > 0 ? ` (${item.photoCounts?.pickup})` : ''}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleBookingPaymentStatusChange(
+                            item.id,
+                            item.paymentStatus === 'PAID' ? 'UNPAID' : 'PAID',
+                          )
+                        }
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border transition-colors ${
+                          item.paymentStatus === 'PAID'
+                            ? 'bg-emerald-50 border-emerald-300 text-[#08964c]'
+                            : 'bg-red-50 border-red-200 text-red-700 hover:bg-red-100'
+                        }`}
+                      >
+                        {item.paymentStatus === 'PAID'
+                          ? `✓ ${t('dashboard.checklist.paid')}`
+                          : `○ ${t('dashboard.checklist.unpaid')}`}
+                      </button>
+                    </div>
                     <div className="flex items-center justify-between gap-2 mt-2.5 pt-2 border-t border-gray-200">
                       <span className="text-xs font-bold text-black">{formatCurrency(item.totalPrice)}</span>
                       <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setPhotosModalBooking({
-                              id: item.id,
-                              bookingNumber: item.bookingNumber,
-                              customer: item.customer,
-                              defaultPhase: 'PICKUP',
-                            })
-                          }
-                          className="px-2 py-1 rounded-md text-xs font-medium border border-gray-300 bg-white text-gray-800 hover:bg-gray-100 transition-colors"
-                          title={t('bookingPhotos.title')}
-                        >
-                          📷{item.photoCounts && item.photoCounts.total > 0 ? ` ${item.photoCounts.total}` : ''}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setAgreementModalBooking({
-                              id: item.id,
-                              bookingNumber: item.bookingNumber,
-                              customer: item.customer,
-                              phoneNumber: item.phoneNumber,
-                            })
-                          }
-                          className={`px-2 py-1 rounded-md text-xs font-medium border transition-colors ${
-                            item.agreement?.status === 'SIGNED'
-                              ? 'border-emerald-300 bg-emerald-50 text-[#08964c] hover:bg-emerald-100'
-                              : item.agreement?.status === 'PENDING'
-                                ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
-                                : 'border-gray-300 bg-white text-gray-800 hover:bg-gray-100'
-                          }`}
-                          title={t('agreement.title')}
-                        >
-                          📄
-                          {item.agreement?.status === 'SIGNED'
-                            ? ' ✓'
-                            : item.agreement?.status === 'PENDING'
-                              ? ' ⏳'
-                              : ''}
-                        </button>
                         {item.status === 'PENDING' && (
                           <button
                             type="button"
@@ -3075,37 +3197,85 @@ const AdminPage = () => {
                         <a href={`tel:${item.phoneNumber}`} className="text-xs text-[#08964c] hover:underline">
                           {item.phoneNumber}
                         </a>
-                        {formatWhatsAppHref(item.phoneNumber) && (
+                        {buildWhatsAppUrl(
+                          item.phoneNumber,
+                          buildReturnReminderMessage({
+                            locale: normalizeWhatsAppLocale(item.locale || locale),
+                            customerName: item.customer,
+                            bookingNumber: item.bookingNumber,
+                            isOverdue: item.isOverdue,
+                          }),
+                        ) && (
                           <a
-                            href={formatWhatsAppHref(item.phoneNumber)!}
+                            href={
+                              buildWhatsAppUrl(
+                                item.phoneNumber,
+                                buildReturnReminderMessage({
+                                  locale: normalizeWhatsAppLocale(item.locale || locale),
+                                  customerName: item.customer,
+                                  bookingNumber: item.bookingNumber,
+                                  isOverdue: item.isOverdue,
+                                }),
+                              )!
+                            }
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-semibold bg-emerald-50 text-[#08964c] border border-emerald-200 hover:bg-emerald-100 transition-colors"
+                            className={`inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-semibold border transition-colors ${
+                              item.isOverdue
+                                ? 'bg-red-100 text-red-700 border-red-300 hover:bg-red-200'
+                                : 'bg-emerald-50 text-[#08964c] border-emerald-200 hover:bg-emerald-100'
+                            }`}
                           >
-                            {t('dashboard.whatsapp')}
+                            {item.isOverdue ? `💬 ${t('dashboard.remindReturn')}` : t('dashboard.whatsapp')}
                           </a>
                         )}
                       </div>
                     )}
                     <div className="text-xs text-gray-600 mt-1 line-clamp-2">{item.equipment}</div>
+                    {/* 2-Step Return Checklist */}
+                    <div className="flex items-center flex-wrap gap-1.5 mt-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPhotosModalBooking({
+                            id: item.id,
+                            bookingNumber: item.bookingNumber,
+                            customer: item.customer,
+                            defaultPhase: 'RETURN',
+                          })
+                        }
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border transition-colors ${
+                          (item.photoCounts?.return ?? 0) > 0
+                            ? 'bg-emerald-50 border-emerald-300 text-[#08964c]'
+                            : 'bg-white border-gray-300 text-gray-600 hover:bg-gray-100'
+                        }`}
+                      >
+                        {(item.photoCounts?.return ?? 0) > 0 ? '✓' : '○'}{' '}
+                        {t('dashboard.checklist.returnPhotos')}
+                        {(item.photoCounts?.return ?? 0) > 0 ? ` (${item.photoCounts?.return})` : ''}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleBookingPaymentStatusChange(
+                            item.id,
+                            item.paymentStatus === 'PAID' ? 'UNPAID' : 'PAID',
+                          )
+                        }
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border transition-colors ${
+                          item.paymentStatus === 'PAID'
+                            ? 'bg-emerald-50 border-emerald-300 text-[#08964c]'
+                            : 'bg-red-50 border-red-200 text-red-700 hover:bg-red-100'
+                        }`}
+                      >
+                        {item.paymentStatus === 'PAID'
+                          ? `✓ ${t('dashboard.checklist.paid')}`
+                          : `○ ${t('dashboard.checklist.unpaid')}`}
+                      </button>
+                    </div>
                     <div className="flex items-center justify-between gap-2 mt-2.5 pt-2 border-t border-gray-200">
                       <span className="text-xs text-gray-500">{formatDate(item.endDate)}</span>
                       <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setPhotosModalBooking({
-                              id: item.id,
-                              bookingNumber: item.bookingNumber,
-                              customer: item.customer,
-                              defaultPhase: 'RETURN',
-                            })
-                          }
-                          className="px-2 py-1 rounded-md text-xs font-medium border border-gray-300 bg-white text-gray-800 hover:bg-gray-100 transition-colors"
-                          title={t('bookingPhotos.title')}
-                        >
-                          📷{item.photoCounts && item.photoCounts.total > 0 ? ` ${item.photoCounts.total}` : ''}
-                        </button>
                         <button
                           type="button"
                           onClick={() =>
@@ -3170,6 +3340,17 @@ const AdminPage = () => {
             )}
           </div>
         </div>
+
+        {/* Instructor Availability Timeline (10:00–18:00) */}
+        <InstructorTimelineCard
+          teachers={teachers}
+          todayDate={dashboardData?.todayWork?.date}
+          tomorrowDate={dashboardData?.tomorrowWork?.date}
+          todayLessons={todayLessons}
+          tomorrowLessons={tomorrowLessons}
+          loading={dashboardLoading}
+          onOpenLesson={openLessonInLessonsTab}
+        />
 
         {/* Compact All-Time Totals */}
         <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 mb-6">
@@ -7148,18 +7329,19 @@ const AdminPage = () => {
                   <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase">{t('teachers.firstname')}</th>
                   <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase">{t('teachers.lastname')}</th>
                   <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase">{t('teachers.lessonsCount')}</th>
+                  <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase">{t('teachers.scheduleLink')}</th>
                   <th className="px-3 py-3 text-left text-xs md:text-sm font-semibold text-black uppercase">{t('lessons.table.actions')}</th>
                 </tr>
               </thead>
               <tbody>
                 {teachersLoading && (
                   <tr className="border-b border-gray-100">
-                    <td className="py-3 px-4 text-sm text-black" colSpan={4}>{t('teachers.loading')}</td>
+                    <td className="py-3 px-4 text-sm text-black" colSpan={5}>{t('teachers.loading')}</td>
                   </tr>
                 )}
                 {!teachersLoading && teachers.length === 0 && (
                   <tr className="border-b border-gray-100">
-                    <td className="py-3 px-4 text-sm text-black" colSpan={4}>{t('teachers.empty')}</td>
+                    <td className="py-3 px-4 text-sm text-black" colSpan={5}>{t('teachers.empty')}</td>
                   </tr>
                 )}
                 {!teachersLoading &&
@@ -7168,6 +7350,39 @@ const AdminPage = () => {
                       <td className="px-3 py-3 text-sm text-black">{teacher.firstname}</td>
                       <td className="px-3 py-3 text-sm text-black">{teacher.lastname}</td>
                       <td className="px-3 py-3 text-sm text-black">{teacher.lessonsCount ?? 0}</td>
+                      <td className="px-3 py-3">
+                        {teacher.scheduleToken ? (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleCopyTeacherScheduleLink(teacher)}
+                              className="text-xs px-2.5 py-1.5 rounded-lg border border-emerald-300 bg-emerald-50 text-[#08964c] hover:bg-emerald-100 font-medium whitespace-nowrap"
+                            >
+                              {copiedTeacherLinkId === teacher.id
+                                ? `✓ ${t('teachers.linkCopied')}`
+                                : t('teachers.copyLink')}
+                            </button>
+                            <a
+                              href={`/${locale}/instructor/${teacher.scheduleToken}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-xs px-2.5 py-1.5 rounded-lg border border-gray-300 bg-white text-gray-800 hover:bg-gray-100 font-medium whitespace-nowrap"
+                            >
+                              {t('teachers.openLink')}
+                            </a>
+                            <button
+                              type="button"
+                              disabled={rotatingTeacherLinkId === teacher.id}
+                              onClick={() => handleResetTeacherScheduleLink(teacher)}
+                              className="text-xs px-2.5 py-1.5 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 disabled:opacity-50 font-medium whitespace-nowrap"
+                            >
+                              {t('teachers.resetLink')}
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="text-xs text-gray-400">—</span>
+                        )}
+                      </td>
                       <td className="px-3 py-3">
                         <div className="flex gap-2">
                           <button
@@ -7357,6 +7572,8 @@ const AdminPage = () => {
           <DirectVisitorsTab
             autoOpenAdd={directVisitorAutoOpenAdd}
             onAutoOpenAddHandled={() => setDirectVisitorAutoOpenAdd(false)}
+            initialSearch={directVisitorInitialSearch}
+            onInitialSearchHandled={() => setDirectVisitorInitialSearch('')}
           />
         )
       case 'lessons':
@@ -7495,6 +7712,37 @@ const AdminPage = () => {
 
       {/* Main Content */}
       <main className="flex-1 min-w-0 p-3 sm:p-4 md:p-5 lg:p-6 pt-14 md:pt-6">
+        <GlobalAdminSearch
+          onSelectBooking={(bookingNumber, isSpecial) => {
+            if (isSpecial) {
+              setActiveTab('specials')
+              return
+            }
+            setBookingsFilter('all')
+            setBookingsPaymentFilter('all')
+            setBookingsDateFrom('')
+            setBookingsDateTo('')
+            setBookingsSearchInput(bookingNumber)
+            setBookingsSearch(bookingNumber)
+            setBookingsPage(1)
+            setActiveTab('bookings')
+          }}
+          onSelectLesson={openLessonInLessonsTab}
+          onSelectDirectVisitor={(query) => {
+            setDirectVisitorInitialSearch(query)
+            setActiveTab('directVisitors')
+          }}
+          onSelectTeacher={(teacherName) => {
+            setLessonsFilter('all')
+            setLessonsUnassignedOnly(false)
+            setLessonsDateFrom('')
+            setLessonsDateTo('')
+            setLessonsSearchInput(teacherName)
+            setLessonsSearch(teacherName)
+            setLessonsPage(1)
+            setActiveTab('lessons')
+          }}
+        />
         {newBookingBanner && (
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#08964c] bg-emerald-50 px-4 py-3 shadow-sm">
             <div className="flex items-center gap-3">

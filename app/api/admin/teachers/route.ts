@@ -1,6 +1,10 @@
 import { NextResponse } from 'next/server'
 import { requireAdminSession } from '@/lib/admin-session'
 import prisma from '@/lib/prisma'
+import {
+  createInstructorScheduleToken,
+  getTeacherTokenVersionsMap,
+} from '@/lib/instructor-schedule-token'
 
 export const dynamic = 'force-dynamic'
 
@@ -9,21 +13,28 @@ export async function GET(request: Request) {
   if (unauthorized) return unauthorized
 
   try {
-    const teachers = await prisma.teacher.findMany({
-      orderBy: [{ firstname: 'asc' }, { lastname: 'asc' }],
-      include: {
-        _count: { select: { lessons: true } },
-      },
-    })
-    return NextResponse.json({
-      teachers: teachers.map((t) => ({
+    const [teachers, versionsMap] = await Promise.all([
+      prisma.teacher.findMany({
+        orderBy: [{ firstname: 'asc' }, { lastname: 'asc' }],
+        include: {
+          _count: { select: { lessons: true } },
+        },
+      }),
+      getTeacherTokenVersionsMap(),
+    ])
+    const mappedTeachers = await Promise.all(
+      teachers.map(async (t) => ({
         id: t.id,
         firstname: t.firstname,
         lastname: t.lastname,
         lessonsCount: t._count.lessons,
+        scheduleToken: await createInstructorScheduleToken(t.id, versionsMap.get(t.id) ?? '1'),
         createdAt: t.createdAt.toISOString(),
         updatedAt: t.updatedAt.toISOString(),
       })),
+    )
+    return NextResponse.json({
+      teachers: mappedTeachers,
     })
   } catch (error) {
     console.error('Failed to fetch teachers', error)
@@ -50,10 +61,13 @@ export async function POST(request: Request) {
       },
     })
 
+    const scheduleToken = await createInstructorScheduleToken(teacher.id, '1')
+
     return NextResponse.json({
       id: teacher.id,
       firstname: teacher.firstname,
       lastname: teacher.lastname,
+      scheduleToken,
       createdAt: teacher.createdAt.toISOString(),
       updatedAt: teacher.updatedAt.toISOString(),
     })

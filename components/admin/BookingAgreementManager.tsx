@@ -11,6 +11,11 @@ import {
   type RentalAgreementDto,
   summarizeAgreement,
 } from '@/lib/rental-agreement'
+import {
+  buildAgreementMessage,
+  buildWhatsAppUrl,
+  normalizeWhatsAppDigits,
+} from '@/lib/whatsapp'
 
 type Props = {
   entityId: string
@@ -33,6 +38,7 @@ export default function BookingAgreementManager({
   apiBaseUrl,
   referenceLabel,
   customerName,
+  phoneNumber,
   defaultLocale,
   onAgreementChange,
 }: Props) {
@@ -50,6 +56,7 @@ export default function BookingAgreementManager({
   const [error, setError] = useState<string | null>(null)
   const [showTermsPreview, setShowTermsPreview] = useState(false)
   const [signingInPlace, setSigningInPlace] = useState(false)
+  const [copiedSignLink, setCopiedSignLink] = useState(false)
 
   const onAgreementChangeRef = useRef(onAgreementChange)
   useEffect(() => {
@@ -399,6 +406,47 @@ export default function BookingAgreementManager({
             >
               {downloadingPdf ? t('agreement.downloadingPdf') : `⬇ ${t('agreement.downloadPdf')}`}
             </button>
+            <button
+              type="button"
+              onClick={async () => {
+                if (!signPath) return
+                const fullUrl = `${window.location.origin}${signPath}`
+                try {
+                  await navigator.clipboard.writeText(fullUrl)
+                  setCopiedSignLink(true)
+                  window.setTimeout(() => setCopiedSignLink(false), 2000)
+                } catch {
+                  // ignore clipboard failure
+                }
+              }}
+              className="px-3 py-2 rounded-lg text-xs font-semibold border border-gray-300 bg-white text-gray-800 hover:bg-gray-50 transition-colors"
+            >
+              {copiedSignLink ? `✓ ${t('agreement.linkCopied')}` : `🔗 ${t('agreement.copyLink')}`}
+            </button>
+            {normalizeWhatsAppDigits(phoneNumber) && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (!signPath) return
+                  const fullUrl = `${window.location.origin}${signPath}`
+                  const waUrl = buildWhatsAppUrl(
+                    phoneNumber,
+                    buildAgreementMessage({
+                      locale: selectedLocale,
+                      customerName: agreement.snapshot.customerName || customerName,
+                      referenceLabel,
+                      agreementUrl: fullUrl,
+                    }),
+                  )
+                  if (waUrl) {
+                    window.open(waUrl, '_blank', 'noopener,noreferrer')
+                  }
+                }}
+                className="px-3 py-2 rounded-lg text-xs font-semibold border border-emerald-300 bg-emerald-50 text-[#08964c] hover:bg-emerald-100 transition-colors"
+              >
+                💬 {t('agreement.sendWhatsapp')}
+              </button>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2 pt-1 text-xs">

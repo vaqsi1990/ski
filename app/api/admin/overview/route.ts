@@ -397,6 +397,7 @@ export async function GET(request: Request) {
       status: b.status,
       paymentStatus: b.paymentStatus,
       totalPrice: b.totalPrice,
+      locale: b.locale,
       photoCounts: summarizePhotoCounts(b.photos),
       agreement: summarizeAgreement(b.agreement),
     })
@@ -450,6 +451,7 @@ export async function GET(request: Request) {
           status: b.status,
           paymentStatus: b.paymentStatus,
           totalPrice: b.totalPrice,
+          locale: b.locale,
           isOverdue,
           photoCounts: summarizePhotoCounts(b.photos),
           agreement: summarizeAgreement(b.agreement),
@@ -520,6 +522,7 @@ export async function GET(request: Request) {
     const tomorrowGuests = tomorrowBookingGuestsCount + (tomorrowLessonGuests._sum.numberOfPeople ?? 0)
     const todayRevenue = (todayBookingRevenue._sum.totalPrice ?? 0) + (todayLessonRevenue._sum.totalPrice ?? 0)
     const weekRevenue = (weekBookingRevenue._sum.totalPrice ?? 0) + (weekLessonRevenue._sum.totalPrice ?? 0)
+    const unpaidTodayPickups = todayPickupsRaw.filter((b) => b.paymentStatus !== 'PAID').length
 
     return NextResponse.json({
       stats: {
@@ -542,6 +545,7 @@ export async function GET(request: Request) {
         pendingLessons,
         overdueReturns,
         unassignedLessons,
+        unpaidTodayPickups,
       },
       todayWork: {
         date: todayYmd,

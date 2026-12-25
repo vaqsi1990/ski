@@ -220,7 +220,36 @@
       "whatsapp": "WhatsApp",
       "quickAddDirectVisitor": "+ Прямой посетитель",
       "quickAddBooking": "+ Бронирование",
-      "quickAddLesson": "+ Урок"
+      "quickAddLesson": "+ Урок",
+      "remindReturn": "Напомнить",
+      "checklist": {
+        "agreement": "Договор",
+        "photos": "Фото",
+        "returnPhotos": "Фото возврата",
+        "paid": "Оплачено",
+        "unpaid": "Не оплачено"
+      }
+    },
+    "timeline": {
+      "title": "Таймлайн инструкторов (10:00–18:00)",
+      "subtitle": "Занятые слоты и свободные окна на одном экране. Нажмите на блок, чтобы открыть урок.",
+      "instructor": "Инструктор",
+      "unassigned": "Без инструктора",
+      "free": "Свободен",
+      "hoursShort": "ч",
+      "noTeachers": "Инструкторы ещё не добавлены.",
+      "emptyDay": "Свободен весь день"
+    },
+    "globalSearch": {
+      "placeholder": "Поиск по броням, урокам, прямым посетителям, инструкторам...",
+      "shortcutHint": "Ctrl K",
+      "loading": "Поиск...",
+      "empty": "Ничего не найдено.",
+      "bookings": "Бронирования",
+      "lessons": "Уроки",
+      "directVisitors": "Прямые посетители",
+      "teachers": "Инструкторы",
+      "open": "Открыть"
     },
     "stats": {
       "totalBookings": "Всего бронирований",
@@ -526,7 +555,14 @@
       "addSuccess": "Инструктор добавлен",
       "updateSuccess": "Инструктор обновлен",
       "deleteSuccess": "Инструктор удален",
-      "deleteConfirm": "Удалить этого инструктора? У связанных уроков не будет инструктора."
+      "deleteConfirm": "Удалить этого инструктора? У связанных уроков не будет инструктора.",
+      "scheduleLink": "Ссылка на расписание",
+      "copyLink": "Копировать ссылку",
+      "linkCopied": "Скопировано!",
+      "openLink": "Открыть",
+      "resetLink": "Сбросить ссылку",
+      "resetLinkConfirm": "Создать новую ссылку для этого инструктора? Старая ссылка сразу перестанет работать.",
+      "resetLinkSuccess": "Новая ссылка создана"
     },
     "lessonPricing": {
       "title": "Управление ценами на уроки",
@@ -701,6 +737,7 @@
       "pendingLessons": "{count} ожидающих уроков",
       "overdueReturns": "{count} просроченных возвратов",
       "unassignedLessons": "{count} уроков без инструктора",
+      "unpaidTodayPickups": "{count} неоплаченных выдач сегодня",
       "attentionNeeded": "Требует внимания"
     },
     "bulk": {
@@ -908,7 +945,10 @@
       "downloadingPdf": "Подготовка PDF...",
       "downloadPdfError": "Не удалось скачать PDF",
       "regenerateButton": "Пересоздать и подписать заново",
-      "regenerateConfirm": "Текущий подписанный договор будет заменён новым неподписанным договором. Продолжить?"
+      "regenerateConfirm": "Текущий подписанный договор будет заменён новым неподписанным договором. Продолжить?",
+      "sendWhatsapp": "Отправить в WhatsApp",
+      "copyLink": "Копировать ссылку",
+      "linkCopied": "Скопировано!"
     },
     "specials": {
       "title": "Бронирования специального снаряжения",
@@ -1332,6 +1372,45 @@
       "acceptRequired": "Пожалуйста, подтвердите согласие с условиями.",
       "signatureRequired": "Пожалуйста, поставьте подпись в поле перед отправкой.",
       "submitFailed": "Не удалось сохранить подпись. Попробуйте ещё раз."
+    }
+  },
+  "instructorSchedule": {
+    "title": "Расписание инструктора",
+    "subtitle": "Личное расписание · Ski Rent Fanatic",
+    "loading": "Загрузка расписания...",
+    "refresh": "Обновить",
+    "today": "Сегодня",
+    "tomorrow": "Завтра",
+    "next7Days": "7 дней",
+    "emptyToday": "На сегодня уроков нет.",
+    "emptyTomorrow": "На завтра уроков нет.",
+    "emptyUpcoming": "На ближайшие 7 дней уроков нет.",
+    "invalidTitle": "Ссылка недоступна",
+    "invalidDesc": "Эта ссылка недействительна или была сброшена администратором. Попросите новую ссылку.",
+    "call": "Позвонить",
+    "whatsapp": "WhatsApp",
+    "person": "чел.",
+    "people": "чел.",
+    "hour": "час",
+    "hours": "ч.",
+    "status": {
+      "pending": "Ожидает",
+      "confirmed": "Подтверждён",
+      "completed": "Завершён"
+    },
+    "type": {
+      "ski": "Лыжи",
+      "snowboard": "Сноуборд"
+    },
+    "level": {
+      "beginner": "Новичок",
+      "intermediate": "Средний",
+      "expert": "Эксперт"
+    },
+    "language": {
+      "georgian": "Грузинский",
+      "english": "Английский",
+      "russian": "Русский"
     }
   }
 }

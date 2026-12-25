@@ -220,7 +220,36 @@
       "whatsapp": "WhatsApp",
       "quickAddDirectVisitor": "+ Direct Visitor",
       "quickAddBooking": "+ Booking",
-      "quickAddLesson": "+ Lesson"
+      "quickAddLesson": "+ Lesson",
+      "remindReturn": "Remind",
+      "checklist": {
+        "agreement": "Agreement",
+        "photos": "Photos",
+        "returnPhotos": "Return photos",
+        "paid": "Paid",
+        "unpaid": "Unpaid"
+      }
+    },
+    "timeline": {
+      "title": "Instructor Timeline (10:00–18:00)",
+      "subtitle": "See busy slots and open gaps at a glance. Click a block to open the lesson.",
+      "instructor": "Instructor",
+      "unassigned": "Unassigned",
+      "free": "Free",
+      "hoursShort": "h",
+      "noTeachers": "No instructors added yet.",
+      "emptyDay": "Free all day"
+    },
+    "globalSearch": {
+      "placeholder": "Search bookings, lessons, direct visitors, instructors...",
+      "shortcutHint": "Ctrl K",
+      "loading": "Searching...",
+      "empty": "No matching records found.",
+      "bookings": "Bookings",
+      "lessons": "Lessons",
+      "directVisitors": "Direct Visitors",
+      "teachers": "Instructors",
+      "open": "Open"
     },
     "stats": {
       "totalBookings": "Total Bookings",
@@ -526,7 +555,14 @@
       "addSuccess": "Instructor added",
       "updateSuccess": "Instructor updated",
       "deleteSuccess": "Instructor deleted",
-      "deleteConfirm": "Delete this instructor? Lessons linked to them will have no instructor."
+      "deleteConfirm": "Delete this instructor? Lessons linked to them will have no instructor.",
+      "scheduleLink": "Schedule Link",
+      "copyLink": "Copy link",
+      "linkCopied": "Copied!",
+      "openLink": "Open",
+      "resetLink": "Reset link",
+      "resetLinkConfirm": "Generate a new link for this instructor? The old link will stop working immediately.",
+      "resetLinkSuccess": "New schedule link created"
     },
     "lessonPricing": {
       "title": "Lesson Pricing Management",
@@ -701,6 +737,7 @@
       "pendingLessons": "{count} pending lessons",
       "overdueReturns": "{count} overdue returns",
       "unassignedLessons": "{count} unassigned lessons",
+      "unpaidTodayPickups": "{count} unpaid pickups today",
       "attentionNeeded": "Needs Attention"
     },
     "bulk": {
@@ -908,7 +945,10 @@
       "downloadingPdf": "Preparing PDF...",
       "downloadPdfError": "Failed to download PDF",
       "regenerateButton": "Regenerate & Re-sign",
-      "regenerateConfirm": "This will replace the current signed agreement with a new unsigned contract. Continue?"
+      "regenerateConfirm": "This will replace the current signed agreement with a new unsigned contract. Continue?",
+      "sendWhatsapp": "Send via WhatsApp",
+      "copyLink": "Copy link",
+      "linkCopied": "Copied!"
     },
     "specials": {
       "title": "Special Equipment Bookings",
@@ -1332,6 +1372,45 @@
       "acceptRequired": "Please tick the checkbox to accept the rental terms.",
       "signatureRequired": "Please draw your signature in the box before submitting.",
       "submitFailed": "Failed to save signature. Please try again."
+    }
+  },
+  "instructorSchedule": {
+    "title": "Instructor Schedule",
+    "subtitle": "Personal Schedule · Ski Rent Fanatic",
+    "loading": "Loading schedule...",
+    "refresh": "Refresh",
+    "today": "Today",
+    "tomorrow": "Tomorrow",
+    "next7Days": "7 Days",
+    "emptyToday": "No lessons scheduled for today.",
+    "emptyTomorrow": "No lessons scheduled for tomorrow.",
+    "emptyUpcoming": "No lessons scheduled in the next 7 days.",
+    "invalidTitle": "Link unavailable",
+    "invalidDesc": "This schedule link is invalid or has been reset by the administrator. Please ask for a new link.",
+    "call": "Call",
+    "whatsapp": "WhatsApp",
+    "person": "person",
+    "people": "people",
+    "hour": "hour",
+    "hours": "hours",
+    "status": {
+      "pending": "Pending",
+      "confirmed": "Confirmed",
+      "completed": "Completed"
+    },
+    "type": {
+      "ski": "Ski",
+      "snowboard": "Snowboard"
+    },
+    "level": {
+      "beginner": "Beginner",
+      "intermediate": "Intermediate",
+      "expert": "Expert"
+    },
+    "language": {
+      "georgian": "Georgian",
+      "english": "English",
+      "russian": "Russian"
     }
   }
 }

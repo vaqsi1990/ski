@@ -117,11 +117,15 @@ function parseFormItemsForPreview(rows: EditableItemRow[]): DirectVisitorItem[] 
 type DirectVisitorsTabProps = {
   autoOpenAdd?: boolean
   onAutoOpenAddHandled?: () => void
+  initialSearch?: string
+  onInitialSearchHandled?: () => void
 }
 
 export default function DirectVisitorsTab({
   autoOpenAdd = false,
   onAutoOpenAddHandled,
+  initialSearch = '',
+  onInitialSearchHandled,
 }: DirectVisitorsTabProps = {}) {
   const t = useTranslations('admin')
   const locale = useLocale()
@@ -369,6 +373,18 @@ export default function DirectVisitorsTab({
     openAddModal()
     onAutoOpenAddHandled?.()
   }, [autoOpenAdd, onAutoOpenAddHandled, openAddModal])
+
+  useEffect(() => {
+    const trimmed = initialSearch.trim()
+    if (!trimmed) return
+    setSearchInput(trimmed)
+    setSearch(trimmed)
+    setStatusFilter('all')
+    setDateFrom('')
+    setDateTo('')
+    setPage(1)
+    onInitialSearchHandled?.()
+  }, [initialSearch, onInitialSearchHandled])
 
   const openEditModal = (visitor: DirectVisitorDto) => {
     clearStagedPhotos()

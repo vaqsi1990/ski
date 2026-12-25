@@ -2,8 +2,7 @@ import { PrismaClient } from '@/app/generated/prisma/client'
 import { PrismaPg } from '@prisma/adapter-pg'
 
 const globalForPrisma = globalThis as unknown as {
-  prisma?: PrismaClient
-  prismaCtor?: typeof PrismaClient
+  prismaClientV2?: PrismaClient
 }
 
 function createPrismaClient() {
@@ -20,26 +19,19 @@ function createPrismaClient() {
   })
 }
 
-const existingPrisma = globalForPrisma.prisma
+const existingPrisma = globalForPrisma.prismaClientV2
 const isStale = Boolean(
   existingPrisma &&
-    (globalForPrisma.prismaCtor !== PrismaClient ||
-      !('bookingPhoto' in existingPrisma) ||
+    (!('bookingPhoto' in existingPrisma) ||
       !('directVisitor' in existingPrisma) ||
       !('directVisitorPhoto' in existingPrisma) ||
-      !('rentalAgreement' in existingPrisma)),
+      !('rentalAgreement' in existingPrisma) ||
+      !('appSetting' in existingPrisma)),
 )
-
-if (isStale && existingPrisma) {
-  void existingPrisma.$disconnect().catch(() => {})
-}
 
 const prisma =
   existingPrisma && !isStale ? existingPrisma : createPrismaClient()
 
-if (process.env.NODE_ENV !== 'production') {
-  globalForPrisma.prisma = prisma
-  globalForPrisma.prismaCtor = PrismaClient
-}
+globalForPrisma.prismaClientV2 = prisma
 
 export default prisma
