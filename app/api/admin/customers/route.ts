@@ -3,7 +3,7 @@ import { requireAdminSession } from '@/lib/admin-session'
 import prisma from '@/lib/prisma'
 import { BookingStatus, LessonStatus } from '@/app/generated/prisma/enums'
 import type { Prisma } from '@/app/generated/prisma/client'
-import { tokenizeSearch } from '@/lib/date-range'
+import { extractPhoneSearchDigits, tokenizeSearch } from '@/lib/date-range'
 
 export const dynamic = 'force-dynamic'
 
@@ -32,13 +32,17 @@ export async function GET(request: Request) {
       Number.isFinite(rawLimit) && rawLimit >= 1 ? Math.min(100, Math.floor(rawLimit)) : 20
     const searchTokens = tokenizeSearch(searchParams.get('search'))
 
-    const searchOrClause = (token: string) => [
-      { firstName: { contains: token, mode: 'insensitive' as const } },
-      { lastName: { contains: token, mode: 'insensitive' as const } },
-      { email: { contains: token, mode: 'insensitive' as const } },
-      { phoneNumber: { contains: token, mode: 'insensitive' as const } },
-      { personalId: { contains: token, mode: 'insensitive' as const } },
-    ]
+    const searchOrClause = (token: string) => {
+      const phoneDigits = extractPhoneSearchDigits(token)
+      return [
+        { firstName: { contains: token, mode: 'insensitive' as const } },
+        { lastName: { contains: token, mode: 'insensitive' as const } },
+        { email: { contains: token, mode: 'insensitive' as const } },
+        { phoneNumber: { contains: token, mode: 'insensitive' as const } },
+        ...(phoneDigits ? [{ phoneNumber: { contains: phoneDigits, mode: 'insensitive' as const } }] : []),
+        { personalId: { contains: token, mode: 'insensitive' as const } },
+      ]
+    }
 
     const bookingWhere: Prisma.BookingWhereInput =
       searchTokens.length > 0 ? { AND: searchTokens.map((t) => ({ OR: searchOrClause(t) })) } : {}

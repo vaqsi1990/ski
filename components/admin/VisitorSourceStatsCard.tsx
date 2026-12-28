@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { useLocale, useTranslations } from 'next-intl'
 import MobileDateInput from '@/components/MobileDateInput'
 import { getTodayTbilisiYmd } from '@/lib/date-range'
@@ -24,25 +24,52 @@ export default function VisitorSourceStatsCard({
   const todayYmd = getTodayTbilisiYmd()
 
   const [range, setRange] = useState<VisitorStatsRange>(defaultRange)
-  const [customFrom, setCustomFrom] = useState('')
-  const [customTo, setCustomTo] = useState('')
+  const [draftCustomFrom, setDraftCustomFrom] = useState('')
+  const [draftCustomTo, setDraftCustomTo] = useState('')
+  const [appliedCustomFrom, setAppliedCustomFrom] = useState('')
+  const [appliedCustomTo, setAppliedCustomTo] = useState('')
+  const [customApplyVersion, setCustomApplyVersion] = useState(0)
   const [stats, setStats] = useState<VisitorStatsResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const requestIdRef = useRef(0)
 
   const formatCurrency = useCallback(
     (amount: number) => formatGelCurrency(amount),
     [],
   )
 
+  const handleApplyCustomDates = (e?: React.FormEvent) => {
+    e?.preventDefault()
+    let from = draftCustomFrom
+    let to = draftCustomTo
+    if (from && to && from > to) {
+      ;[from, to] = [to, from]
+    }
+    setDraftCustomFrom(from)
+    setDraftCustomTo(to)
+    setAppliedCustomFrom(from)
+    setAppliedCustomTo(to)
+    setCustomApplyVersion((v) => v + 1)
+  }
+
+  const handleClearCustomDates = () => {
+    setDraftCustomFrom('')
+    setDraftCustomTo('')
+    setAppliedCustomFrom('')
+    setAppliedCustomTo('')
+    setCustomApplyVersion((v) => v + 1)
+  }
+
   const loadStats = useCallback(async () => {
+    const requestId = ++requestIdRef.current
     setLoading(true)
     setError(null)
     try {
       const params = new URLSearchParams({ range })
       if (range === 'custom') {
-        if (customFrom) params.set('dateFrom', customFrom)
-        if (customTo) params.set('dateTo', customTo)
+        if (appliedCustomFrom) params.set('dateFrom', appliedCustomFrom)
+        if (appliedCustomTo) params.set('dateTo', appliedCustomTo)
       }
       const res = await fetch(`/api/admin/visitor-stats?${params.toString()}`, {
         cache: 'no-store',
@@ -51,18 +78,25 @@ export default function VisitorSourceStatsCard({
         throw new Error('Failed to load visitor stats')
       }
       const data: VisitorStatsResponse = await res.json()
+      if (requestId !== requestIdRef.current) return
       setStats(data)
     } catch (err) {
+      if (requestId !== requestIdRef.current) return
       console.error(err)
       setError(t('visitorStats.loadError'))
     } finally {
-      setLoading(false)
+      if (requestId === requestIdRef.current) {
+        setLoading(false)
+      }
     }
-  }, [range, customFrom, customTo, t])
+  }, [range, appliedCustomFrom, appliedCustomTo, t])
 
   useEffect(() => {
     loadStats()
-  }, [loadStats, refreshKey])
+  }, [loadStats, refreshKey, customApplyVersion])
+
+  const hasPendingCustomChanges =
+    draftCustomFrom !== appliedCustomFrom || draftCustomTo !== appliedCustomTo
 
   const totalPeople = stats?.total.people ?? 0
   const websitePercent = stats?.website.percent ?? 0
@@ -106,21 +140,19 @@ export default function VisitorSourceStatsCard({
       </div>
 
       {range === 'custom' && (
-        <div className="flex flex-wrap items-end gap-3 mb-4 p-3 rounded-lg bg-gray-50 border border-gray-200">
+        <form
+          onSubmit={handleApplyCustomDates}
+          className="flex flex-wrap items-end gap-3 mb-4 p-3 rounded-lg bg-gray-50 border border-gray-200"
+        >
           <div className="min-w-[165px] flex-1 sm:flex-initial sm:w-48">
             <span className="block text-xs font-medium text-gray-700 mb-1">
               {t('visitorStats.from')}
             </span>
             <MobileDateInput
-              value={customFrom}
-              onChange={(val) => {
-                setCustomFrom(val)
-                if (val && customTo && customTo < val) {
-                  setCustomTo(val)
-                }
-              }}
-              rangeStart={customFrom}
-              rangeEnd={customTo}
+              value={draftCustomFrom}
+              onChange={setDraftCustomFrom}
+              rangeStart={draftCustomFrom}
+              rangeEnd={draftCustomTo}
               locale={locale}
               todayYmd={todayYmd}
               placeholder={t('visitorStats.selectDate')}
@@ -131,30 +163,39 @@ export default function VisitorSourceStatsCard({
               {t('visitorStats.to')}
             </span>
             <MobileDateInput
-              value={customTo}
-              min={customFrom || undefined}
-              onChange={setCustomTo}
-              rangeStart={customFrom}
-              rangeEnd={customTo}
+              value={draftCustomTo}
+              onChange={setDraftCustomTo}
+              rangeStart={draftCustomFrom}
+              rangeEnd={draftCustomTo}
               align="right"
               locale={locale}
               todayYmd={todayYmd}
               placeholder={t('visitorStats.selectDate')}
             />
           </div>
-          {(customFrom || customTo) && (
+          <div className="flex items-center gap-2 sm:ml-auto">
+            {(draftCustomFrom || draftCustomTo || appliedCustomFrom || appliedCustomTo) && (
+              <button
+                type="button"
+                onClick={handleClearCustomDates}
+                className="min-h-[46px] inline-flex items-center justify-center px-4 rounded-xl border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 hover:border-gray-400 text-sm font-medium whitespace-nowrap cursor-pointer transition-colors"
+              >
+                {t('visitorStats.clearDates')}
+              </button>
+            )}
             <button
-              type="button"
-              onClick={() => {
-                setCustomFrom('')
-                setCustomTo('')
-              }}
-              className="px-3 py-2.5 text-xs font-medium text-gray-600 hover:text-black underline sm:ml-auto"
+              type="submit"
+              className={`min-h-[46px] inline-flex items-center justify-center gap-2 px-5 rounded-xl bg-[#08964c] text-white hover:bg-[#067a3e] text-sm font-semibold whitespace-nowrap cursor-pointer shadow-xs transition-all ${
+                hasPendingCustomChanges ? 'ring-2 ring-emerald-300 ring-offset-1' : ''
+              }`}
             >
-              {t('visitorStats.clearDates')}
+              <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-4.35-4.35m1.85-5.15a7 7 0 11-14 0 7 7 0 0114 0z" />
+              </svg>
+              <span>{t('visitorStats.find')}</span>
             </button>
-          )}
-        </div>
+          </div>
+        </form>
       )}
 
       {error && (

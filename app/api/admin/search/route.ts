@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { requireAdminSession } from '@/lib/admin-session'
 import prisma from '@/lib/prisma'
-import { formatUtcYmd, tokenizeSearch } from '@/lib/date-range'
+import { extractPhoneSearchDigits, formatUtcYmd, tokenizeSearch } from '@/lib/date-range'
 import { SPECIAL_PRODUCT_TYPES } from '@/lib/item-specs'
 import { extractLessonTeachers, formatTeacherNames } from '@/lib/lesson-teachers'
 
@@ -28,16 +28,21 @@ export async function GET(request: Request) {
     const [bookingsRaw, lessonsRaw, directVisitorsRaw, teachersRaw] = await Promise.all([
       prisma.booking.findMany({
         where: {
-          AND: tokens.map((token) => ({
-            OR: [
-              { bookingNumber: { contains: token, mode: 'insensitive' } },
-              { firstName: { contains: token, mode: 'insensitive' } },
-              { lastName: { contains: token, mode: 'insensitive' } },
-              { phoneNumber: { contains: token, mode: 'insensitive' } },
-              { email: { contains: token, mode: 'insensitive' } },
-              { personalId: { contains: token, mode: 'insensitive' } },
-            ],
-          })),
+          AND: tokens.map((token) => {
+            const normalizedBookingToken = token.replace(/^#+/, '') || token
+            const phoneDigits = extractPhoneSearchDigits(token)
+            return {
+              OR: [
+                { bookingNumber: { contains: normalizedBookingToken, mode: 'insensitive' } },
+                { firstName: { contains: token, mode: 'insensitive' } },
+                { lastName: { contains: token, mode: 'insensitive' } },
+                { phoneNumber: { contains: token, mode: 'insensitive' } },
+                ...(phoneDigits ? [{ phoneNumber: { contains: phoneDigits, mode: 'insensitive' as const } }] : []),
+                { email: { contains: token, mode: 'insensitive' } },
+                { personalId: { contains: token, mode: 'insensitive' } },
+              ],
+            }
+          }),
         },
         orderBy: { createdAt: 'desc' },
         take: 5,
@@ -56,28 +61,33 @@ export async function GET(request: Request) {
       }),
       prisma.lesson.findMany({
         where: {
-          AND: tokens.map((token) => ({
-            OR: [
-              { bookingNumber: { contains: token, mode: 'insensitive' } },
-              { firstName: { contains: token, mode: 'insensitive' } },
-              { lastName: { contains: token, mode: 'insensitive' } },
-              { phoneNumber: { contains: token, mode: 'insensitive' } },
-              { email: { contains: token, mode: 'insensitive' } },
-              { personalId: { contains: token, mode: 'insensitive' } },
-              {
-                lessonTeachers: {
-                  some: {
-                    teacher: {
-                      OR: [
-                        { firstname: { contains: token, mode: 'insensitive' } },
-                        { lastname: { contains: token, mode: 'insensitive' } },
-                      ],
+          AND: tokens.map((token) => {
+            const normalizedBookingToken = token.replace(/^#+/, '') || token
+            const phoneDigits = extractPhoneSearchDigits(token)
+            return {
+              OR: [
+                { bookingNumber: { contains: normalizedBookingToken, mode: 'insensitive' } },
+                { firstName: { contains: token, mode: 'insensitive' } },
+                { lastName: { contains: token, mode: 'insensitive' } },
+                { phoneNumber: { contains: token, mode: 'insensitive' } },
+                ...(phoneDigits ? [{ phoneNumber: { contains: phoneDigits, mode: 'insensitive' as const } }] : []),
+                { email: { contains: token, mode: 'insensitive' } },
+                { personalId: { contains: token, mode: 'insensitive' } },
+                {
+                  lessonTeachers: {
+                    some: {
+                      teacher: {
+                        OR: [
+                          { firstname: { contains: token, mode: 'insensitive' } },
+                          { lastname: { contains: token, mode: 'insensitive' } },
+                        ],
+                      },
                     },
                   },
                 },
-              },
-            ],
-          })),
+              ],
+            }
+          }),
         },
         orderBy: { createdAt: 'desc' },
         take: 5,
@@ -99,14 +109,18 @@ export async function GET(request: Request) {
       }),
       prisma.directVisitor.findMany({
         where: {
-          AND: tokens.map((token) => ({
-            OR: [
-              { customerName: { contains: token, mode: 'insensitive' } },
-              { phoneNumber: { contains: token, mode: 'insensitive' } },
-              { personalId: { contains: token, mode: 'insensitive' } },
-              { notes: { contains: token, mode: 'insensitive' } },
-            ],
-          })),
+          AND: tokens.map((token) => {
+            const phoneDigits = extractPhoneSearchDigits(token)
+            return {
+              OR: [
+                { customerName: { contains: token, mode: 'insensitive' } },
+                { phoneNumber: { contains: token, mode: 'insensitive' } },
+                ...(phoneDigits ? [{ phoneNumber: { contains: phoneDigits, mode: 'insensitive' as const } }] : []),
+                { personalId: { contains: token, mode: 'insensitive' } },
+                { notes: { contains: token, mode: 'insensitive' } },
+              ],
+            }
+          }),
         },
         orderBy: { createdAt: 'desc' },
         take: 5,

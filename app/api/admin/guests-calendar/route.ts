@@ -9,6 +9,7 @@ import {
   formatUtcYmd,
   getTodayTbilisiYmd,
   isYmd,
+  normalizeYmdRange,
   utcDayEnd,
   utcDayStart,
 } from '@/lib/date-range'
@@ -41,17 +42,17 @@ export async function GET(request: Request) {
     let endYmd: string
     let year: number | undefined
     let month: number | undefined
-    const isRange = Boolean(dateFrom || dateTo)
+    const rawFrom = dateFrom?.trim() || ''
+    const rawTo = dateTo?.trim() || ''
+    const isRange = Boolean(rawFrom || rawTo)
 
-    if (dateFrom && dateTo) {
-      if (!isYmd(dateFrom) || !isYmd(dateTo)) {
+    if (isRange) {
+      if ((rawFrom && !isYmd(rawFrom)) || (rawTo && !isYmd(rawTo))) {
         return NextResponse.json({ message: 'Invalid dateFrom or dateTo (expected YYYY-MM-DD)' }, { status: 400 })
       }
-      if (dateFrom > dateTo) {
-        return NextResponse.json({ message: 'dateFrom must be before dateTo' }, { status: 400 })
-      }
-      startYmd = dateFrom
-      endYmd = dateTo
+      const normalized = normalizeYmdRange(rawFrom || rawTo, rawTo || rawFrom)
+      startYmd = normalized.from!
+      endYmd = normalized.to!
     } else {
       const todayParts = getTodayTbilisiYmd().split('-')
       year = parseInt(searchParams.get('year') || todayParts[0], 10)
@@ -122,8 +123,8 @@ export async function GET(request: Request) {
       }
     }
 
-    if (isRange && dateFrom && dateTo) {
-      return NextResponse.json({ dateFrom, dateTo, dates })
+    if (isRange) {
+      return NextResponse.json({ dateFrom: startYmd, dateTo: endYmd, dates })
     }
     return NextResponse.json({ year, month, dates })
   } catch (error) {

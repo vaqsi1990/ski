@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { useLocale, useTranslations } from 'next-intl'
 import BookingPhotosManager, {
   type BookingPhotoCounts,
@@ -43,6 +43,51 @@ type SpecialBookingDto = {
 
 type Props = {
   onNotificationsRefresh?: () => void
+  initialSearch?: string
+  onInitialSearchHandled?: () => void
+}
+
+type SpecialsFilterState = {
+  productType: string
+  status: string
+  paymentStatus: string
+  dateFrom: string
+  dateTo: string
+  sort: AdminSortOption
+  search: string
+}
+
+const DEFAULT_SPECIALS_FILTERS: SpecialsFilterState = {
+  productType: 'all',
+  status: 'all',
+  paymentStatus: 'all',
+  dateFrom: '',
+  dateTo: '',
+  sort: 'upcoming',
+  search: '',
+}
+
+const YMD_RE = /^(19|20|21)\d{2}-\d{2}-\d{2}$/
+
+function normalizeDateRange(rawFrom: string, rawTo: string): { dateFrom: string; dateTo: string } {
+  let dateFrom = YMD_RE.test(rawFrom) ? rawFrom : ''
+  let dateTo = YMD_RE.test(rawTo) ? rawTo : ''
+  if (dateFrom && dateTo && dateFrom > dateTo) {
+    ;[dateFrom, dateTo] = [dateTo, dateFrom]
+  }
+  return { dateFrom, dateTo }
+}
+
+function areSpecialsFiltersEqual(a: SpecialsFilterState, b: SpecialsFilterState): boolean {
+  return (
+    a.productType === b.productType &&
+    a.status === b.status &&
+    a.paymentStatus === b.paymentStatus &&
+    a.dateFrom === b.dateFrom &&
+    a.dateTo === b.dateTo &&
+    a.sort === b.sort &&
+    a.search === b.search
+  )
 }
 
 const PAGE_SIZE = 20
@@ -81,7 +126,11 @@ function paymentBadgeClass(paymentStatus: string | null | undefined): string {
   return 'bg-red-600 text-white text-[16px] font-semibold'
 }
 
-export default function SpecialsTab({ onNotificationsRefresh }: Props) {
+export default function SpecialsTab({
+  onNotificationsRefresh,
+  initialSearch = '',
+  onInitialSearchHandled,
+}: Props) {
   const t = useTranslations('admin')
   const locale = useLocale()
   const todayYmd = getTodayTbilisiYmd()
@@ -91,14 +140,16 @@ export default function SpecialsTab({ onNotificationsRefresh }: Props) {
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
 
-  const [productTypeFilter, setProductTypeFilter] = useState<string>('all')
-  const [statusFilter, setStatusFilter] = useState<string>('all')
-  const [paymentFilter, setPaymentFilter] = useState<string>('all')
-  const [dateFrom, setDateFrom] = useState<string>('')
-  const [dateTo, setDateTo] = useState<string>('')
-  const [sort, setSort] = useState<AdminSortOption>('upcoming')
-  const [searchInput, setSearchInput] = useState('')
-  const [search, setSearch] = useState('')
+  const [draftFilters, setDraftFilters] = useState<SpecialsFilterState>(() => ({
+    ...DEFAULT_SPECIALS_FILTERS,
+    search: initialSearch.trim(),
+  }))
+  const [appliedFilters, setAppliedFilters] = useState<SpecialsFilterState>(() => ({
+    ...DEFAULT_SPECIALS_FILTERS,
+    search: initialSearch.trim(),
+  }))
+  const initialMountSearchRef = useRef(initialSearch.trim())
+  const [applyVersion, setApplyVersion] = useState(0)
   const [page, setPage] = useState(1)
   const [pagination, setPagination] = useState({
     total: 0,
@@ -106,41 +157,92 @@ export default function SpecialsTab({ onNotificationsRefresh }: Props) {
     limit: PAGE_SIZE,
     totalPages: 1,
   })
+  const requestIdRef = useRef(0)
 
   const [viewingBooking, setViewingBooking] = useState<SpecialBookingDto | null>(null)
   const [photosModalBooking, setPhotosModalBooking] = useState<SpecialBookingDto | null>(null)
   const [agreementModalBooking, setAgreementModalBooking] = useState<SpecialBookingDto | null>(null)
 
+  const applyFilterValues = useCallback((next: SpecialsFilterState) => {
+    const { dateFrom, dateTo } = normalizeDateRange(next.dateFrom, next.dateTo)
+    const normalized: SpecialsFilterState = {
+      productType: next.productType,
+      status: next.status,
+      paymentStatus: next.paymentStatus,
+      dateFrom,
+      dateTo,
+      sort: next.sort,
+      search: next.search.trim(),
+    }
+    setDraftFilters(normalized)
+    setAppliedFilters(normalized)
+    setPage(1)
+    setApplyVersion((v) => v + 1)
+  }, [])
+
+  const handleApplyFilters = useCallback(
+    (e?: React.FormEvent) => {
+      e?.preventDefault()
+      applyFilterValues(draftFilters)
+    },
+    [applyFilterValues, draftFilters],
+  )
+
+  const handleResetFilters = useCallback(() => {
+    applyFilterValues(DEFAULT_SPECIALS_FILTERS)
+  }, [applyFilterValues])
+
+  const handleSearchChange = useCallback(
+    (nextValue: string) => {
+      setDraftFilters((prev) => ({ ...prev, search: nextValue }))
+      if (nextValue.trim() === '' && appliedFilters.search !== '') {
+        setAppliedFilters((prev) => ({ ...prev, search: '' }))
+        setPage(1)
+        setApplyVersion((v) => v + 1)
+      }
+    },
+    [appliedFilters.search],
+  )
+
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      setSearch(searchInput.trim())
-      setPage(1)
-    }, 300)
-    return () => window.clearTimeout(timer)
-  }, [searchInput])
+    const trimmed = initialSearch.trim()
+    if (!trimmed) return
+    if (initialMountSearchRef.current === trimmed) {
+      initialMountSearchRef.current = ''
+      onInitialSearchHandled?.()
+      return
+    }
+    initialMountSearchRef.current = ''
+    applyFilterValues({
+      ...DEFAULT_SPECIALS_FILTERS,
+      search: trimmed,
+    })
+    onInitialSearchHandled?.()
+  }, [initialSearch, onInitialSearchHandled, applyFilterValues])
 
   const buildQueryString = useCallback(
     (includePagination: boolean) => {
       const params = new URLSearchParams()
       params.set('special', 'only')
-      if (productTypeFilter !== 'all') params.set('productType', productTypeFilter)
-      if (statusFilter !== 'all') params.set('status', statusFilter)
-      if (paymentFilter !== 'all') params.set('paymentStatus', paymentFilter)
-      if (dateFrom) params.set('dateFrom', dateFrom)
-      if (dateTo) params.set('dateTo', dateTo)
-      if (search) params.set('search', search)
-      params.set('sort', sort)
+      if (appliedFilters.productType !== 'all') params.set('productType', appliedFilters.productType)
+      if (appliedFilters.status !== 'all') params.set('status', appliedFilters.status)
+      if (appliedFilters.paymentStatus !== 'all') params.set('paymentStatus', appliedFilters.paymentStatus)
+      if (appliedFilters.dateFrom) params.set('dateFrom', appliedFilters.dateFrom)
+      if (appliedFilters.dateTo) params.set('dateTo', appliedFilters.dateTo)
+      if (appliedFilters.search) params.set('search', appliedFilters.search)
+      params.set('sort', appliedFilters.sort)
       if (includePagination) {
         params.set('page', String(page))
         params.set('limit', String(PAGE_SIZE))
       }
       return params.toString()
     },
-    [productTypeFilter, statusFilter, paymentFilter, dateFrom, dateTo, search, sort, page],
+    [appliedFilters, page],
   )
 
   const loadBookings = useCallback(
-    async (isCancelled?: () => boolean) => {
+    async () => {
+      const requestId = ++requestIdRef.current
       setLoading(true)
       setError(null)
       try {
@@ -151,17 +253,17 @@ export default function SpecialsTab({ onNotificationsRefresh }: Props) {
           throw new Error('Failed to load special bookings')
         }
         const json = await res.json()
-        if (isCancelled?.()) return
+        if (requestId !== requestIdRef.current) return
         setBookings(json.bookings || [])
         if (json.pagination) {
           setPagination(json.pagination)
         }
       } catch (err) {
-        if (isCancelled?.()) return
+        if (requestId !== requestIdRef.current) return
         console.error(err)
         setError(t('specials.loadError'))
       } finally {
-        if (!isCancelled?.()) {
+        if (requestId === requestIdRef.current) {
           setLoading(false)
         }
       }
@@ -170,12 +272,8 @@ export default function SpecialsTab({ onNotificationsRefresh }: Props) {
   )
 
   useEffect(() => {
-    let cancelled = false
-    void loadBookings(() => cancelled)
-    return () => {
-      cancelled = true
-    }
-  }, [loadBookings])
+    void loadBookings()
+  }, [loadBookings, applyVersion])
 
   const formatDate = useCallback(
     (value: string | null | undefined) => {
@@ -311,14 +409,13 @@ export default function SpecialsTab({ onNotificationsRefresh }: Props) {
     }
   }
 
+  const hasPendingChanges = !areSpecialsFiltersEqual(
+    { ...draftFilters, search: draftFilters.search.trim() },
+    appliedFilters,
+  )
   const hasActiveFilters =
-    productTypeFilter !== 'all' ||
-    statusFilter !== 'all' ||
-    paymentFilter !== 'all' ||
-    dateFrom !== '' ||
-    dateTo !== '' ||
-    sort !== 'upcoming' ||
-    searchInput !== ''
+    !areSpecialsFiltersEqual(draftFilters, DEFAULT_SPECIALS_FILTERS) ||
+    !areSpecialsFiltersEqual(appliedFilters, DEFAULT_SPECIALS_FILTERS)
 
   return (
     <div className="space-y-4">
@@ -349,32 +446,51 @@ export default function SpecialsTab({ onNotificationsRefresh }: Props) {
       )}
 
       {/* Filters */}
-      <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 space-y-3">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5">
-          <div className="lg:col-span-2">
-            <label className="block text-xs font-medium text-gray-700 mb-1">
-              {t('specials.searchLabel')}
-            </label>
-            <input
-              type="text"
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              placeholder={t('bookings.searchPlaceholder')}
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm text-black bg-white focus:outline-none focus:ring-2 focus:ring-[#08964c]"
-            />
-          </div>
+      <form
+        onSubmit={handleApplyFilters}
+        className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 space-y-3"
+      >
+        <div className="relative">
+          <svg
+            className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+            fill="none"
+            stroke="currentColor"
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+          >
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-4.35-4.35m1.85-5.15a7 7 0 11-14 0 7 7 0 0114 0z" />
+          </svg>
+          <input
+            type="text"
+            value={draftFilters.search}
+            onChange={(e) => handleSearchChange(e.target.value)}
+            placeholder={t('bookings.searchPlaceholder')}
+            aria-label={t('specials.searchLabel')}
+            className="w-full h-10 border border-gray-300 rounded-lg pl-9 pr-10 text-sm text-black bg-white focus:outline-none focus:border-[#08964c] focus:ring-2 focus:ring-emerald-100"
+          />
+          {draftFilters.search && (
+            <button
+              type="button"
+              onClick={() => handleSearchChange('')}
+              className="absolute right-2 top-1/2 -translate-y-1/2 h-7 w-7 inline-flex items-center justify-center rounded-full text-gray-500 hover:text-gray-900 hover:bg-gray-100 transition-colors cursor-pointer"
+              aria-label={t('bookings.form.close')}
+            >
+              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
+          )}
+        </div>
 
-          <div>
-            <label className="block text-xs font-medium text-gray-700 mb-1">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
+          <div className="flex flex-col gap-1">
+            <label className="text-xs font-medium text-gray-700">
               {t('specials.typeFilter')}
             </label>
             <select
-              value={productTypeFilter}
-              onChange={(e) => {
-                setProductTypeFilter(e.target.value)
-                setPage(1)
-              }}
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm text-black bg-white"
+              value={draftFilters.productType}
+              onChange={(e) => setDraftFilters((prev) => ({ ...prev, productType: e.target.value }))}
+              className="w-full h-10 border border-gray-300 rounded-lg px-3 text-sm text-black bg-white focus:outline-none focus:border-[#08964c] focus:ring-2 focus:ring-emerald-100"
             >
               <option value="all">{t('bookings.all')}</option>
               {SPECIAL_TYPE_OPTIONS.map((typeKey) => (
@@ -385,17 +501,14 @@ export default function SpecialsTab({ onNotificationsRefresh }: Props) {
             </select>
           </div>
 
-          <div>
-            <label className="block text-xs font-medium text-gray-700 mb-1">
+          <div className="flex flex-col gap-1">
+            <label className="text-xs font-medium text-gray-700">
               {t('bookings.filter')}
             </label>
             <select
-              value={statusFilter}
-              onChange={(e) => {
-                setStatusFilter(e.target.value)
-                setPage(1)
-              }}
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm text-black bg-white"
+              value={draftFilters.status}
+              onChange={(e) => setDraftFilters((prev) => ({ ...prev, status: e.target.value }))}
+              className="w-full h-10 border border-gray-300 rounded-lg px-3 text-sm text-black bg-white focus:outline-none focus:border-[#08964c] focus:ring-2 focus:ring-emerald-100"
             >
               <option value="all">{t('bookings.all')}</option>
               {BOOKING_STATUS_OPTIONS.map((st) => (
@@ -406,17 +519,14 @@ export default function SpecialsTab({ onNotificationsRefresh }: Props) {
             </select>
           </div>
 
-          <div>
-            <label className="block text-xs font-medium text-gray-700 mb-1">
+          <div className="flex flex-col gap-1">
+            <label className="text-xs font-medium text-gray-700">
               {t('bookings.paymentStatus.label')}
             </label>
             <select
-              value={paymentFilter}
-              onChange={(e) => {
-                setPaymentFilter(e.target.value)
-                setPage(1)
-              }}
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm text-black bg-white"
+              value={draftFilters.paymentStatus}
+              onChange={(e) => setDraftFilters((prev) => ({ ...prev, paymentStatus: e.target.value }))}
+              className="w-full h-10 border border-gray-300 rounded-lg px-3 text-sm text-black bg-white focus:outline-none focus:border-[#08964c] focus:ring-2 focus:ring-emerald-100"
             >
               <option value="all">{t('bookings.paymentStatus.all')}</option>
               <option value="UNPAID">{t('bookings.paymentStatus.unpaid')}</option>
@@ -424,17 +534,42 @@ export default function SpecialsTab({ onNotificationsRefresh }: Props) {
             </select>
           </div>
 
-          <div>
-            <label className="block text-xs font-medium text-gray-700 mb-1">
+          <div className="flex flex-col gap-1">
+            <label className="text-xs font-medium text-gray-700">
+              {t('bookings.dateFrom')}
+            </label>
+            <input
+              type="date"
+              value={draftFilters.dateFrom}
+              onChange={(e) => setDraftFilters((prev) => ({ ...prev, dateFrom: e.target.value }))}
+              className="w-full h-10 border border-gray-300 rounded-lg px-3 text-sm text-black bg-white focus:outline-none focus:border-[#08964c] focus:ring-2 focus:ring-emerald-100"
+              aria-label={t('bookings.dateFrom')}
+            />
+          </div>
+
+          <div className="flex flex-col gap-1">
+            <label className="text-xs font-medium text-gray-700">
+              {t('bookings.dateTo')}
+            </label>
+            <input
+              type="date"
+              value={draftFilters.dateTo}
+              onChange={(e) => setDraftFilters((prev) => ({ ...prev, dateTo: e.target.value }))}
+              className="w-full h-10 border border-gray-300 rounded-lg px-3 text-sm text-black bg-white focus:outline-none focus:border-[#08964c] focus:ring-2 focus:ring-emerald-100"
+              aria-label={t('bookings.dateTo')}
+            />
+          </div>
+
+          <div className="flex flex-col gap-1">
+            <label className="text-xs font-medium text-gray-700">
               {t('bookings.sortBy')}
             </label>
             <select
-              value={sort}
-              onChange={(e) => {
-                setSort(e.target.value as AdminSortOption)
-                setPage(1)
-              }}
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm text-black bg-white"
+              value={draftFilters.sort}
+              onChange={(e) =>
+                setDraftFilters((prev) => ({ ...prev, sort: e.target.value as AdminSortOption }))
+              }
+              className="w-full h-10 border border-gray-300 rounded-lg px-3 text-sm text-black bg-white focus:outline-none focus:border-[#08964c] focus:ring-2 focus:ring-emerald-100"
             >
               <option value="upcoming">{t('bookings.sort.upcoming')}</option>
               <option value="created_desc">{t('bookings.sort.createdDesc')}</option>
@@ -444,36 +579,8 @@ export default function SpecialsTab({ onNotificationsRefresh }: Props) {
           </div>
         </div>
 
-        <div className="flex flex-wrap items-end justify-between gap-2.5 pt-1">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-3 border-t border-gray-100">
           <div className="flex flex-wrap items-center gap-2">
-            <input
-              type="date"
-              value={dateFrom}
-              max={dateTo || undefined}
-              onChange={(e) => {
-                const v = e.target.value
-                setDateFrom(v)
-                if (v && dateTo && v > dateTo) setDateTo(v)
-                setPage(1)
-              }}
-              className="border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs sm:text-sm text-black bg-white"
-              aria-label={t('bookings.dateFrom')}
-            />
-            <span className="text-xs text-gray-400">–</span>
-            <input
-              type="date"
-              value={dateTo}
-              min={dateFrom || undefined}
-              onChange={(e) => {
-                const v = e.target.value
-                setDateTo(v)
-                if (v && dateFrom && v < dateFrom) setDateFrom(v)
-                setPage(1)
-              }}
-              className="border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs sm:text-sm text-black bg-white"
-              aria-label={t('bookings.dateTo')}
-            />
-
             {[
               { key: 'today', label: t('bookings.today'), start: todayYmd, end: todayYmd },
               {
@@ -489,17 +596,20 @@ export default function SpecialsTab({ onNotificationsRefresh }: Props) {
                 end: addDaysYmd(todayYmd, 6),
               },
             ].map((preset) => {
-              const active = dateFrom === preset.start && dateTo === preset.end
+              const active =
+                draftFilters.dateFrom === preset.start && draftFilters.dateTo === preset.end
               return (
                 <button
                   key={preset.key}
                   type="button"
-                  onClick={() => {
-                    setDateFrom(preset.start)
-                    setDateTo(preset.end)
-                    setPage(1)
-                  }}
-                  className={`text-xs px-3 py-1.5 rounded-full border font-medium transition-colors ${
+                  onClick={() =>
+                    setDraftFilters((prev) => ({
+                      ...prev,
+                      dateFrom: preset.start,
+                      dateTo: preset.end,
+                    }))
+                  }
+                  className={`text-xs md:text-sm px-3 py-1.5 rounded-full border font-medium transition-colors cursor-pointer ${
                     active
                       ? 'bg-[#08964c] text-white border-[#08964c]'
                       : 'bg-gray-50 text-black border-gray-200 hover:bg-gray-100'
@@ -511,27 +621,30 @@ export default function SpecialsTab({ onNotificationsRefresh }: Props) {
             })}
           </div>
 
-          {hasActiveFilters && (
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={handleResetFilters}
+                className="h-10 inline-flex items-center justify-center px-3.5 rounded-lg border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 hover:border-gray-400 text-sm font-medium whitespace-nowrap cursor-pointer transition-colors"
+              >
+                {t('bookings.resetFilters')}
+              </button>
+            )}
             <button
-              type="button"
-              onClick={() => {
-                setProductTypeFilter('all')
-                setStatusFilter('all')
-                setPaymentFilter('all')
-                setDateFrom('')
-                setDateTo('')
-                setSort('upcoming')
-                setSearchInput('')
-                setSearch('')
-                setPage(1)
-              }}
-              className="text-xs sm:text-sm px-3 py-1.5 rounded-lg border border-[#08964c] text-[#08964c] hover:bg-emerald-50 font-medium"
+              type="submit"
+              className={`h-10 inline-flex items-center justify-center gap-2 px-5 rounded-lg bg-[#08964c] text-white hover:bg-[#067a3e] text-sm font-semibold whitespace-nowrap cursor-pointer shadow-xs transition-all ${
+                hasPendingChanges ? 'ring-2 ring-emerald-300 ring-offset-1' : ''
+              }`}
             >
-              {t('bookings.resetFilters')}
+              <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-4.35-4.35m1.85-5.15a7 7 0 11-14 0 7 7 0 0114 0z" />
+              </svg>
+              <span>{t('bookings.find')}</span>
             </button>
-          )}
+          </div>
         </div>
-      </div>
+      </form>
 
       {/* List */}
       <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 md:p-5">

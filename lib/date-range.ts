@@ -158,3 +158,12 @@ export function tokenizeSearch(raw: string | null | undefined): string[] {
     .filter(Boolean)
     .slice(0, 5)
 }
+
+/** If a search token looks like a phone fragment with formatting (+, spaces, dashes, parens), returns its digits when non-empty and different from the raw token. */
+export function extractPhoneSearchDigits(token: string): string | null {
+  const digits = token.replace(/[\s+()\-]/g, '')
+  if (digits.length >= 1 && digits !== token && /^\d+$/.test(digits)) {
+    return digits
+  }
+  return null
+}

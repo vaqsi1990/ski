@@ -462,6 +462,107 @@ function formatIsoToTbilisiYmd(value: string): string {
   }).format(d)
 }
 
+function normalizeFilterDateRange(
+  rawFrom: string,
+  rawTo: string,
+): { dateFrom: string; dateTo: string } {
+  let dateFrom = isValidFilterYmd(rawFrom) ? rawFrom : ''
+  let dateTo = isValidFilterYmd(rawTo) ? rawTo : ''
+  if (dateFrom && dateTo && dateFrom > dateTo) {
+    ;[dateFrom, dateTo] = [dateTo, dateFrom]
+  }
+  return { dateFrom, dateTo }
+}
+
+type BookingsFilterState = {
+  status: string
+  paymentStatus: string
+  dateFrom: string
+  dateTo: string
+  sort: AdminSortOption
+  search: string
+}
+
+const DEFAULT_BOOKINGS_FILTERS: BookingsFilterState = {
+  status: 'all',
+  paymentStatus: 'all',
+  dateFrom: '',
+  dateTo: '',
+  sort: 'upcoming',
+  search: '',
+}
+
+function areBookingsFiltersEqual(a: BookingsFilterState, b: BookingsFilterState): boolean {
+  return (
+    a.status === b.status &&
+    a.paymentStatus === b.paymentStatus &&
+    a.dateFrom === b.dateFrom &&
+    a.dateTo === b.dateTo &&
+    a.sort === b.sort &&
+    a.search === b.search
+  )
+}
+
+type LessonsFilterState = {
+  status: string
+  unassignedOnly: boolean
+  dateFrom: string
+  dateTo: string
+  sort: AdminSortOption
+  search: string
+}
+
+const DEFAULT_LESSONS_FILTERS: LessonsFilterState = {
+  status: 'all',
+  unassignedOnly: false,
+  dateFrom: '',
+  dateTo: '',
+  sort: 'upcoming',
+  search: '',
+}
+
+function areLessonsFiltersEqual(a: LessonsFilterState, b: LessonsFilterState): boolean {
+  return (
+    a.status === b.status &&
+    a.unassignedOnly === b.unassignedOnly &&
+    a.dateFrom === b.dateFrom &&
+    a.dateTo === b.dateTo &&
+    a.sort === b.sort &&
+    a.search === b.search
+  )
+}
+
+type GuestsCalendarFilterState = {
+  year: number
+  month: number
+  dateFrom: string
+  dateTo: string
+}
+
+function areGuestsCalendarFiltersEqual(
+  a: GuestsCalendarFilterState,
+  b: GuestsCalendarFilterState,
+): boolean {
+  return (
+    a.year === b.year &&
+    a.month === b.month &&
+    a.dateFrom === b.dateFrom &&
+    a.dateTo === b.dateTo
+  )
+}
+
+const FilterSearchIcon = ({ className = 'w-4 h-4 shrink-0' }: { className?: string }) => (
+  <svg className={className} fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-4.35-4.35m1.85-5.15a7 7 0 11-14 0 7 7 0 0114 0z" />
+  </svg>
+)
+
+const FilterClearIcon = () => (
+  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+  </svg>
+)
+
 const AdminPage = () => {
   const t = useTranslations('admin')
   const locale = useLocale()
@@ -510,17 +611,14 @@ const AdminPage = () => {
   const [copiedPrepList, setCopiedPrepList] = useState(false)
   const [directVisitorAutoOpenAdd, setDirectVisitorAutoOpenAdd] = useState(false)
   const [directVisitorInitialSearch, setDirectVisitorInitialSearch] = useState('')
+  const [specialInitialSearch, setSpecialInitialSearch] = useState('')
 
   // Bookings state
   const [bookings, setBookings] = useState<Booking[]>([])
   const [bookingsLoading, setBookingsLoading] = useState(false)
-  const [bookingsFilter, setBookingsFilter] = useState<string>('all')
-  const [bookingsPaymentFilter, setBookingsPaymentFilter] = useState<string>('all')
-  const [bookingsDateFrom, setBookingsDateFrom] = useState<string>('')
-  const [bookingsDateTo, setBookingsDateTo] = useState<string>('')
-  const [bookingsSort, setBookingsSort] = useState<AdminSortOption>('upcoming')
-  const [bookingsSearchInput, setBookingsSearchInput] = useState('')
-  const [bookingsSearch, setBookingsSearch] = useState('')
+  const [bookingsDraft, setBookingsDraft] = useState<BookingsFilterState>(DEFAULT_BOOKINGS_FILTERS)
+  const [bookingsApplied, setBookingsApplied] = useState<BookingsFilterState>(DEFAULT_BOOKINGS_FILTERS)
+  const [bookingsApplyVersion, setBookingsApplyVersion] = useState(0)
   const [bookingsPage, setBookingsPage] = useState(1)
   const [bookingsPagination, setBookingsPagination] = useState({
     total: 0,
@@ -551,7 +649,9 @@ const AdminPage = () => {
   // Equipment state
   const [equipment, setEquipment] = useState<Product[]>([])
   const [equipmentLoading, setEquipmentLoading] = useState(false)
+  const [equipmentFilterDraft, setEquipmentFilterDraft] = useState<string>('all')
   const [equipmentFilter, setEquipmentFilter] = useState<string>('all')
+  const [equipmentApplyVersion, setEquipmentApplyVersion] = useState(0)
   const [equipmentPage, setEquipmentPage] = useState(1)
   const [equipmentPagination, setEquipmentPagination] = useState({
     total: 0,
@@ -568,6 +668,7 @@ const AdminPage = () => {
   const [customersLoading, setCustomersLoading] = useState(false)
   const [customersSearchInput, setCustomersSearchInput] = useState('')
   const [customersSearch, setCustomersSearch] = useState('')
+  const [customersApplyVersion, setCustomersApplyVersion] = useState(0)
   const [customersPage, setCustomersPage] = useState(1)
   const [customersPagination, setCustomersPagination] = useState({
     total: 0,
@@ -590,10 +691,15 @@ const AdminPage = () => {
   // Guests calendar state (stumrების რაოდენობა კალენდრის მიხედვით)
   const [guestsCalendarDates, setGuestsCalendarDates] = useState<Record<string, number> | null>(null)
   const [guestsCalendarLoading, setGuestsCalendarLoading] = useState(false)
-  const [guestsCalendarYear, setGuestsCalendarYear] = useState(() => Number(getTbilisiDateYmd().split('-')[0]))
-  const [guestsCalendarMonth, setGuestsCalendarMonth] = useState(() => Number(getTbilisiDateYmd().split('-')[1]))
-  const [guestsCalendarDateFrom, setGuestsCalendarDateFrom] = useState('')
-  const [guestsCalendarDateTo, setGuestsCalendarDateTo] = useState('')
+  const [guestsCalendarDraft, setGuestsCalendarDraft] = useState<GuestsCalendarFilterState>(() => {
+    const [y, m] = getTbilisiDateYmd().split('-').map(Number)
+    return { year: y, month: m, dateFrom: '', dateTo: '' }
+  })
+  const [guestsCalendarApplied, setGuestsCalendarApplied] = useState<GuestsCalendarFilterState>(() => {
+    const [y, m] = getTbilisiDateYmd().split('-').map(Number)
+    return { year: y, month: m, dateFrom: '', dateTo: '' }
+  })
+  const [guestsCalendarApplyVersion, setGuestsCalendarApplyVersion] = useState(0)
   const [guestsCalendarSelectedDate, setGuestsCalendarSelectedDate] = useState<string | null>(null)
   const [guestsCalendarDayDetails, setGuestsCalendarDayDetails] = useState<{
     date: string
@@ -705,13 +811,9 @@ const AdminPage = () => {
   const [lessons, setLessons] = useState<Lesson[]>([])
   const [lessonsLoading, setLessonsLoading] = useState(false)
   const [updatingLessonTeacherIds, setUpdatingLessonTeacherIds] = useState<Set<string>>(new Set())
-  const [lessonsFilter, setLessonsFilter] = useState<string>('all')
-  const [lessonsUnassignedOnly, setLessonsUnassignedOnly] = useState<boolean>(false)
-  const [lessonsDateFrom, setLessonsDateFrom] = useState<string>('')
-  const [lessonsDateTo, setLessonsDateTo] = useState<string>('')
-  const [lessonsSort, setLessonsSort] = useState<AdminSortOption>('upcoming')
-  const [lessonsSearchInput, setLessonsSearchInput] = useState('')
-  const [lessonsSearch, setLessonsSearch] = useState('')
+  const [lessonsDraft, setLessonsDraft] = useState<LessonsFilterState>(DEFAULT_LESSONS_FILTERS)
+  const [lessonsApplied, setLessonsApplied] = useState<LessonsFilterState>(DEFAULT_LESSONS_FILTERS)
+  const [lessonsApplyVersion, setLessonsApplyVersion] = useState(0)
   const [lessonsPage, setLessonsPage] = useState(1)
   const [lessonsPagination, setLessonsPagination] = useState({
     total: 0,
@@ -732,16 +834,180 @@ const AdminPage = () => {
   const [copiedTeacherLinkId, setCopiedTeacherLinkId] = useState<string | null>(null)
   const [rotatingTeacherLinkId, setRotatingTeacherLinkId] = useState<string | null>(null)
 
-  const openLessonInLessonsTab = useCallback((bookingNumber: string) => {
-    setLessonsFilter('all')
-    setLessonsUnassignedOnly(false)
-    setLessonsDateFrom('')
-    setLessonsDateTo('')
-    setLessonsSearchInput(bookingNumber)
-    setLessonsSearch(bookingNumber)
-    setLessonsPage(1)
-    setActiveTab('lessons')
+  const applyBookingsFilterValues = useCallback((next: BookingsFilterState) => {
+    const { dateFrom, dateTo } = normalizeFilterDateRange(next.dateFrom, next.dateTo)
+    const normalized: BookingsFilterState = {
+      status: next.status,
+      paymentStatus: next.paymentStatus,
+      dateFrom,
+      dateTo,
+      sort: next.sort,
+      search: next.search.trim(),
+    }
+    setBookingsDraft(normalized)
+    setBookingsApplied(normalized)
+    setBookingsPage(1)
+    setBookingsApplyVersion((v) => v + 1)
   }, [])
+
+  const handleApplyBookingsFilters = useCallback(
+    (e?: React.FormEvent) => {
+      e?.preventDefault()
+      applyBookingsFilterValues(bookingsDraft)
+    },
+    [applyBookingsFilterValues, bookingsDraft],
+  )
+
+  const handleResetBookingsFilters = useCallback(() => {
+    applyBookingsFilterValues(DEFAULT_BOOKINGS_FILTERS)
+  }, [applyBookingsFilterValues])
+
+  const handleBookingsSearchChange = useCallback(
+    (nextValue: string) => {
+      setBookingsDraft((prev) => ({ ...prev, search: nextValue }))
+      if (nextValue.trim() === '' && bookingsApplied.search !== '') {
+        setBookingsApplied((prev) => ({ ...prev, search: '' }))
+        setBookingsPage(1)
+        setBookingsApplyVersion((v) => v + 1)
+      }
+    },
+    [bookingsApplied.search],
+  )
+
+  const applyLessonsFilterValues = useCallback((next: LessonsFilterState) => {
+    const { dateFrom, dateTo } = normalizeFilterDateRange(next.dateFrom, next.dateTo)
+    const normalized: LessonsFilterState = {
+      status: next.status,
+      unassignedOnly: next.unassignedOnly,
+      dateFrom,
+      dateTo,
+      sort: next.sort,
+      search: next.search.trim(),
+    }
+    setLessonsDraft(normalized)
+    setLessonsApplied(normalized)
+    setLessonsPage(1)
+    setLessonsApplyVersion((v) => v + 1)
+  }, [])
+
+  const handleApplyLessonsFilters = useCallback(
+    (e?: React.FormEvent) => {
+      e?.preventDefault()
+      applyLessonsFilterValues(lessonsDraft)
+    },
+    [applyLessonsFilterValues, lessonsDraft],
+  )
+
+  const handleResetLessonsFilters = useCallback(() => {
+    applyLessonsFilterValues(DEFAULT_LESSONS_FILTERS)
+  }, [applyLessonsFilterValues])
+
+  const handleLessonsSearchChange = useCallback(
+    (nextValue: string) => {
+      setLessonsDraft((prev) => ({ ...prev, search: nextValue }))
+      if (nextValue.trim() === '' && lessonsApplied.search !== '') {
+        setLessonsApplied((prev) => ({ ...prev, search: '' }))
+        setLessonsPage(1)
+        setLessonsApplyVersion((v) => v + 1)
+      }
+    },
+    [lessonsApplied.search],
+  )
+
+  const handleApplyCustomersSearch = useCallback(
+    (e?: React.FormEvent) => {
+      e?.preventDefault()
+      const normalized = customersSearchInput.trim()
+      setCustomersSearchInput(normalized)
+      setCustomersSearch(normalized)
+      setCustomersPage(1)
+      setCustomersApplyVersion((v) => v + 1)
+    },
+    [customersSearchInput],
+  )
+
+  const handleResetCustomersSearch = useCallback(() => {
+    setCustomersSearchInput('')
+    setCustomersSearch('')
+    setCustomersPage(1)
+    setCustomersApplyVersion((v) => v + 1)
+  }, [])
+
+  const handleCustomersSearchChange = useCallback(
+    (nextValue: string) => {
+      setCustomersSearchInput(nextValue)
+      if (nextValue.trim() === '' && customersSearch !== '') {
+        setCustomersSearch('')
+        setCustomersPage(1)
+        setCustomersApplyVersion((v) => v + 1)
+      }
+    },
+    [customersSearch],
+  )
+
+  const handleApplyEquipmentFilter = useCallback(
+    (e?: React.FormEvent) => {
+      e?.preventDefault()
+      setEquipmentFilter(equipmentFilterDraft)
+      setEquipmentPage(1)
+      setEquipmentApplyVersion((v) => v + 1)
+    },
+    [equipmentFilterDraft],
+  )
+
+  const handleResetEquipmentFilter = useCallback(() => {
+    setEquipmentFilterDraft('all')
+    setEquipmentFilter('all')
+    setEquipmentPage(1)
+    setEquipmentApplyVersion((v) => v + 1)
+  }, [])
+
+  const handleApplyGuestsCalendarFilters = useCallback(
+    (e?: React.FormEvent) => {
+      e?.preventDefault()
+      const rawFrom = isValidFilterYmd(guestsCalendarDraft.dateFrom) ? guestsCalendarDraft.dateFrom : ''
+      const rawTo = isValidFilterYmd(guestsCalendarDraft.dateTo) ? guestsCalendarDraft.dateTo : ''
+      const normalizedRange =
+        rawFrom || rawTo ? normalizeFilterDateRange(rawFrom || rawTo, rawTo || rawFrom) : { dateFrom: '', dateTo: '' }
+      const next: GuestsCalendarFilterState = {
+        year: guestsCalendarDraft.year,
+        month: guestsCalendarDraft.month,
+        dateFrom: normalizedRange.dateFrom,
+        dateTo: normalizedRange.dateTo,
+      }
+      setGuestsCalendarDraft(next)
+      setGuestsCalendarApplied(next)
+      setGuestsCalendarSelectedDate(null)
+      setGuestsCalendarDayDetails(null)
+      setGuestsCalendarApplyVersion((v) => v + 1)
+    },
+    [guestsCalendarDraft],
+  )
+
+  const handleResetGuestsCalendarDates = useCallback(() => {
+    const next: GuestsCalendarFilterState = {
+      year: guestsCalendarDraft.year,
+      month: guestsCalendarDraft.month,
+      dateFrom: '',
+      dateTo: '',
+    }
+    setGuestsCalendarDraft(next)
+    setGuestsCalendarApplied(next)
+    setGuestsCalendarSelectedDate(null)
+    setGuestsCalendarDayDetails(null)
+    setGuestsCalendarApplyVersion((v) => v + 1)
+  }, [guestsCalendarDraft.year, guestsCalendarDraft.month])
+
+  const openLessonInLessonsTab = useCallback(
+    (bookingNumber: string) => {
+      applyLessonsFilterValues({
+        ...DEFAULT_LESSONS_FILTERS,
+        search: bookingNumber,
+      })
+      setActiveTab('lessons')
+    },
+    [applyLessonsFilterValues],
+  )
 
   // Helper functions
   const showError = useCallback((message: string) => {
@@ -960,37 +1226,6 @@ const AdminPage = () => {
     setEditingEquipment(null)
   }, [])
 
-  // Debounce search inputs (300ms)
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setBookingsSearch((prev) => {
-        if (prev !== bookingsSearchInput) setBookingsPage(1)
-        return bookingsSearchInput
-      })
-    }, 300)
-    return () => clearTimeout(timer)
-  }, [bookingsSearchInput])
-
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setLessonsSearch((prev) => {
-        if (prev !== lessonsSearchInput) setLessonsPage(1)
-        return lessonsSearchInput
-      })
-    }, 300)
-    return () => clearTimeout(timer)
-  }, [lessonsSearchInput])
-
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setCustomersSearch((prev) => {
-        if (prev !== customersSearchInput) setCustomersPage(1)
-        return customersSearchInput
-      })
-    }, 300)
-    return () => clearTimeout(timer)
-  }, [customersSearchInput])
-
   // Auto-calculate price when product and dates change (create mode only)
   useEffect(() => {
     if (editingBooking) return
@@ -1050,24 +1285,25 @@ const AdminPage = () => {
 
   // Fetch bookings
   // Each request gets an id so that a slow, outdated response (e.g. from before the
-  // date filter was changed) can never overwrite the results of a newer request.
+  // filter was re-applied) can never overwrite the results of a newer request.
   const bookingsRequestIdRef = useRef(0)
 
   const fetchBookings = useCallback(async () => {
-    if ((bookingsDateFrom && !isValidFilterYmd(bookingsDateFrom)) || (bookingsDateTo && !isValidFilterYmd(bookingsDateTo))) {
-      return
-    }
     const requestId = ++bookingsRequestIdRef.current
     setBookingsLoading(true)
     try {
       const params = new URLSearchParams()
       params.set('special', 'exclude')
-      if (bookingsFilter !== 'all') params.set('status', bookingsFilter)
-      if (bookingsPaymentFilter !== 'all') params.set('paymentStatus', bookingsPaymentFilter)
-      if (bookingsDateFrom && isValidFilterYmd(bookingsDateFrom)) params.set('dateFrom', bookingsDateFrom)
-      if (bookingsDateTo && isValidFilterYmd(bookingsDateTo)) params.set('dateTo', bookingsDateTo)
-      if (bookingsSearch.trim()) params.set('search', bookingsSearch.trim())
-      params.set('sort', bookingsSort)
+      if (bookingsApplied.status !== 'all') params.set('status', bookingsApplied.status)
+      if (bookingsApplied.paymentStatus !== 'all') params.set('paymentStatus', bookingsApplied.paymentStatus)
+      if (bookingsApplied.dateFrom && isValidFilterYmd(bookingsApplied.dateFrom)) {
+        params.set('dateFrom', bookingsApplied.dateFrom)
+      }
+      if (bookingsApplied.dateTo && isValidFilterYmd(bookingsApplied.dateTo)) {
+        params.set('dateTo', bookingsApplied.dateTo)
+      }
+      if (bookingsApplied.search.trim()) params.set('search', bookingsApplied.search.trim())
+      params.set('sort', bookingsApplied.sort)
       params.set('page', String(bookingsPage))
       params.set('limit', String(BOOKINGS_PAGE_SIZE))
       const qs = params.toString()
@@ -1092,16 +1328,19 @@ const AdminPage = () => {
         setBookingsLoading(false)
       }
     }
-  }, [bookingsFilter, bookingsPaymentFilter, bookingsDateFrom, bookingsDateTo, bookingsSearch, bookingsSort, bookingsPage, showError])
+  }, [bookingsApplied, bookingsPage, showError])
 
   useEffect(() => {
     if (activeTab === 'bookings') {
       fetchBookings()
     }
-  }, [activeTab, fetchBookings])
+  }, [activeTab, fetchBookings, bookingsApplyVersion])
 
   // Fetch equipment
+  const equipmentRequestIdRef = useRef(0)
+
   const fetchEquipment = useCallback(async () => {
+    const requestId = ++equipmentRequestIdRef.current
     setEquipmentLoading(true)
     try {
       const params = new URLSearchParams()
@@ -1111,6 +1350,7 @@ const AdminPage = () => {
       const response = await fetch(`/api/admin/equipment?${params.toString()}`, { cache: 'no-store' })
       if (!response.ok) throw new Error('Failed to load equipment')
       const json = await response.json()
+      if (requestId !== equipmentRequestIdRef.current) return
       setEquipment(json.products || [])
       if (json.pagination) {
         setEquipmentPagination(json.pagination)
@@ -1119,10 +1359,13 @@ const AdminPage = () => {
         }
       }
     } catch (err) {
+      if (requestId !== equipmentRequestIdRef.current) return
       console.error(err)
       showError(err instanceof Error ? err.message : 'Failed to load equipment')
     } finally {
-      setEquipmentLoading(false)
+      if (requestId === equipmentRequestIdRef.current) {
+        setEquipmentLoading(false)
+      }
     }
   }, [equipmentFilter, equipmentPage, showError])
 
@@ -1130,7 +1373,7 @@ const AdminPage = () => {
     if (activeTab === 'equipment') {
       fetchEquipment()
     }
-  }, [activeTab, fetchEquipment])
+  }, [activeTab, fetchEquipment, equipmentApplyVersion])
 
   // Fetch customers
   const customersRequestIdRef = useRef(0)
@@ -1169,7 +1412,7 @@ const AdminPage = () => {
     if (activeTab === 'customers') {
       fetchCustomers()
     }
-  }, [activeTab, fetchCustomers])
+  }, [activeTab, fetchCustomers, customersApplyVersion])
 
   // Fetch reports
   useEffect(() => {
@@ -1182,19 +1425,20 @@ const AdminPage = () => {
   const lessonsRequestIdRef = useRef(0)
 
   const fetchLessons = useCallback(async (silent = false) => {
-    if ((lessonsDateFrom && !isValidFilterYmd(lessonsDateFrom)) || (lessonsDateTo && !isValidFilterYmd(lessonsDateTo))) {
-      return
-    }
     const requestId = ++lessonsRequestIdRef.current
     if (!silent) setLessonsLoading(true)
     try {
       const params = new URLSearchParams()
-      if (lessonsFilter !== 'all') params.set('status', lessonsFilter)
-      if (lessonsUnassignedOnly) params.set('unassigned', 'true')
-      if (lessonsDateFrom && isValidFilterYmd(lessonsDateFrom)) params.set('dateFrom', lessonsDateFrom)
-      if (lessonsDateTo && isValidFilterYmd(lessonsDateTo)) params.set('dateTo', lessonsDateTo)
-      if (lessonsSearch.trim()) params.set('search', lessonsSearch.trim())
-      params.set('sort', lessonsSort)
+      if (lessonsApplied.status !== 'all') params.set('status', lessonsApplied.status)
+      if (lessonsApplied.unassignedOnly) params.set('unassigned', 'true')
+      if (lessonsApplied.dateFrom && isValidFilterYmd(lessonsApplied.dateFrom)) {
+        params.set('dateFrom', lessonsApplied.dateFrom)
+      }
+      if (lessonsApplied.dateTo && isValidFilterYmd(lessonsApplied.dateTo)) {
+        params.set('dateTo', lessonsApplied.dateTo)
+      }
+      if (lessonsApplied.search.trim()) params.set('search', lessonsApplied.search.trim())
+      params.set('sort', lessonsApplied.sort)
       params.set('page', String(lessonsPage))
       params.set('limit', String(LESSONS_PAGE_SIZE))
       const qs = params.toString()
@@ -1222,7 +1466,7 @@ const AdminPage = () => {
         setLessonsLoading(false)
       }
     }
-  }, [lessonsFilter, lessonsUnassignedOnly, lessonsDateFrom, lessonsDateTo, lessonsSearch, lessonsSort, lessonsPage, showError])
+  }, [lessonsApplied, lessonsPage, showError])
 
   const applyLessonPatchInPlace = useCallback(
     (
@@ -1264,7 +1508,7 @@ const AdminPage = () => {
     if (activeTab === 'lessons') {
       fetchLessons()
     }
-  }, [activeTab, fetchLessons])
+  }, [activeTab, fetchLessons, lessonsApplyVersion])
 
   // Preserve the exact paginated sort order returned by the API
   const sortedBookings = bookings
@@ -1291,26 +1535,42 @@ const AdminPage = () => {
     }
   }, [activeTab, fetchTeachers])
 
-  // Fetch guests calendar (by month or by dateFrom/dateTo)
+  // Fetch guests calendar (by month or by applied dateFrom/dateTo)
+  const guestsCalendarRequestIdRef = useRef(0)
+
   const fetchGuestsCalendar = useCallback(async () => {
+    const requestId = ++guestsCalendarRequestIdRef.current
     setGuestsCalendarLoading(true)
     try {
-      const useRange = guestsCalendarDateFrom && guestsCalendarDateTo
-      const url = useRange
-        ? `/api/admin/guests-calendar?dateFrom=${guestsCalendarDateFrom}&dateTo=${guestsCalendarDateTo}`
-        : `/api/admin/guests-calendar?year=${guestsCalendarYear}&month=${guestsCalendarMonth}`
+      const hasRange = Boolean(guestsCalendarApplied.dateFrom || guestsCalendarApplied.dateTo)
+      const range = hasRange
+        ? normalizeFilterDateRange(
+            guestsCalendarApplied.dateFrom || guestsCalendarApplied.dateTo,
+            guestsCalendarApplied.dateTo || guestsCalendarApplied.dateFrom,
+          )
+        : null
+      const url = range && range.dateFrom && range.dateTo
+        ? `/api/admin/guests-calendar?dateFrom=${range.dateFrom}&dateTo=${range.dateTo}`
+        : `/api/admin/guests-calendar?year=${guestsCalendarApplied.year}&month=${guestsCalendarApplied.month}`
       const res = await fetch(url, { cache: 'no-store' })
-      if (!res.ok) throw new Error('Failed to load guests calendar')
+      if (!res.ok) {
+        const errJson = await res.json().catch(() => ({}))
+        throw new Error(errJson.message || 'Failed to load guests calendar')
+      }
       const json = await res.json()
+      if (requestId !== guestsCalendarRequestIdRef.current) return
       setGuestsCalendarDates(json.dates || {})
     } catch (err) {
+      if (requestId !== guestsCalendarRequestIdRef.current) return
       console.error(err)
       showError(err instanceof Error ? err.message : 'Failed to load guests calendar')
       setGuestsCalendarDates({})
     } finally {
-      setGuestsCalendarLoading(false)
+      if (requestId === guestsCalendarRequestIdRef.current) {
+        setGuestsCalendarLoading(false)
+      }
     }
-  }, [showError, guestsCalendarYear, guestsCalendarMonth, guestsCalendarDateFrom, guestsCalendarDateTo])
+  }, [showError, guestsCalendarApplied])
 
   const fetchGuestsCalendarDayDetails = useCallback(
     async (dateKey: string) => {
@@ -1379,7 +1639,7 @@ const AdminPage = () => {
     if (activeTab === 'guestsCalendar') {
       fetchGuestsCalendar()
     }
-  }, [activeTab, guestsCalendarYear, guestsCalendarMonth, guestsCalendarDateFrom, guestsCalendarDateTo, fetchGuestsCalendar])
+  }, [activeTab, fetchGuestsCalendar, guestsCalendarApplyVersion])
 
   const fetchAdminSettings = useCallback(async () => {
     setLessonsSettingLoading(true)
@@ -1663,11 +1923,11 @@ const AdminPage = () => {
   useEffect(() => {
     setSelectedBookingIds(new Set())
     setSelectedBookingTypes({})
-  }, [bookingsFilter, bookingsPaymentFilter, bookingsDateFrom, bookingsDateTo, bookingsSearch, bookingsSort, bookingsPage])
+  }, [bookingsApplied, bookingsPage, bookingsApplyVersion])
 
   useEffect(() => {
     setSelectedLessonIds(new Set())
-  }, [lessonsFilter, lessonsUnassignedOnly, lessonsDateFrom, lessonsDateTo, lessonsSearch, lessonsSort, lessonsPage])
+  }, [lessonsApplied, lessonsPage, lessonsApplyVersion])
 
   // Booking handlers
   const handleBookingStatusChange = async (id: string, newStatus: string, type?: string) => {
@@ -1869,7 +2129,7 @@ const AdminPage = () => {
       } else {
         showSuccess(t('bookings.updateSuccess'))
       }
-      if (lessonsFilter !== 'all' && lessonsFilter !== newStatus) {
+      if (lessonsApplied.status !== 'all' && lessonsApplied.status !== newStatus) {
         fetchLessons(true)
       } else {
         applyLessonPatchInPlace(
@@ -2480,7 +2740,7 @@ const AdminPage = () => {
         json.sameDateCandidates,
       )
       showSuccess(t('lessons.instructorUpdated') || 'Instructor updated')
-      if (lessonsUnassignedOnly && teacherIds.length > 0 && activeTab === 'lessons') {
+      if (lessonsApplied.unassignedOnly && teacherIds.length > 0 && activeTab === 'lessons') {
         fetchLessons(true)
       }
       if (activeTab === 'dashboard') fetchOverview(true)
@@ -2920,13 +3180,10 @@ const AdminPage = () => {
               <button
                 type="button"
                 onClick={() => {
-                  setBookingsFilter('PENDING')
-                  setBookingsPaymentFilter('all')
-                  setBookingsDateFrom('')
-                  setBookingsDateTo('')
-                  setBookingsSearchInput('')
-                  setBookingsSearch('')
-                  setBookingsPage(1)
+                  applyBookingsFilterValues({
+                    ...DEFAULT_BOOKINGS_FILTERS,
+                    status: 'PENDING',
+                  })
                   setActiveTab('bookings')
                 }}
                 className="px-3 py-1 rounded-full text-xs font-semibold bg-amber-500 text-white hover:bg-amber-600 transition-colors"
@@ -2938,13 +3195,10 @@ const AdminPage = () => {
               <button
                 type="button"
                 onClick={() => {
-                  setLessonsFilter('PENDING')
-                  setLessonsUnassignedOnly(false)
-                  setLessonsDateFrom('')
-                  setLessonsDateTo('')
-                  setLessonsSearchInput('')
-                  setLessonsSearch('')
-                  setLessonsPage(1)
+                  applyLessonsFilterValues({
+                    ...DEFAULT_LESSONS_FILTERS,
+                    status: 'PENDING',
+                  })
                   setActiveTab('lessons')
                 }}
                 className="px-3 py-1 rounded-full text-xs font-semibold bg-amber-500 text-white hover:bg-amber-600 transition-colors"
@@ -2956,13 +3210,10 @@ const AdminPage = () => {
               <button
                 type="button"
                 onClick={() => {
-                  setBookingsFilter('PICKED_UP')
-                  setBookingsPaymentFilter('all')
-                  setBookingsDateFrom('')
-                  setBookingsDateTo('')
-                  setBookingsSearchInput('')
-                  setBookingsSearch('')
-                  setBookingsPage(1)
+                  applyBookingsFilterValues({
+                    ...DEFAULT_BOOKINGS_FILTERS,
+                    status: 'PICKED_UP',
+                  })
                   setActiveTab('bookings')
                 }}
                 className="px-3 py-1 rounded-full text-xs font-semibold bg-red-600 text-white hover:bg-red-700 transition-colors"
@@ -2974,13 +3225,12 @@ const AdminPage = () => {
               <button
                 type="button"
                 onClick={() => {
-                  setBookingsFilter('all')
-                  setBookingsPaymentFilter('UNPAID')
-                  setBookingsDateFrom(getTbilisiDateYmd(0))
-                  setBookingsDateTo(getTbilisiDateYmd(0))
-                  setBookingsSearchInput('')
-                  setBookingsSearch('')
-                  setBookingsPage(1)
+                  applyBookingsFilterValues({
+                    ...DEFAULT_BOOKINGS_FILTERS,
+                    paymentStatus: 'UNPAID',
+                    dateFrom: getTbilisiDateYmd(0),
+                    dateTo: getTbilisiDateYmd(0),
+                  })
                   setActiveTab('bookings')
                 }}
                 className="px-3 py-1 rounded-full text-xs font-semibold bg-orange-500 text-white hover:bg-orange-600 transition-colors"
@@ -2992,13 +3242,11 @@ const AdminPage = () => {
               <button
                 type="button"
                 onClick={() => {
-                  setLessonsFilter('all')
-                  setLessonsUnassignedOnly(true)
-                  setLessonsDateFrom(getTbilisiDateYmd(0))
-                  setLessonsDateTo('')
-                  setLessonsSearchInput('')
-                  setLessonsSearch('')
-                  setLessonsPage(1)
+                  applyLessonsFilterValues({
+                    ...DEFAULT_LESSONS_FILTERS,
+                    unassignedOnly: true,
+                    dateFrom: getTbilisiDateYmd(0),
+                  })
                   setActiveTab('lessons')
                 }}
                 className="px-3 py-1 rounded-full text-xs font-semibold bg-white border border-amber-400 text-amber-900 hover:bg-amber-100 transition-colors"
@@ -4467,11 +4715,15 @@ const AdminPage = () => {
                   try {
                     const params = new URLSearchParams()
                     params.set('special', 'exclude')
-                    if (bookingsFilter !== 'all') params.set('status', bookingsFilter)
-                    if (bookingsPaymentFilter !== 'all') params.set('paymentStatus', bookingsPaymentFilter)
-                    if (bookingsDateFrom && isValidFilterYmd(bookingsDateFrom)) params.set('dateFrom', bookingsDateFrom)
-                    if (bookingsDateTo && isValidFilterYmd(bookingsDateTo)) params.set('dateTo', bookingsDateTo)
-                    if (bookingsSearch.trim()) params.set('search', bookingsSearch.trim())
+                    if (bookingsApplied.status !== 'all') params.set('status', bookingsApplied.status)
+                    if (bookingsApplied.paymentStatus !== 'all') params.set('paymentStatus', bookingsApplied.paymentStatus)
+                    if (bookingsApplied.dateFrom && isValidFilterYmd(bookingsApplied.dateFrom)) {
+                      params.set('dateFrom', bookingsApplied.dateFrom)
+                    }
+                    if (bookingsApplied.dateTo && isValidFilterYmd(bookingsApplied.dateTo)) {
+                      params.set('dateTo', bookingsApplied.dateTo)
+                    }
+                    if (bookingsApplied.search.trim()) params.set('search', bookingsApplied.search.trim())
                     const qs = params.toString()
                     const response = await fetch(`/api/admin/bookings/export${qs ? `?${qs}` : ''}`)
                     if (!response.ok) throw new Error('Failed to export bookings')
@@ -4504,181 +4756,174 @@ const AdminPage = () => {
           </div>
         </div>
 
-        <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 mb-4 flex flex-col gap-3">
-          <div className="relative">
-            <input
-              type="search"
-              value={bookingsSearchInput}
-              onChange={(e) => setBookingsSearchInput(e.target.value)}
-              placeholder={t('bookings.searchPlaceholder')}
-              aria-label={t('bookings.searchPlaceholder')}
-              className="w-full border border-gray-300 rounded-lg pl-3 pr-9 py-2 text-sm text-black bg-white"
-            />
-            {bookingsSearchInput && (
-              <button
-                type="button"
-                onClick={() => {
-                  setBookingsSearchInput('')
-                  setBookingsSearch('')
-                  setBookingsPage(1)
-                }}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-black text-base leading-none"
-                aria-label={t('bookings.form.close')}
-              >
-                ×
-              </button>
-            )}
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
-            <div className="flex flex-col gap-1">
-              <label htmlFor="bookings-status-filter" className="text-xs md:text-sm font-medium text-black">
-                {t('bookings.filter')}
-              </label>
-              <select
-                id="bookings-status-filter"
-                value={bookingsFilter}
-                onChange={(e) => {
-                  setBookingsFilter(e.target.value)
-                  setBookingsPage(1)
-                }}
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm text-black bg-white"
-              >
-                <option value="all">{t('bookings.all')}</option>
-                <option value="PENDING">{t('bookings.status.pending')}</option>
-                <option value="CONFIRMED">{t('bookings.status.confirmed')}</option>
-                <option value="PICKED_UP">{t('bookings.status.picked_up')}</option>
-                <option value="RETURNED">{t('bookings.status.returned')}</option>
-                <option value="COMPLETED">{t('bookings.status.completed')}</option>
-                <option value="CANCELLED">{t('bookings.status.cancelled')}</option>
-                <option value="NO_SHOW">{t('bookings.status.no_show')}</option>
-              </select>
-            </div>
-            <div className="flex flex-col gap-1">
-              <label htmlFor="bookings-payment-filter" className="text-xs md:text-sm font-medium text-black">
-                {t('bookings.paymentStatus.label')}
-              </label>
-              <select
-                id="bookings-payment-filter"
-                value={bookingsPaymentFilter}
-                onChange={(e) => {
-                  setBookingsPaymentFilter(e.target.value)
-                  setBookingsPage(1)
-                }}
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm text-black bg-white"
-              >
-                <option value="all">{t('bookings.paymentStatus.all')}</option>
-                <option value="UNPAID">{t('bookings.paymentStatus.unpaid')}</option>
-                <option value="PAID">{t('bookings.paymentStatus.paid')}</option>
-              </select>
-            </div>
-            <div className="flex flex-col gap-1">
-              <label htmlFor="bookings-date-from" className="text-xs md:text-sm font-medium text-black">
-                {t('bookings.dateFrom')}
-              </label>
-              <input
-                id="bookings-date-from"
-                type="date"
-                value={bookingsDateFrom}
-                max={bookingsDateTo || undefined}
-                onChange={(e) => {
-                  const val = e.target.value
-                  setBookingsDateFrom(val)
-                  if (isValidFilterYmd(val) && isValidFilterYmd(bookingsDateTo) && val > bookingsDateTo) {
-                    setBookingsDateTo(val)
-                  }
-                  setBookingsPage(1)
-                }}
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm text-black bg-white"
-              />
-            </div>
-            <div className="flex flex-col gap-1">
-              <label htmlFor="bookings-date-to" className="text-xs md:text-sm font-medium text-black">
-                {t('bookings.dateTo')}
-              </label>
-              <input
-                id="bookings-date-to"
-                type="date"
-                value={bookingsDateTo}
-                min={bookingsDateFrom || undefined}
-                onChange={(e) => {
-                  const val = e.target.value
-                  setBookingsDateTo(val)
-                  if (isValidFilterYmd(val) && isValidFilterYmd(bookingsDateFrom) && val < bookingsDateFrom) {
-                    setBookingsDateFrom(val)
-                  }
-                  setBookingsPage(1)
-                }}
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm text-black bg-white"
-              />
-            </div>
-            <div className="flex flex-col gap-1">
-              <label htmlFor="bookings-sort" className="text-xs md:text-sm font-medium text-black">
-                {t('bookings.sortBy')}
-              </label>
-              <select
-                id="bookings-sort"
-                value={bookingsSort}
-                onChange={(e) => {
-                  setBookingsSort(e.target.value as AdminSortOption)
-                  setBookingsPage(1)
-                }}
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm text-black bg-white"
-              >
-                <option value="upcoming">{t('bookings.sort.upcoming')}</option>
-                <option value="created_desc">{t('bookings.sort.createdDesc')}</option>
-                <option value="date_asc">{t('bookings.sort.dateAsc')}</option>
-                <option value="date_desc">{t('bookings.sort.dateDesc')}</option>
-              </select>
-            </div>
-            <div className="flex items-center gap-2 flex-wrap">
-              {(bookingsFilter !== 'all' || bookingsPaymentFilter !== 'all' || bookingsDateFrom || bookingsDateTo || bookingsSort !== 'upcoming' || bookingsSearchInput) && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setBookingsFilter('all')
-                    setBookingsPaymentFilter('all')
-                    setBookingsDateFrom('')
-                    setBookingsDateTo('')
-                    setBookingsSort('upcoming')
-                    setBookingsSearchInput('')
-                    setBookingsSearch('')
-                    setBookingsPage(1)
-                  }}
-                  className="text-sm px-3 py-2 rounded-lg border border-[#08964c] text-[#08964c] hover:bg-emerald-50 font-medium whitespace-nowrap"
-                >
-                  {t('bookings.resetFilters')}
-                </button>
-              )}
-            </div>
-          </div>
-          <div className="flex items-center gap-2 flex-wrap">
-            {[
-              { key: 'today', label: t('bookings.today'), start: getTbilisiDateYmd(0), end: getTbilisiDateYmd(0) },
-              { key: 'tomorrow', label: t('bookings.tomorrow'), start: getTbilisiDateYmd(1), end: getTbilisiDateYmd(1) },
-              { key: 'next7Days', label: t('bookings.next7Days'), start: getTbilisiDateYmd(0), end: getTbilisiDateYmd(6) },
-            ].map((preset) => {
-              const isActive = bookingsDateFrom === preset.start && bookingsDateTo === preset.end
-              return (
-                <button
-                  key={preset.key}
-                  type="button"
-                  onClick={() => {
-                    setBookingsDateFrom(preset.start)
-                    setBookingsDateTo(preset.end)
-                    setBookingsPage(1)
-                  }}
-                  className={`text-xs md:text-sm px-3 py-1 rounded-full border font-medium transition-colors ${
-                    isActive
-                      ? 'bg-[#08964c] text-white border-[#08964c]'
-                      : 'bg-gray-50 text-black border-gray-200 hover:bg-gray-100'
-                  }`}
-                >
-                  {preset.label}
-                </button>
-              )
-            })}
-          </div>
-        </div>
+        {(() => {
+          const hasPendingBookingChanges = !areBookingsFiltersEqual(
+            { ...bookingsDraft, search: bookingsDraft.search.trim() },
+            bookingsApplied,
+          )
+          const hasAnyBookingFilters =
+            !areBookingsFiltersEqual(bookingsDraft, DEFAULT_BOOKINGS_FILTERS) ||
+            !areBookingsFiltersEqual(bookingsApplied, DEFAULT_BOOKINGS_FILTERS)
+          return (
+            <form
+              onSubmit={handleApplyBookingsFilters}
+              className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 mb-4 space-y-3"
+            >
+              <div className="relative">
+                <FilterSearchIcon className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={bookingsDraft.search}
+                  onChange={(e) => handleBookingsSearchChange(e.target.value)}
+                  placeholder={t('bookings.searchPlaceholder')}
+                  aria-label={t('bookings.searchPlaceholder')}
+                  className="w-full h-10 border border-gray-300 rounded-lg pl-9 pr-10 text-sm text-black bg-white focus:outline-none focus:border-[#08964c] focus:ring-2 focus:ring-emerald-100"
+                />
+                {bookingsDraft.search && (
+                  <button
+                    type="button"
+                    onClick={() => handleBookingsSearchChange('')}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 h-7 w-7 inline-flex items-center justify-center rounded-full text-gray-500 hover:text-gray-900 hover:bg-gray-100 transition-colors cursor-pointer"
+                    aria-label={t('bookings.form.close')}
+                  >
+                    <FilterClearIcon />
+                  </button>
+                )}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+                <div className="flex flex-col gap-1">
+                  <label htmlFor="bookings-status-filter" className="text-xs font-medium text-gray-700">
+                    {t('bookings.filter')}
+                  </label>
+                  <select
+                    id="bookings-status-filter"
+                    value={bookingsDraft.status}
+                    onChange={(e) => setBookingsDraft((prev) => ({ ...prev, status: e.target.value }))}
+                    className="w-full h-10 border border-gray-300 rounded-lg px-3 text-sm text-black bg-white focus:outline-none focus:border-[#08964c] focus:ring-2 focus:ring-emerald-100"
+                  >
+                    <option value="all">{t('bookings.all')}</option>
+                    <option value="PENDING">{t('bookings.status.pending')}</option>
+                    <option value="CONFIRMED">{t('bookings.status.confirmed')}</option>
+                    <option value="PICKED_UP">{t('bookings.status.picked_up')}</option>
+                    <option value="RETURNED">{t('bookings.status.returned')}</option>
+                    <option value="COMPLETED">{t('bookings.status.completed')}</option>
+                    <option value="CANCELLED">{t('bookings.status.cancelled')}</option>
+                    <option value="NO_SHOW">{t('bookings.status.no_show')}</option>
+                  </select>
+                </div>
+                <div className="flex flex-col gap-1">
+                  <label htmlFor="bookings-payment-filter" className="text-xs font-medium text-gray-700">
+                    {t('bookings.paymentStatus.label')}
+                  </label>
+                  <select
+                    id="bookings-payment-filter"
+                    value={bookingsDraft.paymentStatus}
+                    onChange={(e) => setBookingsDraft((prev) => ({ ...prev, paymentStatus: e.target.value }))}
+                    className="w-full h-10 border border-gray-300 rounded-lg px-3 text-sm text-black bg-white focus:outline-none focus:border-[#08964c] focus:ring-2 focus:ring-emerald-100"
+                  >
+                    <option value="all">{t('bookings.paymentStatus.all')}</option>
+                    <option value="UNPAID">{t('bookings.paymentStatus.unpaid')}</option>
+                    <option value="PAID">{t('bookings.paymentStatus.paid')}</option>
+                  </select>
+                </div>
+                <div className="flex flex-col gap-1">
+                  <label htmlFor="bookings-date-from" className="text-xs font-medium text-gray-700">
+                    {t('bookings.dateFrom')}
+                  </label>
+                  <input
+                    id="bookings-date-from"
+                    type="date"
+                    value={bookingsDraft.dateFrom}
+                    onChange={(e) => setBookingsDraft((prev) => ({ ...prev, dateFrom: e.target.value }))}
+                    className="w-full h-10 border border-gray-300 rounded-lg px-3 text-sm text-black bg-white focus:outline-none focus:border-[#08964c] focus:ring-2 focus:ring-emerald-100"
+                  />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <label htmlFor="bookings-date-to" className="text-xs font-medium text-gray-700">
+                    {t('bookings.dateTo')}
+                  </label>
+                  <input
+                    id="bookings-date-to"
+                    type="date"
+                    value={bookingsDraft.dateTo}
+                    onChange={(e) => setBookingsDraft((prev) => ({ ...prev, dateTo: e.target.value }))}
+                    className="w-full h-10 border border-gray-300 rounded-lg px-3 text-sm text-black bg-white focus:outline-none focus:border-[#08964c] focus:ring-2 focus:ring-emerald-100"
+                  />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <label htmlFor="bookings-sort" className="text-xs font-medium text-gray-700">
+                    {t('bookings.sortBy')}
+                  </label>
+                  <select
+                    id="bookings-sort"
+                    value={bookingsDraft.sort}
+                    onChange={(e) =>
+                      setBookingsDraft((prev) => ({ ...prev, sort: e.target.value as AdminSortOption }))
+                    }
+                    className="w-full h-10 border border-gray-300 rounded-lg px-3 text-sm text-black bg-white focus:outline-none focus:border-[#08964c] focus:ring-2 focus:ring-emerald-100"
+                  >
+                    <option value="upcoming">{t('bookings.sort.upcoming')}</option>
+                    <option value="created_desc">{t('bookings.sort.createdDesc')}</option>
+                    <option value="date_asc">{t('bookings.sort.dateAsc')}</option>
+                    <option value="date_desc">{t('bookings.sort.dateDesc')}</option>
+                  </select>
+                </div>
+              </div>
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-3 border-t border-gray-100">
+                <div className="flex items-center gap-2 flex-wrap">
+                  {[
+                    { key: 'today', label: t('bookings.today'), start: getTbilisiDateYmd(0), end: getTbilisiDateYmd(0) },
+                    { key: 'tomorrow', label: t('bookings.tomorrow'), start: getTbilisiDateYmd(1), end: getTbilisiDateYmd(1) },
+                    { key: 'next7Days', label: t('bookings.next7Days'), start: getTbilisiDateYmd(0), end: getTbilisiDateYmd(6) },
+                  ].map((preset) => {
+                    const isActive =
+                      bookingsDraft.dateFrom === preset.start && bookingsDraft.dateTo === preset.end
+                    return (
+                      <button
+                        key={preset.key}
+                        type="button"
+                        onClick={() =>
+                          setBookingsDraft((prev) => ({
+                            ...prev,
+                            dateFrom: preset.start,
+                            dateTo: preset.end,
+                          }))
+                        }
+                        className={`text-xs md:text-sm px-3 py-1.5 rounded-full border font-medium transition-colors cursor-pointer ${
+                          isActive
+                            ? 'bg-[#08964c] text-white border-[#08964c]'
+                            : 'bg-gray-50 text-black border-gray-200 hover:bg-gray-100'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    )
+                  })}
+                </div>
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  {hasAnyBookingFilters && (
+                    <button
+                      type="button"
+                      onClick={handleResetBookingsFilters}
+                      className="h-10 inline-flex items-center justify-center px-3.5 rounded-lg border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 hover:border-gray-400 text-sm font-medium whitespace-nowrap cursor-pointer transition-colors"
+                    >
+                      {t('bookings.resetFilters')}
+                    </button>
+                  )}
+                  <button
+                    type="submit"
+                    className={`h-10 inline-flex items-center justify-center gap-2 px-5 rounded-lg bg-[#08964c] text-white hover:bg-[#067a3e] text-sm font-semibold whitespace-nowrap cursor-pointer shadow-xs transition-all ${
+                      hasPendingBookingChanges ? 'ring-2 ring-emerald-300 ring-offset-1' : ''
+                    }`}
+                  >
+                    <FilterSearchIcon />
+                    <span>{t('bookings.find')}</span>
+                  </button>
+                </div>
+              </div>
+            </form>
+          )
+        })()}
 
         <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 md:p-6">
           {selectedBookingIds.size > 0 && (
@@ -5585,15 +5830,15 @@ const AdminPage = () => {
           </div>
         </div>
 
-        <div className="mb-4 flex flex-col sm:flex-row items-start sm:items-center gap-2 sm:gap-4">
-          <label className="text-sm md:text-base font-medium text-black whitespace-nowrap">{t('equipment.filter')}:</label>
+        <form
+          onSubmit={handleApplyEquipmentFilter}
+          className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 mb-4 flex flex-col sm:flex-row sm:items-center gap-3 flex-wrap"
+        >
+          <label className="text-sm font-medium text-gray-700 whitespace-nowrap">{t('equipment.filter')}:</label>
           <select
-            value={equipmentFilter}
-            onChange={(e) => {
-              setEquipmentFilter(e.target.value)
-              setEquipmentPage(1)
-            }}
-            className="w-full sm:w-auto border border-gray-300 rounded-lg px-3 md:px-4 py-2 text-sm md:text-base text-black"
+            value={equipmentFilterDraft}
+            onChange={(e) => setEquipmentFilterDraft(e.target.value)}
+            className="w-full sm:w-auto sm:min-w-[240px] h-10 border border-gray-300 rounded-lg px-3 text-sm text-black bg-white focus:outline-none focus:border-[#08964c] focus:ring-2 focus:ring-emerald-100"
           >
             <option value="all">{t('equipment.all')}</option>
             <option value="SKI">{t('equipment.types.SKI')}</option>
@@ -5620,7 +5865,27 @@ const AdminPage = () => {
             <option value="SPLITBOARD_SETUP">{t('equipment.types.SPLITBOARD_SETUP')}</option>
             <option value="REPAIR_SERVICE">{t('equipment.types.REPAIR_SERVICE')}</option>
           </select>
-        </div>
+          <div className="sm:ml-auto flex flex-wrap items-center justify-end gap-2">
+            {(equipmentFilterDraft !== 'all' || equipmentFilter !== 'all') && (
+              <button
+                type="button"
+                onClick={handleResetEquipmentFilter}
+                className="h-10 inline-flex items-center justify-center px-3.5 rounded-lg border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 hover:border-gray-400 text-sm font-medium whitespace-nowrap cursor-pointer transition-colors"
+              >
+                {t('bookings.resetFilters')}
+              </button>
+            )}
+            <button
+              type="submit"
+              className={`h-10 inline-flex items-center justify-center gap-2 px-5 rounded-lg bg-[#08964c] text-white hover:bg-[#067a3e] text-sm font-semibold whitespace-nowrap cursor-pointer shadow-xs transition-all ${
+                equipmentFilterDraft !== equipmentFilter ? 'ring-2 ring-emerald-300 ring-offset-1' : ''
+              }`}
+            >
+              <FilterSearchIcon />
+              <span>{t('equipment.find')}</span>
+            </button>
+          </div>
+        </form>
 
         <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 md:p-6">
           {/* Mobile Cards */}
@@ -5988,174 +6253,169 @@ const AdminPage = () => {
           onUpdateDates={handleUpdateLessonBlockedDates}
         />
 
-        <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 mb-4 flex flex-col gap-3">
-          <div className="relative">
-            <input
-              type="search"
-              value={lessonsSearchInput}
-              onChange={(e) => setLessonsSearchInput(e.target.value)}
-              placeholder={t('lessons.searchPlaceholder')}
-              aria-label={t('lessons.searchPlaceholder')}
-              className="w-full border border-gray-300 rounded-lg pl-3 pr-9 py-2 text-sm text-black bg-white"
-            />
-            {lessonsSearchInput && (
-              <button
-                type="button"
-                onClick={() => {
-                  setLessonsSearchInput('')
-                  setLessonsSearch('')
-                  setLessonsPage(1)
-                }}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-black text-base leading-none"
-                aria-label={t('bookings.form.close')}
-              >
-                ×
-              </button>
-            )}
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
-            <div className="flex flex-col gap-1">
-              <label htmlFor="lessons-status-filter" className="text-xs md:text-sm font-medium text-black">
-                {t('lessons.filter')}
-              </label>
-              <select
-                id="lessons-status-filter"
-                value={lessonsFilter}
-                onChange={(e) => {
-                  setLessonsFilter(e.target.value)
-                  setLessonsPage(1)
-                }}
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm text-black bg-white"
-              >
-                <option value="all">{t('lessons.all')}</option>
-                <option value="PENDING">{t('lessons.status.pending')}</option>
-                <option value="CONFIRMED">{t('lessons.status.confirmed')}</option>
-                <option value="CANCELLED">{t('lessons.status.cancelled')}</option>
-                <option value="COMPLETED">{t('lessons.status.completed')}</option>
-              </select>
-            </div>
-            <div className="flex flex-col gap-1">
-              <label htmlFor="lessons-date-from" className="text-xs md:text-sm font-medium text-black">
-                {t('lessons.dateFrom')}
-              </label>
-              <input
-                id="lessons-date-from"
-                type="date"
-                value={lessonsDateFrom}
-                max={lessonsDateTo || undefined}
-                onChange={(e) => {
-                  const val = e.target.value
-                  setLessonsDateFrom(val)
-                  if (isValidFilterYmd(val) && isValidFilterYmd(lessonsDateTo) && val > lessonsDateTo) {
-                    setLessonsDateTo(val)
-                  }
-                  setLessonsPage(1)
-                }}
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm text-black bg-white"
-              />
-            </div>
-            <div className="flex flex-col gap-1">
-              <label htmlFor="lessons-date-to" className="text-xs md:text-sm font-medium text-black">
-                {t('lessons.dateTo')}
-              </label>
-              <input
-                id="lessons-date-to"
-                type="date"
-                value={lessonsDateTo}
-                min={lessonsDateFrom || undefined}
-                onChange={(e) => {
-                  const val = e.target.value
-                  setLessonsDateTo(val)
-                  if (isValidFilterYmd(val) && isValidFilterYmd(lessonsDateFrom) && val < lessonsDateFrom) {
-                    setLessonsDateFrom(val)
-                  }
-                  setLessonsPage(1)
-                }}
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm text-black bg-white"
-              />
-            </div>
-            <div className="flex flex-col gap-1">
-              <label htmlFor="lessons-sort" className="text-xs md:text-sm font-medium text-black">
-                {t('lessons.sortBy')}
-              </label>
-              <select
-                id="lessons-sort"
-                value={lessonsSort}
-                onChange={(e) => {
-                  setLessonsSort(e.target.value as AdminSortOption)
-                  setLessonsPage(1)
-                }}
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm text-black bg-white"
-              >
-                <option value="upcoming">{t('lessons.sort.upcoming')}</option>
-                <option value="created_desc">{t('lessons.sort.createdDesc')}</option>
-                <option value="date_asc">{t('lessons.sort.dateAsc')}</option>
-                <option value="date_desc">{t('lessons.sort.dateDesc')}</option>
-              </select>
-            </div>
-            <div className="flex items-center gap-2 flex-wrap">
-              {(lessonsFilter !== 'all' || lessonsUnassignedOnly || lessonsDateFrom || lessonsDateTo || lessonsSort !== 'upcoming' || lessonsSearchInput) && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setLessonsFilter('all')
-                    setLessonsUnassignedOnly(false)
-                    setLessonsDateFrom('')
-                    setLessonsDateTo('')
-                    setLessonsSort('upcoming')
-                    setLessonsSearchInput('')
-                    setLessonsSearch('')
-                    setLessonsPage(1)
-                  }}
-                  className="text-sm px-3 py-2 rounded-lg border border-[#08964c] text-[#08964c] hover:bg-emerald-50 font-medium whitespace-nowrap"
-                >
-                  {t('lessons.resetFilters')}
-                </button>
-              )}
-            </div>
-          </div>
-          <div className="flex items-center gap-2 flex-wrap">
-            {[
-              { key: 'today', label: t('lessons.today'), start: getTbilisiDateYmd(0), end: getTbilisiDateYmd(0) },
-              { key: 'tomorrow', label: t('lessons.tomorrow'), start: getTbilisiDateYmd(1), end: getTbilisiDateYmd(1) },
-              { key: 'next7Days', label: t('lessons.next7Days'), start: getTbilisiDateYmd(0), end: getTbilisiDateYmd(6) },
-            ].map((preset) => {
-              const isActive = lessonsDateFrom === preset.start && lessonsDateTo === preset.end
-              return (
-                <button
-                  key={preset.key}
-                  type="button"
-                  onClick={() => {
-                    setLessonsDateFrom(preset.start)
-                    setLessonsDateTo(preset.end)
-                    setLessonsPage(1)
-                  }}
-                  className={`text-xs md:text-sm px-3 py-1 rounded-full border font-medium transition-colors ${
-                    isActive
-                      ? 'bg-[#08964c] text-white border-[#08964c]'
-                      : 'bg-gray-50 text-black border-gray-200 hover:bg-gray-100'
-                  }`}
-                >
-                  {preset.label}
-                </button>
-              )
-            })}
-            <button
-              type="button"
-              onClick={() => {
-                setLessonsUnassignedOnly((prev) => !prev)
-                setLessonsPage(1)
-              }}
-              className={`text-xs md:text-sm px-3 py-1 rounded-full border font-medium transition-colors ${
-                lessonsUnassignedOnly
-                  ? 'bg-amber-500 text-white border-amber-500'
-                  : 'bg-amber-50 text-amber-900 border-amber-200 hover:bg-amber-100'
-              }`}
+        {(() => {
+          const hasPendingLessonChanges = !areLessonsFiltersEqual(
+            { ...lessonsDraft, search: lessonsDraft.search.trim() },
+            lessonsApplied,
+          )
+          const hasAnyLessonFilters =
+            !areLessonsFiltersEqual(lessonsDraft, DEFAULT_LESSONS_FILTERS) ||
+            !areLessonsFiltersEqual(lessonsApplied, DEFAULT_LESSONS_FILTERS)
+          return (
+            <form
+              onSubmit={handleApplyLessonsFilters}
+              className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 mb-4 space-y-3"
             >
-              {t('lessons.unassignedOnly')}
-            </button>
-          </div>
-        </div>
+              <div className="relative">
+                <FilterSearchIcon className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={lessonsDraft.search}
+                  onChange={(e) => handleLessonsSearchChange(e.target.value)}
+                  placeholder={t('lessons.searchPlaceholder')}
+                  aria-label={t('lessons.searchPlaceholder')}
+                  className="w-full h-10 border border-gray-300 rounded-lg pl-9 pr-10 text-sm text-black bg-white focus:outline-none focus:border-[#08964c] focus:ring-2 focus:ring-emerald-100"
+                />
+                {lessonsDraft.search && (
+                  <button
+                    type="button"
+                    onClick={() => handleLessonsSearchChange('')}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 h-7 w-7 inline-flex items-center justify-center rounded-full text-gray-500 hover:text-gray-900 hover:bg-gray-100 transition-colors cursor-pointer"
+                    aria-label={t('bookings.form.close')}
+                  >
+                    <FilterClearIcon />
+                  </button>
+                )}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
+                <div className="flex flex-col gap-1">
+                  <label htmlFor="lessons-status-filter" className="text-xs font-medium text-gray-700">
+                    {t('lessons.filter')}
+                  </label>
+                  <select
+                    id="lessons-status-filter"
+                    value={lessonsDraft.status}
+                    onChange={(e) => setLessonsDraft((prev) => ({ ...prev, status: e.target.value }))}
+                    className="w-full h-10 border border-gray-300 rounded-lg px-3 text-sm text-black bg-white focus:outline-none focus:border-[#08964c] focus:ring-2 focus:ring-emerald-100"
+                  >
+                    <option value="all">{t('lessons.all')}</option>
+                    <option value="PENDING">{t('lessons.status.pending')}</option>
+                    <option value="CONFIRMED">{t('lessons.status.confirmed')}</option>
+                    <option value="CANCELLED">{t('lessons.status.cancelled')}</option>
+                    <option value="COMPLETED">{t('lessons.status.completed')}</option>
+                  </select>
+                </div>
+                <div className="flex flex-col gap-1">
+                  <label htmlFor="lessons-date-from" className="text-xs font-medium text-gray-700">
+                    {t('lessons.dateFrom')}
+                  </label>
+                  <input
+                    id="lessons-date-from"
+                    type="date"
+                    value={lessonsDraft.dateFrom}
+                    onChange={(e) => setLessonsDraft((prev) => ({ ...prev, dateFrom: e.target.value }))}
+                    className="w-full h-10 border border-gray-300 rounded-lg px-3 text-sm text-black bg-white focus:outline-none focus:border-[#08964c] focus:ring-2 focus:ring-emerald-100"
+                  />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <label htmlFor="lessons-date-to" className="text-xs font-medium text-gray-700">
+                    {t('lessons.dateTo')}
+                  </label>
+                  <input
+                    id="lessons-date-to"
+                    type="date"
+                    value={lessonsDraft.dateTo}
+                    onChange={(e) => setLessonsDraft((prev) => ({ ...prev, dateTo: e.target.value }))}
+                    className="w-full h-10 border border-gray-300 rounded-lg px-3 text-sm text-black bg-white focus:outline-none focus:border-[#08964c] focus:ring-2 focus:ring-emerald-100"
+                  />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <label htmlFor="lessons-sort" className="text-xs font-medium text-gray-700">
+                    {t('lessons.sortBy')}
+                  </label>
+                  <select
+                    id="lessons-sort"
+                    value={lessonsDraft.sort}
+                    onChange={(e) =>
+                      setLessonsDraft((prev) => ({ ...prev, sort: e.target.value as AdminSortOption }))
+                    }
+                    className="w-full h-10 border border-gray-300 rounded-lg px-3 text-sm text-black bg-white focus:outline-none focus:border-[#08964c] focus:ring-2 focus:ring-emerald-100"
+                  >
+                    <option value="upcoming">{t('lessons.sort.upcoming')}</option>
+                    <option value="created_desc">{t('lessons.sort.createdDesc')}</option>
+                    <option value="date_asc">{t('lessons.sort.dateAsc')}</option>
+                    <option value="date_desc">{t('lessons.sort.dateDesc')}</option>
+                  </select>
+                </div>
+              </div>
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-3 border-t border-gray-100">
+                <div className="flex items-center gap-2 flex-wrap">
+                  {[
+                    { key: 'today', label: t('lessons.today'), start: getTbilisiDateYmd(0), end: getTbilisiDateYmd(0) },
+                    { key: 'tomorrow', label: t('lessons.tomorrow'), start: getTbilisiDateYmd(1), end: getTbilisiDateYmd(1) },
+                    { key: 'next7Days', label: t('lessons.next7Days'), start: getTbilisiDateYmd(0), end: getTbilisiDateYmd(6) },
+                  ].map((preset) => {
+                    const isActive =
+                      lessonsDraft.dateFrom === preset.start && lessonsDraft.dateTo === preset.end
+                    return (
+                      <button
+                        key={preset.key}
+                        type="button"
+                        onClick={() =>
+                          setLessonsDraft((prev) => ({
+                            ...prev,
+                            dateFrom: preset.start,
+                            dateTo: preset.end,
+                          }))
+                        }
+                        className={`text-xs md:text-sm px-3 py-1.5 rounded-full border font-medium transition-colors cursor-pointer ${
+                          isActive
+                            ? 'bg-[#08964c] text-white border-[#08964c]'
+                            : 'bg-gray-50 text-black border-gray-200 hover:bg-gray-100'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    )
+                  })}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setLessonsDraft((prev) => ({ ...prev, unassignedOnly: !prev.unassignedOnly }))
+                    }
+                    className={`text-xs md:text-sm px-3 py-1.5 rounded-full border font-medium transition-colors cursor-pointer ${
+                      lessonsDraft.unassignedOnly
+                        ? 'bg-amber-500 text-white border-amber-500'
+                        : 'bg-amber-50 text-amber-900 border-amber-200 hover:bg-amber-100'
+                    }`}
+                  >
+                    {t('lessons.unassignedOnly')}
+                  </button>
+                </div>
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  {hasAnyLessonFilters && (
+                    <button
+                      type="button"
+                      onClick={handleResetLessonsFilters}
+                      className="h-10 inline-flex items-center justify-center px-3.5 rounded-lg border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 hover:border-gray-400 text-sm font-medium whitespace-nowrap cursor-pointer transition-colors"
+                    >
+                      {t('lessons.resetFilters')}
+                    </button>
+                  )}
+                  <button
+                    type="submit"
+                    className={`h-10 inline-flex items-center justify-center gap-2 px-5 rounded-lg bg-[#08964c] text-white hover:bg-[#067a3e] text-sm font-semibold whitespace-nowrap cursor-pointer shadow-xs transition-all ${
+                      hasPendingLessonChanges ? 'ring-2 ring-emerald-300 ring-offset-1' : ''
+                    }`}
+                  >
+                    <FilterSearchIcon />
+                    <span>{t('lessons.find')}</span>
+                  </button>
+                </div>
+              </div>
+            </form>
+          )
+        })()}
 
         <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 md:p-6">
           {selectedLessonIds.size > 0 && (
@@ -6620,31 +6880,52 @@ const AdminPage = () => {
           <p className="text-sm md:text-base text-black">{t('customers.subtitle')}</p>
         </div>
 
-        <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 mb-4">
-          <div className="relative">
+        <form
+          onSubmit={handleApplyCustomersSearch}
+          className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 mb-4 flex flex-col sm:flex-row sm:items-center gap-2.5"
+        >
+          <div className="relative flex-1">
+            <FilterSearchIcon className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
-              type="search"
+              type="text"
               value={customersSearchInput}
-              onChange={(e) => setCustomersSearchInput(e.target.value)}
+              onChange={(e) => handleCustomersSearchChange(e.target.value)}
               placeholder={t('customers.searchPlaceholder')}
               aria-label={t('customers.searchPlaceholder')}
-              className="w-full border border-gray-300 rounded-lg pl-3 pr-9 py-2 text-sm text-black bg-white"
+              className="w-full h-10 border border-gray-300 rounded-lg pl-9 pr-10 text-sm text-black bg-white focus:outline-none focus:border-[#08964c] focus:ring-2 focus:ring-emerald-100"
             />
             {customersSearchInput && (
               <button
                 type="button"
-                onClick={() => {
-                  setCustomersSearchInput('')
-                  setCustomersSearch('')
-                }}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-black text-base leading-none"
+                onClick={() => handleCustomersSearchChange('')}
+                className="absolute right-2 top-1/2 -translate-y-1/2 h-7 w-7 inline-flex items-center justify-center rounded-full text-gray-500 hover:text-gray-900 hover:bg-gray-100 transition-colors cursor-pointer"
                 aria-label={t('bookings.form.close')}
               >
-                ×
+                <FilterClearIcon />
               </button>
             )}
           </div>
-        </div>
+          <div className="flex items-center justify-end gap-2">
+            {(customersSearchInput || customersSearch) && (
+              <button
+                type="button"
+                onClick={handleResetCustomersSearch}
+                className="h-10 inline-flex items-center justify-center px-3.5 rounded-lg border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 hover:border-gray-400 text-sm font-medium whitespace-nowrap cursor-pointer transition-colors"
+              >
+                {t('bookings.resetFilters')}
+              </button>
+            )}
+            <button
+              type="submit"
+              className={`h-10 inline-flex items-center justify-center gap-2 px-5 rounded-lg bg-[#08964c] text-white hover:bg-[#067a3e] text-sm font-semibold whitespace-nowrap cursor-pointer shadow-xs transition-all ${
+                customersSearchInput.trim() !== customersSearch ? 'ring-2 ring-emerald-300 ring-offset-1' : ''
+              }`}
+            >
+              <FilterSearchIcon />
+              <span>{t('customers.find')}</span>
+            </button>
+          </div>
+        </form>
 
         <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 md:p-6">
           {/* Mobile Cards */}
@@ -6912,11 +7193,18 @@ const AdminPage = () => {
       t('guestsCalendar.month5'), t('guestsCalendar.month6'), t('guestsCalendar.month7'), t('guestsCalendar.month8'),
       t('guestsCalendar.month9'), t('guestsCalendar.month10'), t('guestsCalendar.month11'), t('guestsCalendar.month12'),
     ]
-    const useRange = Boolean(guestsCalendarDateFrom && guestsCalendarDateTo)
-    let dateKeys: string[] = []
-    if (useRange) {
-      const from = new Date(guestsCalendarDateFrom + 'T00:00:00.000Z')
-      const to = new Date(guestsCalendarDateTo + 'T00:00:00.000Z')
+    const appliedRange =
+      guestsCalendarApplied.dateFrom || guestsCalendarApplied.dateTo
+        ? normalizeFilterDateRange(
+            guestsCalendarApplied.dateFrom || guestsCalendarApplied.dateTo,
+            guestsCalendarApplied.dateTo || guestsCalendarApplied.dateFrom,
+          )
+        : null
+    const useRange = Boolean(appliedRange?.dateFrom && appliedRange?.dateTo)
+    const dateKeys: string[] = []
+    if (useRange && appliedRange) {
+      const from = new Date(appliedRange.dateFrom + 'T00:00:00.000Z')
+      const to = new Date(appliedRange.dateTo + 'T00:00:00.000Z')
       const current = new Date(from)
       let count = 0
       while (current <= to && count < 93) {
@@ -6928,15 +7216,21 @@ const AdminPage = () => {
         count += 1
       }
     } else {
-      const daysInMonth = new Date(guestsCalendarYear, guestsCalendarMonth, 0).getDate()
+      const daysInMonth = new Date(guestsCalendarApplied.year, guestsCalendarApplied.month, 0).getDate()
       for (let d = 1; d <= daysInMonth; d++) {
-        dateKeys.push(`${guestsCalendarYear}-${String(guestsCalendarMonth).padStart(2, '0')}-${String(d).padStart(2, '0')}`)
+        dateKeys.push(
+          `${guestsCalendarApplied.year}-${String(guestsCalendarApplied.month).padStart(2, '0')}-${String(d).padStart(2, '0')}`,
+        )
       }
     }
     const firstDateKey = dateKeys[0]
     const firstDay = firstDateKey
       ? new Date(firstDateKey + 'T00:00:00.000Z').getUTCDay()
-      : new Date(guestsCalendarYear, guestsCalendarMonth - 1, 1).getDay()
+      : new Date(guestsCalendarApplied.year, guestsCalendarApplied.month - 1, 1).getDay()
+    const hasPendingGuestsCalendarChanges = !areGuestsCalendarFiltersEqual(
+      guestsCalendarDraft,
+      guestsCalendarApplied,
+    )
     const weeks: (string | null)[][] = []
     let week: (string | null)[] = []
     for (let i = 0; i < firstDay; i++) week.push(null)
@@ -6960,71 +7254,95 @@ const AdminPage = () => {
         </div>
 
         <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 md:p-6">
-          <div className="flex flex-wrap items-center gap-3 mb-6">
+          <form
+            onSubmit={handleApplyGuestsCalendarFilters}
+            className="flex flex-wrap items-center gap-3 mb-6"
+          >
             <label className="flex items-center gap-2 text-black">
               <span className="text-sm font-medium whitespace-nowrap">{t('guestsCalendar.dateFrom')}</span>
               <input
                 type="date"
-                value={guestsCalendarDateFrom}
-                onChange={(e) => setGuestsCalendarDateFrom(e.target.value)}
-                className="border border-gray-300 rounded-lg px-3 py-2 text-black"
+                value={guestsCalendarDraft.dateFrom}
+                onChange={(e) =>
+                  setGuestsCalendarDraft((prev) => ({ ...prev, dateFrom: e.target.value }))
+                }
+                className="h-10 border border-gray-300 rounded-lg px-3 text-sm text-black bg-white focus:outline-none focus:border-[#08964c] focus:ring-2 focus:ring-emerald-100"
               />
             </label>
             <label className="flex items-center gap-2 text-black">
               <span className="text-sm font-medium whitespace-nowrap">{t('guestsCalendar.dateTo')}</span>
               <input
                 type="date"
-                value={guestsCalendarDateTo}
-                onChange={(e) => setGuestsCalendarDateTo(e.target.value)}
-                className="border border-gray-300 rounded-lg px-3 py-2 text-black"
+                value={guestsCalendarDraft.dateTo}
+                onChange={(e) =>
+                  setGuestsCalendarDraft((prev) => ({ ...prev, dateTo: e.target.value }))
+                }
+                className="h-10 border border-gray-300 rounded-lg px-3 text-sm text-black bg-white focus:outline-none focus:border-[#08964c] focus:ring-2 focus:ring-emerald-100"
               />
             </label>
             <span className="text-sm text-gray-500 hidden sm:inline">{t('guestsCalendar.orMonth')}</span>
             <select
-              value={guestsCalendarMonth}
-              onChange={(e) => {
-                setGuestsCalendarDateFrom('')
-                setGuestsCalendarDateTo('')
-                setGuestsCalendarMonth(Number(e.target.value))
-              }}
-              className="border border-gray-300 rounded-lg px-3 py-2 text-black"
+              value={guestsCalendarDraft.month}
+              onChange={(e) =>
+                setGuestsCalendarDraft((prev) => ({
+                  ...prev,
+                  dateFrom: '',
+                  dateTo: '',
+                  month: Number(e.target.value),
+                }))
+              }
+              className="h-10 border border-gray-300 rounded-lg px-3 text-sm text-black bg-white focus:outline-none focus:border-[#08964c] focus:ring-2 focus:ring-emerald-100"
             >
               {monthNames.map((name, i) => (
                 <option key={i} value={i + 1}>{name}</option>
               ))}
             </select>
             <select
-              value={guestsCalendarYear}
-              onChange={(e) => {
-                setGuestsCalendarDateFrom('')
-                setGuestsCalendarDateTo('')
-                setGuestsCalendarYear(Number(e.target.value))
-              }}
-              className="border border-gray-300 rounded-lg px-3 py-2 text-black"
+              value={guestsCalendarDraft.year}
+              onChange={(e) =>
+                setGuestsCalendarDraft((prev) => ({
+                  ...prev,
+                  dateFrom: '',
+                  dateTo: '',
+                  year: Number(e.target.value),
+                }))
+              }
+              className="h-10 border border-gray-300 rounded-lg px-3 text-sm text-black bg-white focus:outline-none focus:border-[#08964c] focus:ring-2 focus:ring-emerald-100"
             >
-              {[guestsCalendarYear - 2, guestsCalendarYear - 1, guestsCalendarYear, guestsCalendarYear + 1, guestsCalendarYear + 2].map((y) => (
+              {[
+                guestsCalendarDraft.year - 2,
+                guestsCalendarDraft.year - 1,
+                guestsCalendarDraft.year,
+                guestsCalendarDraft.year + 1,
+                guestsCalendarDraft.year + 2,
+              ].map((y) => (
                 <option key={y} value={y}>{y}</option>
               ))}
             </select>
-            {(guestsCalendarDateFrom || guestsCalendarDateTo) && (
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {(guestsCalendarDraft.dateFrom ||
+                guestsCalendarDraft.dateTo ||
+                guestsCalendarApplied.dateFrom ||
+                guestsCalendarApplied.dateTo) && (
+                <button
+                  type="button"
+                  onClick={handleResetGuestsCalendarDates}
+                  className="h-10 inline-flex items-center justify-center px-3.5 rounded-lg border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 hover:border-gray-400 text-sm font-medium whitespace-nowrap cursor-pointer transition-colors"
+                >
+                  {t('bookings.resetFilters')}
+                </button>
+              )}
               <button
-                type="button"
-                onClick={() => {
-                  setGuestsCalendarDateFrom('')
-                  setGuestsCalendarDateTo('')
-                }}
-                className="border border-gray-300 bg-white text-gray-700 px-3 py-2 rounded-lg hover:bg-gray-50 text-sm"
+                type="submit"
+                className={`h-10 inline-flex items-center justify-center gap-2 bg-[#08964c] text-white px-5 rounded-lg hover:bg-[#067a3e] text-sm font-semibold whitespace-nowrap cursor-pointer shadow-xs transition-all ${
+                  hasPendingGuestsCalendarChanges ? 'ring-2 ring-emerald-300 ring-offset-1' : ''
+                }`}
               >
-                {t('bookings.clearFilters')}
+                <FilterSearchIcon />
+                <span>{t('guestsCalendar.find')}</span>
               </button>
-            )}
-            <button
-              onClick={() => fetchGuestsCalendar()}
-              className="bg-[#08964c] text-white px-4 py-2 rounded-lg hover:bg-[#067a3e]"
-            >
-              {t('bookings.applyFilter')}
-            </button>
-          </div>
+            </div>
+          </form>
 
           {guestsCalendarLoading ? (
             <div className="text-center py-12 text-gray-500">{t('bookings.loading')}</div>
@@ -8011,7 +8329,13 @@ const AdminPage = () => {
       case 'lessons':
         return renderLessons()
       case 'specials':
-        return <SpecialsTab onNotificationsRefresh={() => fetchNotifications(false)} />
+        return (
+          <SpecialsTab
+            onNotificationsRefresh={() => fetchNotifications(false)}
+            initialSearch={specialInitialSearch}
+            onInitialSearchHandled={() => setSpecialInitialSearch('')}
+          />
+        )
       case 'equipment':
         return renderEquipment()
       case 'customers':
@@ -8147,16 +8471,14 @@ const AdminPage = () => {
         <GlobalAdminSearch
           onSelectBooking={(bookingNumber, isSpecial) => {
             if (isSpecial) {
+              setSpecialInitialSearch(bookingNumber)
               setActiveTab('specials')
               return
             }
-            setBookingsFilter('all')
-            setBookingsPaymentFilter('all')
-            setBookingsDateFrom('')
-            setBookingsDateTo('')
-            setBookingsSearchInput(bookingNumber)
-            setBookingsSearch(bookingNumber)
-            setBookingsPage(1)
+            applyBookingsFilterValues({
+              ...DEFAULT_BOOKINGS_FILTERS,
+              search: bookingNumber,
+            })
             setActiveTab('bookings')
           }}
           onSelectLesson={openLessonInLessonsTab}
@@ -8165,13 +8487,10 @@ const AdminPage = () => {
             setActiveTab('directVisitors')
           }}
           onSelectTeacher={(teacherName) => {
-            setLessonsFilter('all')
-            setLessonsUnassignedOnly(false)
-            setLessonsDateFrom('')
-            setLessonsDateTo('')
-            setLessonsSearchInput(teacherName)
-            setLessonsSearch(teacherName)
-            setLessonsPage(1)
+            applyLessonsFilterValues({
+              ...DEFAULT_LESSONS_FILTERS,
+              search: teacherName,
+            })
             setActiveTab('lessons')
           }}
         />
@@ -8194,22 +8513,18 @@ const AdminPage = () => {
                 type="button"
                 onClick={() => {
                   if (newBookingBanner.type === 'lesson') {
-                    setLessonsFilter('PENDING')
-                    setLessonsDateFrom('')
-                    setLessonsDateTo('')
-                    setLessonsSearchInput('')
-                    setLessonsSearch('')
-                    setLessonsPage(1)
+                    applyLessonsFilterValues({
+                      ...DEFAULT_LESSONS_FILTERS,
+                      status: 'PENDING',
+                    })
                     setActiveTab('lessons')
                   } else if (newBookingBanner.isSpecial) {
                     setActiveTab('specials')
                   } else {
-                    setBookingsFilter('PENDING')
-                    setBookingsDateFrom('')
-                    setBookingsDateTo('')
-                    setBookingsSearchInput('')
-                    setBookingsSearch('')
-                    setBookingsPage(1)
+                    applyBookingsFilterValues({
+                      ...DEFAULT_BOOKINGS_FILTERS,
+                      status: 'PENDING',
+                    })
                     setActiveTab('bookings')
                   }
                   setNewBookingBanner(null)

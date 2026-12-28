@@ -21,6 +21,7 @@ import {
   type AdminSortOption,
   businessDayEnd,
   businessDayStart,
+  extractPhoneSearchDigits,
   formatTbilisiYmd,
   getTodayTbilisiYmd,
   isYmd,
@@ -245,13 +246,16 @@ export async function GET(request: Request) {
     }
     if (searchTokens.length > 0) {
       for (const token of searchTokens) {
+        const normalizedBookingToken = token.replace(/^#+/, '') || token
+        const phoneDigits = extractPhoneSearchDigits(token)
         whereAnd.push({
           OR: [
-            { bookingNumber: { contains: token, mode: 'insensitive' } },
+            { bookingNumber: { contains: normalizedBookingToken, mode: 'insensitive' } },
             { firstName: { contains: token, mode: 'insensitive' } },
             { lastName: { contains: token, mode: 'insensitive' } },
             { email: { contains: token, mode: 'insensitive' } },
             { phoneNumber: { contains: token, mode: 'insensitive' } },
+            ...(phoneDigits ? [{ phoneNumber: { contains: phoneDigits, mode: 'insensitive' as const } }] : []),
             { personalId: { contains: token, mode: 'insensitive' } },
           ],
         })
@@ -273,16 +277,33 @@ export async function GET(request: Request) {
       }
     }
     if (searchTokens.length > 0) {
-      lessonWhere.AND = searchTokens.map((token) => ({
-        OR: [
-          { bookingNumber: { contains: token, mode: 'insensitive' } },
-          { firstName: { contains: token, mode: 'insensitive' } },
-          { lastName: { contains: token, mode: 'insensitive' } },
-          { email: { contains: token, mode: 'insensitive' } },
-          { phoneNumber: { contains: token, mode: 'insensitive' } },
-          { personalId: { contains: token, mode: 'insensitive' } },
-        ],
-      }))
+      lessonWhere.AND = searchTokens.map((token) => {
+        const normalizedBookingToken = token.replace(/^#+/, '') || token
+        const phoneDigits = extractPhoneSearchDigits(token)
+        return {
+          OR: [
+            { bookingNumber: { contains: normalizedBookingToken, mode: 'insensitive' } },
+            { firstName: { contains: token, mode: 'insensitive' } },
+            { lastName: { contains: token, mode: 'insensitive' } },
+            { email: { contains: token, mode: 'insensitive' } },
+            { phoneNumber: { contains: token, mode: 'insensitive' } },
+            ...(phoneDigits ? [{ phoneNumber: { contains: phoneDigits, mode: 'insensitive' as const } }] : []),
+            { personalId: { contains: token, mode: 'insensitive' } },
+            {
+              lessonTeachers: {
+                some: {
+                  teacher: {
+                    OR: [
+                      { firstname: { contains: token, mode: 'insensitive' } },
+                      { lastname: { contains: token, mode: 'insensitive' } },
+                    ],
+                  },
+                },
+              },
+            },
+          ],
+        }
+      })
     }
 
     if (sort === 'upcoming') {

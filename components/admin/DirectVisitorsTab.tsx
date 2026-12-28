@@ -114,6 +114,40 @@ function parseFormItemsForPreview(rows: EditableItemRow[]): DirectVisitorItem[] 
   })
 }
 
+type DirectVisitorsFilterState = {
+  search: string
+  status: 'all' | DirectVisitorStatusValue
+  dateFrom: string
+  dateTo: string
+}
+
+const DEFAULT_DV_FILTERS: DirectVisitorsFilterState = {
+  search: '',
+  status: 'all',
+  dateFrom: '',
+  dateTo: '',
+}
+
+const DV_YMD_RE = /^(19|20|21)\d{2}-\d{2}-\d{2}$/
+
+function normalizeDvDateRange(rawFrom: string, rawTo: string): { dateFrom: string; dateTo: string } {
+  let dateFrom = DV_YMD_RE.test(rawFrom) ? rawFrom : ''
+  let dateTo = DV_YMD_RE.test(rawTo) ? rawTo : ''
+  if (dateFrom && dateTo && dateFrom > dateTo) {
+    ;[dateFrom, dateTo] = [dateTo, dateFrom]
+  }
+  return { dateFrom, dateTo }
+}
+
+function areDvFiltersEqual(a: DirectVisitorsFilterState, b: DirectVisitorsFilterState): boolean {
+  return (
+    a.search === b.search &&
+    a.status === b.status &&
+    a.dateFrom === b.dateFrom &&
+    a.dateTo === b.dateTo
+  )
+}
+
 type DirectVisitorsTabProps = {
   autoOpenAdd?: boolean
   onAutoOpenAddHandled?: () => void
@@ -151,12 +185,18 @@ export default function DirectVisitorsTab({
   const [statsRefreshKey, setStatsRefreshKey] = useState(0)
 
   // Filters
-  const [searchInput, setSearchInput] = useState('')
-  const [search, setSearch] = useState('')
-  const [statusFilter, setStatusFilter] = useState<'all' | DirectVisitorStatusValue>('all')
-  const [dateFrom, setDateFrom] = useState('')
-  const [dateTo, setDateTo] = useState('')
+  const [draftFilters, setDraftFilters] = useState<DirectVisitorsFilterState>(() => ({
+    ...DEFAULT_DV_FILTERS,
+    search: initialSearch.trim(),
+  }))
+  const [appliedFilters, setAppliedFilters] = useState<DirectVisitorsFilterState>(() => ({
+    ...DEFAULT_DV_FILTERS,
+    search: initialSearch.trim(),
+  }))
+  const initialMountSearchRef = useRef(initialSearch.trim())
+  const [applyVersion, setApplyVersion] = useState(0)
   const [page, setPage] = useState(1)
+  const requestIdRef = useRef(0)
 
   // Modal & Form
   const [showModal, setShowModal] = useState(false)
@@ -288,31 +328,58 @@ export default function DirectVisitorsTab({
     [locale],
   )
 
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setSearch(searchInput.trim())
-      setPage(1)
-    }, 300)
-    return () => clearTimeout(timer)
-  }, [searchInput])
+  const applyFilterValues = useCallback((next: DirectVisitorsFilterState) => {
+    const { dateFrom, dateTo } = normalizeDvDateRange(next.dateFrom, next.dateTo)
+    const normalized: DirectVisitorsFilterState = {
+      search: next.search.trim(),
+      status: next.status,
+      dateFrom,
+      dateTo,
+    }
+    setDraftFilters(normalized)
+    setAppliedFilters(normalized)
+    setPage(1)
+    setApplyVersion((v) => v + 1)
+  }, [])
+
+  const handleApplyFilters = useCallback(
+    (e?: React.FormEvent) => {
+      e?.preventDefault()
+      applyFilterValues(draftFilters)
+    },
+    [applyFilterValues, draftFilters],
+  )
+
+  const handleSearchChange = useCallback(
+    (nextValue: string) => {
+      setDraftFilters((prev) => ({ ...prev, search: nextValue }))
+      if (nextValue.trim() === '' && appliedFilters.search !== '') {
+        setAppliedFilters((prev) => ({ ...prev, search: '' }))
+        setPage(1)
+        setApplyVersion((v) => v + 1)
+      }
+    },
+    [appliedFilters.search],
+  )
 
   const buildFilterQuery = useCallback(
     (includePagination: boolean) => {
       const params = new URLSearchParams()
-      if (statusFilter !== 'all') params.set('status', statusFilter)
-      if (search) params.set('search', search)
-      if (dateFrom) params.set('dateFrom', dateFrom)
-      if (dateTo) params.set('dateTo', dateTo)
+      if (appliedFilters.status !== 'all') params.set('status', appliedFilters.status)
+      if (appliedFilters.search) params.set('search', appliedFilters.search)
+      if (appliedFilters.dateFrom) params.set('dateFrom', appliedFilters.dateFrom)
+      if (appliedFilters.dateTo) params.set('dateTo', appliedFilters.dateTo)
       if (includePagination) {
         params.set('page', String(page))
         params.set('limit', String(PAGE_SIZE))
       }
       return params.toString()
     },
-    [statusFilter, search, dateFrom, dateTo, page],
+    [appliedFilters, page],
   )
 
   const fetchVisitors = useCallback(async () => {
+    const requestId = ++requestIdRef.current
     setLoading(true)
     setError(null)
     try {
@@ -322,20 +389,24 @@ export default function DirectVisitorsTab({
         throw new Error('Failed to load direct visitors')
       }
       const data: VisitorsResponse = await res.json()
+      if (requestId !== requestIdRef.current) return
       setVisitors(data.visitors)
       setSummary(data.summary)
       setPagination(data.pagination)
     } catch (err) {
+      if (requestId !== requestIdRef.current) return
       console.error(err)
       setError(t('directVisitors.errors.loadFailed'))
     } finally {
-      setLoading(false)
+      if (requestId === requestIdRef.current) {
+        setLoading(false)
+      }
     }
   }, [buildFilterQuery, t])
 
   useEffect(() => {
     fetchVisitors()
-  }, [fetchVisitors])
+  }, [fetchVisitors, applyVersion])
 
   const parsedDays = useMemo(
     () => Math.max(1, inclusiveDaysYmd(form.visitDate, form.endDate)),
@@ -377,14 +448,18 @@ export default function DirectVisitorsTab({
   useEffect(() => {
     const trimmed = initialSearch.trim()
     if (!trimmed) return
-    setSearchInput(trimmed)
-    setSearch(trimmed)
-    setStatusFilter('all')
-    setDateFrom('')
-    setDateTo('')
-    setPage(1)
+    if (initialMountSearchRef.current === trimmed) {
+      initialMountSearchRef.current = ''
+      onInitialSearchHandled?.()
+      return
+    }
+    initialMountSearchRef.current = ''
+    applyFilterValues({
+      ...DEFAULT_DV_FILTERS,
+      search: trimmed,
+    })
     onInitialSearchHandled?.()
-  }, [initialSearch, onInitialSearchHandled])
+  }, [initialSearch, onInitialSearchHandled, applyFilterValues])
 
   const openEditModal = (visitor: DirectVisitorDto) => {
     clearStagedPhotos()
@@ -798,13 +873,16 @@ export default function DirectVisitorsTab({
   }
 
   const handleResetFilters = () => {
-    setSearchInput('')
-    setSearch('')
-    setStatusFilter('all')
-    setDateFrom('')
-    setDateTo('')
-    setPage(1)
+    applyFilterValues(DEFAULT_DV_FILTERS)
   }
+
+  const hasPendingFilterChanges = !areDvFiltersEqual(
+    { ...draftFilters, search: draftFilters.search.trim() },
+    appliedFilters,
+  )
+  const hasAnyFilters =
+    !areDvFiltersEqual(draftFilters, DEFAULT_DV_FILTERS) ||
+    !areDvFiltersEqual(appliedFilters, DEFAULT_DV_FILTERS)
 
   return (
     <div className="space-y-6">
@@ -881,32 +959,60 @@ export default function DirectVisitorsTab({
       </div>
 
       {/* Filters */}
-      <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
-          <div className="lg:col-span-2">
+      <form
+        onSubmit={handleApplyFilters}
+        className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 space-y-3"
+      >
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
+          <div className="sm:col-span-2 lg:col-span-4">
             <label className="block text-xs font-medium text-gray-600 mb-1">
               {t('directVisitors.filters.searchLabel')}
             </label>
-            <input
-              type="text"
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              placeholder={t('directVisitors.filters.searchPlaceholder')}
-              className="w-full min-h-[46px] px-3 py-2 text-sm border border-slate-200 rounded-xl text-black focus:outline-none focus:ring-2 focus:ring-[#08964c]"
-            />
+            <div className="relative">
+              <svg
+                className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+              >
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-4.35-4.35m1.85-5.15a7 7 0 11-14 0 7 7 0 0114 0z" />
+              </svg>
+              <input
+                type="text"
+                value={draftFilters.search}
+                onChange={(e) => handleSearchChange(e.target.value)}
+                placeholder={t('directVisitors.filters.searchPlaceholder')}
+                className="w-full min-h-[46px] pl-9 pr-10 py-2 text-sm border border-slate-200 rounded-xl text-black focus:outline-none focus:border-[#08964c] focus:ring-2 focus:ring-emerald-100"
+              />
+              {draftFilters.search && (
+                <button
+                  type="button"
+                  onClick={() => handleSearchChange('')}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 h-7 w-7 inline-flex items-center justify-center rounded-full text-gray-500 hover:text-gray-900 hover:bg-gray-100 transition-colors cursor-pointer"
+                  aria-label={t('directVisitors.dismiss')}
+                >
+                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                  </svg>
+                </button>
+              )}
+            </div>
           </div>
 
-          <div>
+          <div className="lg:col-span-2">
             <label className="block text-xs font-medium text-gray-600 mb-1">
               {t('directVisitors.filters.statusLabel')}
             </label>
             <select
-              value={statusFilter}
-              onChange={(e) => {
-                setStatusFilter(e.target.value as 'all' | DirectVisitorStatusValue)
-                setPage(1)
-              }}
-              className="w-full min-h-[46px] px-3 py-2 text-sm border border-slate-200 rounded-xl bg-white text-black focus:outline-none focus:ring-2 focus:ring-[#08964c]"
+              value={draftFilters.status}
+              onChange={(e) =>
+                setDraftFilters((prev) => ({
+                  ...prev,
+                  status: e.target.value as 'all' | DirectVisitorStatusValue,
+                }))
+              }
+              className="w-full min-h-[46px] px-3 py-2 text-sm border border-slate-200 rounded-xl bg-white text-black focus:outline-none focus:border-[#08964c] focus:ring-2 focus:ring-emerald-100"
             >
               <option value="all">{t('directVisitors.filters.allStatuses')}</option>
               <option value="ACTIVE">{t('directVisitors.status.active')}</option>
@@ -914,61 +1020,61 @@ export default function DirectVisitorsTab({
             </select>
           </div>
 
-          <div>
+          <div className="lg:col-span-3">
             <span className="block text-xs font-medium text-gray-600 mb-1">
               {t('directVisitors.filters.dateFrom')}
             </span>
             <MobileDateInput
-              value={dateFrom}
-              onChange={(val) => {
-                setDateFrom(val)
-                if (val && dateTo && dateTo < val) {
-                  setDateTo(val)
-                }
-                setPage(1)
-              }}
-              rangeStart={dateFrom}
-              rangeEnd={dateTo}
+              value={draftFilters.dateFrom}
+              onChange={(val) => setDraftFilters((prev) => ({ ...prev, dateFrom: val }))}
+              rangeStart={draftFilters.dateFrom}
+              rangeEnd={draftFilters.dateTo}
               locale={locale}
               todayYmd={todayYmd}
               placeholder={t('directVisitors.filters.selectDate')}
             />
           </div>
 
-          <div className="lg:col-span-2">
+          <div className="lg:col-span-3">
             <span className="block text-xs font-medium text-gray-600 mb-1">
               {t('directVisitors.filters.dateTo')}
             </span>
-            <div className="flex items-center gap-2">
-              <div className="flex-1 min-w-[140px]">
-                <MobileDateInput
-                  value={dateTo}
-                  min={dateFrom || undefined}
-                  onChange={(val) => {
-                    setDateTo(val)
-                    setPage(1)
-                  }}
-                  rangeStart={dateFrom}
-                  rangeEnd={dateTo}
-                  align="right"
-                  locale={locale}
-                  todayYmd={todayYmd}
-                  placeholder={t('directVisitors.filters.selectDate')}
-                />
-              </div>
-              {(searchInput || statusFilter !== 'all' || dateFrom || dateTo) && (
-                <button
-                  type="button"
-                  onClick={handleResetFilters}
-                  className="min-h-[46px] px-3 py-2 text-xs font-medium rounded-xl border border-slate-200 text-gray-700 hover:bg-gray-100 whitespace-nowrap"
-                >
-                  {t('directVisitors.filters.reset')}
-                </button>
-              )}
-            </div>
+            <MobileDateInput
+              value={draftFilters.dateTo}
+              onChange={(val) => setDraftFilters((prev) => ({ ...prev, dateTo: val }))}
+              rangeStart={draftFilters.dateFrom}
+              rangeEnd={draftFilters.dateTo}
+              align="right"
+              locale={locale}
+              todayYmd={todayYmd}
+              placeholder={t('directVisitors.filters.selectDate')}
+            />
           </div>
         </div>
-      </div>
+
+        <div className="flex flex-wrap items-center justify-end gap-2 pt-3 border-t border-gray-100">
+          {hasAnyFilters && (
+            <button
+              type="button"
+              onClick={handleResetFilters}
+              className="h-10 inline-flex items-center justify-center px-4 rounded-xl border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 hover:border-gray-400 text-sm font-medium whitespace-nowrap cursor-pointer transition-colors"
+            >
+              {t('directVisitors.filters.reset')}
+            </button>
+          )}
+          <button
+            type="submit"
+            className={`h-10 inline-flex items-center justify-center gap-2 px-5 rounded-xl bg-[#08964c] text-white hover:bg-[#067a3e] text-sm font-semibold whitespace-nowrap cursor-pointer shadow-xs transition-all ${
+              hasPendingFilterChanges ? 'ring-2 ring-emerald-300 ring-offset-1' : ''
+            }`}
+          >
+            <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-4.35-4.35m1.85-5.15a7 7 0 11-14 0 7 7 0 0114 0z" />
+            </svg>
+            <span>{t('directVisitors.filters.find')}</span>
+          </button>
+        </div>
+      </form>
 
       {/* Visitors List */}
       <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">

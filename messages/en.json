@@ -281,6 +281,7 @@
       "dateFrom": "From",
       "dateTo": "To",
       "orMonth": "or month",
+      "find": "Find",
       "hint": "Number shown is total guests (rentals + lesson participants) for that day.",
       "month1": "January",
       "month2": "February",
@@ -334,6 +335,7 @@
       "dateFrom": "From date",
       "dateTo": "To date",
       "applyFilter": "Apply filter",
+      "find": "Find",
       "clearDates": "Clear dates",
       "today": "Today",
       "tomorrow": "Tomorrow",
@@ -435,6 +437,7 @@
       "edit": "Edit",
       "delete": "Delete",
       "filter": "Filter by Type",
+      "find": "Find",
       "all": "All",
       "table": {
         "title": "Title",
@@ -488,6 +491,7 @@
       "title": "Customers",
       "subtitle": "View and manage customer information",
       "searchPlaceholder": "Search name, email, phone, ID...",
+      "find": "Find",
       "loading": "Loading customers…",
       "empty": "No customers found.",
       "table": {
@@ -623,6 +627,7 @@
       "dateFrom": "From date",
       "dateTo": "To date",
       "applyFilter": "Apply filter",
+      "find": "Find",
       "clearDates": "Clear dates",
       "today": "Today",
       "tomorrow": "Tomorrow",
@@ -821,6 +826,7 @@
       "to": "To",
       "selectDate": "Select date",
       "clearDates": "Clear",
+      "find": "Find",
       "loadError": "Failed to load visitor statistics",
       "empty": "No visitors recorded for the selected period.",
       "websiteLabel": "From Website",
@@ -862,6 +868,7 @@
         "dateFrom": "From",
         "dateTo": "To",
         "selectDate": "Select date",
+        "find": "Find",
         "reset": "Reset"
       },
       "table": {

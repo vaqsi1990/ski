@@ -1,4 +1,4 @@
-import { addDaysYmd, formatUtcYmd } from '@/lib/date-range'
+import { addDaysYmd, extractPhoneSearchDigits, formatUtcYmd } from '@/lib/date-range'
 import { type BookingPhotoCounts, summarizePhotoCounts } from '@/lib/booking-photos'
 import { type AgreementSummary, summarizeAgreement } from '@/lib/rental-agreement'
 
@@ -333,13 +333,24 @@ export function matchesDirectVisitorTokens(
   const haystack = [
     visitor.customerName,
     visitor.phoneNumber,
+    visitor.phoneNumber.replace(/\D/g, ''),
     visitor.personalId,
     visitor.notes ?? '',
-    ...participants.flatMap((p) => [p.customerName, p.phoneNumber, p.personalId]),
+    ...participants.flatMap((p) => [
+      p.customerName,
+      p.phoneNumber,
+      p.phoneNumber.replace(/\D/g, ''),
+      p.personalId,
+    ]),
     ...items.map((item) => item.name),
     ...participantItems.map((item) => item.name),
   ]
     .join(' ')
     .toLowerCase()
-  return tokens.every((token) => haystack.includes(token.toLowerCase()))
+  return tokens.every((token) => {
+    const lower = token.toLowerCase()
+    if (haystack.includes(lower)) return true
+    const phoneDigits = extractPhoneSearchDigits(token)
+    return phoneDigits !== null && haystack.includes(phoneDigits)
+  })
 }
